@@ -1,5 +1,5 @@
 # An explicitly imported receiver overload must beat the prelude's generic
-# same-name method when its argument type is more specific.
+# same-name function when its argument type is more specific.
 using Units.Data
 
 main do

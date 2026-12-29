@@ -1,5 +1,5 @@
 # kex: check-only
-# A method is only in reach through the imports at its call, and only what
+# A function is only in reach through the imports at its call, and only what
 # their `only:` lets through (kexhq/kex#570). `Net.HTTP.Server.localAddress`
 # is not imported here, so `running.localAddress` is undefined. It checked
 # clean instead, because the import of `Net.HTTP` counted whole, and BEAM then

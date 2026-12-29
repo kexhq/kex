@@ -1,6 +1,6 @@
 # kex: check-only
-# The same tie, one declaration form apart: a free function and a `make` method
-# for the same receiver type. The walker chose the make method, BEAM the free
+# The same tie, one declaration form apart: a free function and a `make` function
+# for the same receiver type. The walker chose the make function, BEAM the free
 # function — a silent backend divergence, and a direct violation of the rule
 # that declaration form carries no dispatch priority.
 tag : String -> String

@@ -30,15 +30,15 @@ auto receiverModuleName(const ast::Expr& receiver) -> std::string {
     if (auto* upper = std::get_if<ast::UpperIdentifier>(&receiver.kind)) {
         return upper->name;
     }
-    // `FS.File` parses as an argument-less method call on `FS`. Treat it as a
+    // `FS.File` parses as an argument-less dot call on `FS`. Treat it as a
     // module path only when the segment is itself capitalized, so a field read
     // such as `config.io` never looks like one.
-    if (auto* call = std::get_if<ast::MethodCall>(&receiver.kind)) {
-        if (call->args.empty() && call->namedArgs.empty() && !call->block &&
-            !call->method.empty() && kex::startsUppercase(call->method) && call->receiver) {
+    if (auto* call = std::get_if<ast::DotCall>(&receiver.kind)) {
+        if (call->args.empty() && call->namedArgs.empty() && !call->block && !call->name.empty() &&
+            kex::startsUppercase(call->name) && call->receiver) {
             auto parent = receiverModuleName(*call->receiver);
             if (!parent.empty()) {
-                return parent + "." + call->method;
+                return parent + "." + call->name;
             }
         }
     }
@@ -72,9 +72,9 @@ auto Analyzer::analyze(const ast::Program& program) -> bool {
             program, m_entryFiles.empty() ? std::string{} : m_entryFiles.front(), m_checker,
             m_importedInterfaces);
     }
-    // Two definitions of one method for one receiver type, the receivers as
+    // Two definitions of one function for one receiver type, the receivers as
     // the checker resolved them. Reported ahead of the type errors so the
-    // message is not buried under those an ambiguous method tends to cause.
+    // message is not buried under those an ambiguous function tends to cause.
     auto conflicts = findReceiverConflicts(program, m_checker);
     m_diagnostics.insert(
         m_diagnostics.begin() + static_cast<std::ptrdiff_t>(checkedFrom),
@@ -194,7 +194,7 @@ auto Analyzer::functionSignatures(const ast::FunctionDef* function) const
 }
 
 auto Analyzer::resolvedCalls() const
-    -> const std::unordered_map<const ast::MethodCall*, ResolvedCallTarget>& {
+    -> const std::unordered_map<const ast::DotCall*, ResolvedCallTarget>& {
     return m_checker.resolvedCalls();
 }
 
@@ -369,13 +369,13 @@ auto Analyzer::analyzeExpr(const ast::Expr& expr) -> void {
         if (callsFoul(expr)) {
             foulCall(diag::Code::FoulTagFromPure, tagged->tag);
         }
-    } else if (const auto* method = std::get_if<ast::MethodCall>(&expr.kind)) {
+    } else if (const auto* function = std::get_if<ast::DotCall>(&expr.kind)) {
         // `IO.inspect` is the documented purity-exempt escape hatch.
         const auto module =
-            method->receiver ? receiverModuleName(*method->receiver) : std::string{};
-        if (method->method != "inspect" && !module.empty() &&
-            isQualifiedCallFoul(module, method->method)) {
-            foulCall(diag::Code::FoulCallFromPure, module + "." + method->method);
+            function->receiver ? receiverModuleName(*function->receiver) : std::string{};
+        if (function->name != "inspect" && !module.empty() &&
+            isQualifiedCallFoul(module, function->name)) {
+            foulCall(diag::Code::FoulCallFromPure, module + "." + function->name);
         }
     } else if (const auto* capture = std::get_if<ast::CurryExpr>(&expr.kind)) {
         // `~shout` names a foul function as a call of it would: pure code may
@@ -511,7 +511,7 @@ auto Analyzer::computeTransitiveEffects(const ast::Program& program) -> void {
     // A function is "directly foul" if:
     //   - its AST isFoul flag is set, or
     //   - it contains spawn/receive, or
-    //   - it calls a method on a foul imported module, or
+    //   - it calls a function on a foul imported module, or
     //   - it calls a symbol known to be foul.
     // Propagation: any function calling a (directly or transitively) foul
     // function is itself transitively foul.
@@ -565,7 +565,7 @@ auto Analyzer::computeTransitiveEffects(const ast::Program& program) -> void {
     }
 
     // Walk an expression tree, collecting called function names and detecting
-    // direct foul operations (spawn, receive, foul module method calls).
+    // direct foul operations (spawn, receive, foul module dot calls).
     std::function<void(const ast::Expr&, std::set<std::string>&, bool&)> walkExpr =
         [&](const ast::Expr& e, std::set<std::string>& calls, bool& hasFoulOp) {
             if (const auto* call = std::get_if<ast::FunctionCall>(&e.kind)) {
@@ -582,14 +582,14 @@ auto Analyzer::computeTransitiveEffects(const ast::Program& program) -> void {
                 if (callsFoul(e)) {
                     hasFoulOp = true;
                 }
-            } else if (const auto* method = std::get_if<ast::MethodCall>(&e.kind)) {
-                if (allFns.count(method->method)) {
-                    calls.insert(method->method);
+            } else if (const auto* function = std::get_if<ast::DotCall>(&e.kind)) {
+                if (allFns.count(function->name)) {
+                    calls.insert(function->name);
                 }
-                if (method->receiver) {
-                    auto receiverName = receiverModuleName(*method->receiver);
+                if (function->receiver) {
+                    auto receiverName = receiverModuleName(*function->receiver);
                     if (!receiverName.empty() &&
-                        isQualifiedCallFoul(receiverName, method->method)) {
+                        isQualifiedCallFoul(receiverName, function->name)) {
                         hasFoulOp = true;
                     }
                 }
@@ -750,24 +750,24 @@ auto Analyzer::computeTransitiveEffects(const ast::Program& program) -> void {
                             checkGuard(*value);
                         }
                     }
-                } else if constexpr (std::is_same_v<T, ast::MethodCall>) {
+                } else if constexpr (std::is_same_v<T, ast::DotCall>) {
                     if (n.receiver) {
                         auto receiverName = receiverModuleName(*n.receiver);
-                        bool isInspect = (n.method == "inspect");
+                        bool isInspect = (n.name == "inspect");
                         if (!isInspect && !receiverName.empty() &&
-                            isQualifiedCallFoul(receiverName, n.method)) {
+                            isQualifiedCallFoul(receiverName, n.name)) {
                             error(
                                 diag::Code::FoulCallInGuard, e.location,
-                                {{"name", receiverName + "." + n.method}});
+                                {{"name", receiverName + "." + n.name}});
                         }
                         checkGuard(*n.receiver);
                     }
-                    if (m_topLevelFoul.contains(n.method)) {
-                        error(diag::Code::FoulCallInGuard, e.location, {{"name", n.method}});
-                    } else if (m_transitivelyFoul.count(n.method)) {
+                    if (m_topLevelFoul.contains(n.name)) {
+                        error(diag::Code::FoulCallInGuard, e.location, {{"name", n.name}});
+                    } else if (m_transitivelyFoul.count(n.name)) {
                         error(
                             diag::Code::TransitivelyFoulCallInGuard, e.location,
-                            {{"name", n.method}});
+                            {{"name", n.name}});
                     }
                     for (const auto& a : n.args) {
                         if (a) {
@@ -841,29 +841,29 @@ auto Analyzer::recordPureBlocks(const ast::Program& program) -> void {
             ident && m_transitivelyFoul.contains(ident->name)) {
             return true;
         }
-        if (const auto* method = std::get_if<ast::MethodCall>(&e.kind)) {
-            if (method->method == "inspect" || m_transitivelyFoul.contains(method->method)) {
+        if (const auto* function = std::get_if<ast::DotCall>(&e.kind)) {
+            if (function->name == "inspect" || m_transitivelyFoul.contains(function->name)) {
                 return true;
             }
-            if (const auto found = resolved.find(method);
+            if (const auto found = resolved.find(function);
                 found != resolved.end() && found->second.isFoul) {
                 return true;
             }
             const auto module =
-                method->receiver ? receiverModuleName(*method->receiver) : std::string{};
-            if (!module.empty() && isQualifiedCallFoul(module, method->method)) {
+                function->receiver ? receiverModuleName(*function->receiver) : std::string{};
+            if (!module.empty() && isQualifiedCallFoul(module, function->name)) {
                 return true;
             }
         }
         // An operator's decision is how it computes, not what it calls.
-        const bool isCall = std::holds_alternative<ast::MethodCall>(e.kind) ||
+        const bool isCall = std::holds_alternative<ast::DotCall>(e.kind) ||
                             std::holds_alternative<ast::FunctionCall>(e.kind) ||
                             std::holds_alternative<ast::Identifier>(e.kind);
         if (const auto found = decided.find(&e); isCall && found != decided.end()) {
             switch (found->second.kind) {
                 case CallKind::ValueCall:
                 case CallKind::Dispatch:
-                case CallKind::TraitMethod:
+                case CallKind::TraitFunction:
                 case CallKind::Builtin:
                 case CallKind::Foreign:
                 case CallKind::Hidden: return true;
@@ -899,17 +899,17 @@ auto Analyzer::enrichEffectsFromResolvedCalls(const ast::Program& program) -> vo
     // below does not consult it, and a program whose only foul call goes
     // through a trait has no resolved targets at all (kexhq/kex#172).
 
-    // A foul method reached through a VALUE receiver (`b.bang()`, `c.now()`)
-    // is invisible to the purity walk, which checks a method call by its
+    // A foul function reached through a VALUE receiver (`b.bang()`, `c.now()`)
+    // is invisible to the purity walk, which checks a dot call by its
     // module-qualified receiver only. The resolved call target knows the
     // answer, so record the first such
     // call per function and report it below (kexhq/kex#172).
     const ast::Expr* foulValueCall = nullptr; // location lives on the Expr
-    std::string foulValueMethod;
+    std::string foulValueFunction;
 
-    // Walk expression trees looking for MethodCall nodes with foul resolved targets.
+    // Walk expression trees looking for DotCall nodes with foul resolved targets.
     std::function<bool(const ast::Expr&)> hasFoulResolved = [&](const ast::Expr& e) -> bool {
-        if (const auto* call = std::get_if<ast::MethodCall>(&e.kind)) {
+        if (const auto* call = std::get_if<ast::DotCall>(&e.kind)) {
             const auto& n = *call;
             auto it = resolved.find(&n);
             if (it != resolved.end() && it->second.isFoul) {
@@ -920,10 +920,10 @@ auto Analyzer::enrichEffectsFromResolvedCalls(const ast::Program& program) -> vo
                 // (it returns the name of any lowercase identifier, so a
                 // plain value receiver `b` looks module-qualified).
                 bool alreadyReported =
-                    n.receiver && isQualifiedCallFoul(receiverModuleName(*n.receiver), n.method);
-                if (!foulValueCall && !alreadyReported && n.method != "inspect") {
+                    n.receiver && isQualifiedCallFoul(receiverModuleName(*n.receiver), n.name);
+                if (!foulValueCall && !alreadyReported && n.name != "inspect") {
                     foulValueCall = &e;
-                    foulValueMethod = n.method;
+                    foulValueFunction = n.name;
                 }
                 return true;
             }
@@ -943,10 +943,10 @@ auto Analyzer::enrichEffectsFromResolvedCalls(const ast::Program& program) -> vo
                         traitName = named->name;
                     }
                     if (!traitName.empty() && m_checker.isTrait(traitName) &&
-                        m_checker.traitMethodIsFoul(traitName, n.method)) {
-                        if (!foulValueCall && n.method != "inspect") {
+                        m_checker.traitFunctionIsFoul(traitName, n.name)) {
+                        if (!foulValueCall && n.name != "inspect") {
                             foulValueCall = &e;
-                            foulValueMethod = n.method;
+                            foulValueFunction = n.name;
                         }
                         return true;
                     }
@@ -977,7 +977,7 @@ auto Analyzer::enrichEffectsFromResolvedCalls(const ast::Program& program) -> vo
             if (!def.isFoul && foulValueCall) {
                 error(
                     diag::Code::FoulCallFromPure, foulValueCall->location,
-                    {{"name", foulValueMethod}});
+                    {{"name", foulValueFunction}});
             }
             return;
         }
@@ -1001,7 +1001,8 @@ auto Analyzer::enrichEffectsFromResolvedCalls(const ast::Program& program) -> vo
         }
         if (!def.isFoul && foulValueCall) {
             error(
-                diag::Code::FoulCallFromPure, foulValueCall->location, {{"name", foulValueMethod}});
+                diag::Code::FoulCallFromPure, foulValueCall->location,
+                {{"name", foulValueFunction}});
         }
     };
 
@@ -1131,18 +1132,18 @@ auto Analyzer::enrichEffectsFromResolvedCalls(const ast::Program& program) -> vo
                             checkGuard(*value);
                         }
                     }
-                } else if constexpr (std::is_same_v<T, ast::MethodCall>) {
+                } else if constexpr (std::is_same_v<T, ast::DotCall>) {
                     auto it = resolved.find(&n);
                     if (it != resolved.end() && it->second.isFoul) {
-                        error(diag::Code::FoulCallInGuard, e.location, {{"name", n.method}});
+                        error(diag::Code::FoulCallInGuard, e.location, {{"name", n.name}});
                     }
-                    bool symbolFoul = m_topLevelFoul.contains(n.method);
-                    bool newlyFoulMethod =
-                        m_transitivelyFoul.count(n.method) && !priorFoul.count(n.method);
-                    if (newlyFoulMethod && !symbolFoul) {
+                    bool symbolFoul = m_topLevelFoul.contains(n.name);
+                    bool newlyFoulFunction =
+                        m_transitivelyFoul.count(n.name) && !priorFoul.count(n.name);
+                    if (newlyFoulFunction && !symbolFoul) {
                         error(
                             diag::Code::TransitivelyFoulCallInGuard, e.location,
-                            {{"name", n.method}});
+                            {{"name", n.name}});
                     }
                     if (n.receiver) {
                         checkGuard(*n.receiver);
@@ -1302,9 +1303,9 @@ auto Analyzer::computeCapabilityRequirements(const ast::Program& program) -> voi
                 }
             }
             // A call into a capability by its name (`Clock.now()`), as written.
-            if (const auto* method = std::get_if<ast::MethodCall>(&e.kind);
-                method && method->receiver) {
-                const auto receiver = receiverModuleName(*method->receiver);
+            if (const auto* function = std::get_if<ast::DotCall>(&e.kind);
+                function && function->receiver) {
+                const auto receiver = receiverModuleName(*function->receiver);
                 if (!receiver.empty() && receiver != ownCapability &&
                     m_capabilityModules.count(receiver)) {
                     needs.emplace(receiver, CapabilityReason{});
@@ -1374,9 +1375,9 @@ auto Analyzer::computeCapabilityRequirements(const ast::Program& program) -> voi
                     }
                 }
             }
-            if (const auto* method = std::get_if<ast::MethodCall>(&e.kind);
-                method && method->receiver) {
-                const auto receiver = receiverModuleName(*method->receiver);
+            if (const auto* function = std::get_if<ast::DotCall>(&e.kind);
+                function && function->receiver) {
+                const auto receiver = receiverModuleName(*function->receiver);
                 if (!receiver.empty() && receiver != ownCapability &&
                     m_capabilityModules.count(receiver)) {
                     into.insert(receiver);
@@ -1479,14 +1480,14 @@ auto Analyzer::checkEffectFlow(const ast::Program& program) -> void {
             call && (m_topLevelFoul.contains(call->name) || m_transitivelyFoul.count(call->name))) {
             return true;
         }
-        if (const auto* method = std::get_if<ast::MethodCall>(&e.kind)) {
-            if (m_topLevelFoul.contains(method->method) ||
-                m_transitivelyFoul.count(method->method)) {
+        if (const auto* function = std::get_if<ast::DotCall>(&e.kind)) {
+            if (m_topLevelFoul.contains(function->name) ||
+                m_transitivelyFoul.count(function->name)) {
                 return true;
             }
             const auto module =
-                method->receiver ? receiverModuleName(*method->receiver) : std::string{};
-            if (!module.empty() && isQualifiedCallFoul(module, method->method)) {
+                function->receiver ? receiverModuleName(*function->receiver) : std::string{};
+            if (!module.empty() && isQualifiedCallFoul(module, function->name)) {
                 return true;
             }
         }
@@ -1563,7 +1564,7 @@ auto Analyzer::checkEffectFlow(const ast::Program& program) -> void {
                     }
                     // `let f = h` or `let f = h.run`: still the parameter's.
                     const ast::Expr* source = let->value.get();
-                    if (const auto* read = std::get_if<ast::MethodCall>(&source->kind);
+                    if (const auto* read = std::get_if<ast::DotCall>(&source->kind);
                         read && read->receiver && read->args.empty() && !read->block) {
                         source = read->receiver.get();
                     }
@@ -1694,7 +1695,7 @@ auto Analyzer::reportBuildArgsAtRuntime() -> void {
     for (const auto& [call, target] : resolvedCalls()) {
         if (target.sourceModule == root && target.backendFunction == name &&
             target.backendArity == 0) {
-            reads.push_back(call->methodLocation);
+            reads.push_back(call->nameLocation);
         }
     }
     const auto declaration = root + "." + name;

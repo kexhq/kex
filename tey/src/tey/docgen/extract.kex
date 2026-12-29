@@ -349,12 +349,12 @@ module Tey.Docgen.Extract do
     })
   end
 
-  let functionEntries(body: [Kex.AST.Node], prefix: String, receiverMethods: Bool) -> [FunctionEntry] do
+  let functionEntries(body: [Kex.AST.Node], prefix: String, receiverFunctions: Bool) -> [FunctionEntry] do
     let entities = entitiesIn(body, prefix)
     let grouped = entities.map { |e|
       match e do
         FuncDecl(fn) => [fn]
-        ConstDecl(entry) => if receiverMethods
+        ConstDecl(entry) => if receiverFunctions
           [FunctionEntry {
             name: entry.name, qualifiedName: entry.qualifiedName,
             signatures: entry.typeName.empty? then [] else ["${entry.name} -> ${entry.typeName}"],

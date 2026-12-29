@@ -62,7 +62,7 @@ int main() {
             for (const auto& [_, module] : interfaces.modules) {
                 for (const auto& [__, functions] : module.exports) {
                     for (const auto& function : functions) {
-                        if (!function.isReceiverMethod) {
+                        if (!function.isReceiverFunction) {
                             collect(function);
                         }
                     }
@@ -89,7 +89,7 @@ int main() {
                 const auto other = std::find_if(
                     compiled.traits.begin(), compiled.traits.end(),
                     [&](const auto& candidate) { return candidate.name == trait.name; });
-                for (const auto& required : trait.requiredMethods) {
+                for (const auto& required : trait.requiredFunctions) {
                     const auto name = "\n  " + trait.name + "." + required.name;
                     ++checked;
                     if (!required.result) {
@@ -100,7 +100,7 @@ int main() {
                         continue;
                     }
                     const auto same = std::any_of(
-                        other->requiredMethods.begin(), other->requiredMethods.end(),
+                        other->requiredFunctions.begin(), other->requiredFunctions.end(),
                         [&](const auto& candidate) {
                             return candidate.name == required.name &&
                                    candidate.params.size() == required.params.size();
@@ -166,7 +166,7 @@ int main() {
             for (const auto& [_, module] : interfaces.modules) {
                 for (const auto& [__, functions] : module.exports) {
                     for (const auto& function : functions) {
-                        if (!function.isReceiverMethod) {
+                        if (!function.isReceiverFunction) {
                             check(function);
                         }
                     }

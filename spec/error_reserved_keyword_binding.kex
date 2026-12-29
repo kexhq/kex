@@ -1,5 +1,5 @@
 # kex: check-only
-# A reserved word naming a plain `let` BINDING, not a make-block method.
+# A reserved word naming a plain `let` BINDING, not a make-block function.
 #
 # `error_reserved_keyword_name.kex` covers the make-block spelling. This one is
 # the value binding: neither the let-function-definition lookahead nor the

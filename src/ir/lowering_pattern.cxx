@@ -1,4 +1,4 @@
-// Patterns methods of Lowering, out of line (see lowering.hxx).
+// Patterns functions of Lowering, out of line (see lowering.hxx).
 #include "lowering.hxx"
 #include "clone.hxx"
 #include "../common/stack_guard.hxx"
@@ -61,8 +61,8 @@ auto Lowering::expandRescueGuards(std::vector<MatchClause> clauses) -> std::vect
 // Recurses into nested record patterns.
 // Read field `fname` from `base`. Prefer a direct element(pos, base) from
 // the record layout — the accessor FUNCTION may be suppressed by a
-// same-named user method (e.g. records.kex's `city` field vs `city`
-// method), so calling `apply 'fname'/1` could hit the wrong function.
+// same-named user function (e.g. records.kex's `city` field vs `city`
+// function), so calling `apply 'fname'/1` could hit the wrong function.
 auto Lowering::fieldAccess(const std::string& fname, ExprPtr base) -> ExprPtr {
     auto it = fieldAccessors.find(fname);
     if (it != fieldAccessors.end() && !it->second.empty()) {

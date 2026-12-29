@@ -3,13 +3,13 @@
 # error now (decision 7 of docs/typechecker-hm-plan.md), and this tests the
 # backends' dispatch for exactly such a value, which a trait-typed value and
 # an unchecked program still reach.
-# A record field may share its name with a receiver method — `rest` is a field
-# below and a method on List/String; `value` is a field of the prelude's own
+# A record field may share its name with a receiver function — `rest` is a field
+# below and a function on List/String; `value` is a field of the prelude's own
 # ParseError and Measure.
 #
 # On BEAM a field accessor whose name collides is not emitted standalone (it
-# would shadow the method and send `[1,2,3].rest` to a tuple read), so these
-# calls reach the method's type dispatcher instead. That dispatcher had no arm
+# would shadow the function and send `[1,2,3].rest` to a tuple read), so these
+# calls reach the function's type dispatcher instead. That dispatcher had no arm
 # matching a record, so every one of these died with `if_clause` while the
 # walker read the field fine. Both backends must agree here.
 
@@ -36,7 +36,7 @@ IO.printLine(c.head)
 IO.printLine(c.keys)
 IO.printLine(c.join)
 
-# The colliding methods must still reach their real receivers — the field
+# The colliding functions must still reach their real receivers — the field
 # accessor falls through to them rather than replacing them.
 IO.printLine([1, 2, 3].first)
 IO.printLine([1, 2, 3].last)
@@ -48,11 +48,11 @@ IO.printLine("abc".length)
 IO.printLine({"k": 1}.keys)
 IO.printLine({"k": 1}.count)
 
-# A SINGLE make-block method sharing a name with a record field. The method
+# A SINGLE make-block function sharing a name with a record field. The function
 # owns the bare symbol, and for an ADT owner the clauses used to be merged
 # straight into it — an implicit `this` is a catch-all, so it swallowed every
-# receiver and `tagged.label` returned the METHOD's answer on BEAM while the
-# walker read the field. The prelude's `name` (Weekday's method) made every
+# receiver and `tagged.label` returned the FUNCTION's answer on BEAM while the
+# walker read the field. The prelude's `name` (Weekday's function) made every
 # record field called `name` unreadable that way, `Type.name` included.
 type Shade = Light | Dark
 
@@ -70,7 +70,7 @@ IO.printLine(Tagged { label: "from the field" }.label)
 IO.printLine(opaque(Tagged { label: "erased receiver" }).label)
 IO.printLine(opaque(Light).label)
 
-# The prelude's own case: `name` is Weekday's method AND a field of Type.
+# The prelude's own case: `name` is Weekday's function AND a field of Type.
 IO.printLine(Type.of(42).name)
 IO.printLine(opaque(Type.of("x")).name)
 
@@ -89,7 +89,7 @@ match Float.parse("1.5xy") do
   Error(e) => IO.printLine(e.message)
 end
 
-# A USER record whose field shares a name with a PRELUDE receiver method, read
+# A USER record whose field shares a name with a PRELUDE receiver function, read
 # through an erased receiver. The statically typed read compiled to the local
 # accessor, but the erased one called the prelude's `name/1` directly, skipping
 # the record arms — "Undefined function: name for Person". Every REPL value takes
@@ -104,7 +104,7 @@ IO.printLine(per.name)
 IO.printLine(opaque(per).name)
 IO.printLine(opaque(per).birthYear)
 
-# The prelude method it collides with must still reach its own receiver.
+# The prelude function it collides with must still reach its own receiver.
 let theDate = Date.of(2026, 2, 22).try
 IO.printLine(theDate.weekday.name)
 IO.printLine(opaque(theDate.weekday).name)

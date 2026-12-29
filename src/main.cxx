@@ -897,7 +897,7 @@ auto checkEntry(
         auto qualifiedModules = sourceModulesNamedBy(program);
         // PROJECT roots only. A stdlib module reached by `using FS` already
         // has a compiled interface, and merging its SOURCE on top of that adds
-        // a second, unannotated candidate for every method it defines — enough
+        // a second, unannotated candidate for every function it defines — enough
         // to switch off a mismatch report that the interface alone gets right
         // (spec/typestate_survives_standin.kex: writing through a read-only
         // FileHandle stopped being an error). The run and compile paths merge

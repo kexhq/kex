@@ -70,7 +70,7 @@ make Defaults do
   let retained -> Defaults = New { }
 end
 
-# `new` may also be a module function or a receiver method. Qualified calls
+# `new` may also be a module function or a receiver function. Qualified calls
 # and `@new(...)` use call syntax, while bare `new` remains the implicit copy.
 module CollisionWeb do
   record Server do
@@ -84,7 +84,7 @@ module CollisionWeb do
   make Server do
     let advance(delta: Integer) -> Server = New { port: @port + delta }
 
-    let throughReceiverMethod(delta: Integer) -> Server do
+    let throughReceiverFunction(delta: Integer) -> Server do
       let called = @advance(delta)
       new.port = called.port + 1
       return new
@@ -131,13 +131,13 @@ main do
   IO.printLine(new.age)
   let server = CollisionWeb.Server.build(8000)
   IO.printLine(server.port)
-  IO.printLine(server.throughReceiverMethod(80).port)
+  IO.printLine(server.throughReceiverFunction(80).port)
   IO.printLine(server.throughModuleFunction(9000).port)
   var owned = CollisionWeb.Server.build(7000)
-  let returned = owned.throughReceiverMethod(5)
+  let returned = owned.throughReceiverFunction(5)
   IO.printLine(owned.port)
   IO.printLine(returned.port)
-  owned.throughReceiverMethod!(5)
+  owned.throughReceiverFunction!(5)
   IO.printLine(owned.port)
   owned.advance!(10)
   IO.printLine(owned.port)

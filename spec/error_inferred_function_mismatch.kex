@@ -1,4 +1,4 @@
-# Method call on a TypeVar param constrains it:
+# Dot call on a TypeVar param constrains it:
 # s.split(",") requires s : String, so passing Integer is a compile error.
 let firstWord(s) = s.split(",")
 main do

@@ -17,8 +17,8 @@ struct FunctionClause;
 
 namespace kex::semantic {
 
-// A named function/method signature — used for trait required methods
-// (TraitDef::requiredMethods) and imported interface signatures.
+// A named function signature — used for trait required functions
+// (TraitDef::requiredFunctions) and imported interface signatures.
 // Bounds on a generic type's arguments, by position: `make A is Discrete =>
 // Range<A>` (#651) is {{0, "Discrete"}}.
 using TypeArgBounds = std::vector<std::pair<std::size_t, std::string>>;
@@ -43,7 +43,7 @@ struct Signature {
     // shorter list than `params` means the first parameter is the receiver.
     // Named arguments at a call site need these to place their values.
     std::vector<std::string> paramNames;
-    // The module whose `make` block defines this method, "" for a top-level
+    // The module whose `make` block defines this function, "" for a top-level
     // one. A module-scoped `make` is import-gated exactly like every other
     // module member (spec/module_scoped_make.kex), so a call site
     // may only see it with a matching `using` in scope.
@@ -122,13 +122,13 @@ auto sameParameters(const Signature& left, const Signature& right) -> bool;
 struct TraitDef {
     std::string name; // "Number", "Comparable", user-defined names too
     std::vector<Signature>
-        requiredMethods; // e.g. Comparable requires `compare : This -> Comparison`
-    // Names of methods the trait DEFINES a default body for. They have no
+        requiredFunctions; // e.g. Comparable requires `compare : This -> Comparison`
+    // Names of functions the trait DEFINES a default body for. They have no
     // signature of their own and are not registered per implementing type, so
     // without this list `bot.shout` (an inherited default) is indistinguishable
-    // from a call to a method that does not exist.
-    std::vector<std::string> defaultMethods;
-    // The defaults the trait's BODY defines, a subset of `defaultMethods`:
+    // from a call to a function that does not exist.
+    std::vector<std::string> defaultFunctions;
+    // The defaults the trait's BODY defines, a subset of `defaultFunctions`:
     // emitted with each implementor (KexiTraitDef::defaultBodies). The rest
     // are functions over the trait, implemented once where they are declared.
     std::vector<std::string> defaultBodies;
@@ -145,7 +145,7 @@ struct TraitDef {
     // The defaults defined `foul`, by name: a call on a value known only by
     // the trait has no other place to learn its effect (kexhq/kex#1646).
     std::vector<std::string> foulDefaults;
-    // How many of `requiredMethods` and `defaultMethods` are its own: the
+    // How many of `requiredFunctions` and `defaultFunctions` are its own: the
     // registry appends those of the traits it builds on after them, so a
     // bound on it, its defaults and its dictionary have them all.
     std::size_t ownRequired = 0;
@@ -156,7 +156,8 @@ struct TraitDef {
 // traits it builds on: what a type answers for it in particular.
 inline auto ownRequirements(const TraitDef& trait) -> std::span<const Signature> {
     return {
-        trait.requiredMethods.data(), std::min(trait.ownRequired, trait.requiredMethods.size())};
+        trait.requiredFunctions.data(),
+        std::min(trait.ownRequired, trait.requiredFunctions.size())};
 }
 
 // Open, name-keyed registry of traits and which types implement them.
@@ -167,9 +168,9 @@ class TraitRegistry {
 public:
     auto define(TraitDef def) -> void;
     auto get(const std::string& name) const -> const TraitDef*;
-    // Whether calling `method` on a value typed by `trait` is an effect: what
+    // Whether calling `function` on a value typed by `trait` is an effect: what
     // the trait, or one it builds on, declares or defines `foul`.
-    auto methodIsFoul(const std::string& trait, const std::string& method) const -> bool;
+    auto functionIsFoul(const std::string& trait, const std::string& function) const -> bool;
     // A trait as an `implement:` list writes it, without the scope to
     // resolve it properly (see kex::resolveTraitName): its identity, or the
     // end of exactly one (`Pricing` for `Shop.Rules.Pricing`).
@@ -202,16 +203,16 @@ public:
     auto registerConditionalImplementation(
         const std::string& typeName, const std::string& traitName, TypeArgBounds bounds) -> void;
 
-    // Does any trait `type` implements declare `method` — as a requirement or
+    // Does any trait `type` implements declare `function` — as a requirement or
     // as a default body? An inherited default has no per-type signature, so
     // this is the only way to know the call is legitimate.
-    // Whether `type`'s own module implements `method`: a method a trait it
+    // Whether `type`'s own module implements `function`: a function a trait it
     // claims requires, or a default from that trait's body.
-    auto implementsInHome(const std::string& type, const std::string& method) const -> bool;
-    auto declaresMethod(const std::string& type, const std::string& method) const -> bool;
-    // The traits `type` implements that declare `method`, as declaresMethod
+    auto implementsInHome(const std::string& type, const std::string& function) const -> bool;
+    auto declaresFunction(const std::string& type, const std::string& function) const -> bool;
+    // The traits `type` implements that declare `function`, as declaresFunction
     // finds them.
-    auto declaringTraits(const std::string& type, const std::string& method) const
+    auto declaringTraits(const std::string& type, const std::string& function) const
         -> std::vector<std::string>;
     // Whether `type` implements `trait` in a `make` of its own, not through
     // what backs it or a trait it gets structurally.
@@ -219,14 +220,14 @@ public:
         const auto found = m_implementations.find(type);
         return found != m_implementations.end() && found->second.count(trait) > 0;
     }
-    // The method a trait `type` claims requires under `method`'s name, and
+    // The function a trait `type` claims requires under `function`'s name, and
     // that trait; nulls when no claimed trait requires one.
-    auto requiredMethod(const TypePtr& type, const std::string& method) const
+    auto requiredFunction(const TypePtr& type, const std::string& function) const
         -> std::pair<const TraitDef*, const Signature*>;
-    // Every method the traits `type` claims require under `method`'s name:
+    // Every function the traits `type` claims require under `function`'s name:
     // a capability can require same-arity overloads (`take(text: String)`
     // beside `take(count: Integer)`), and each implementation answers one.
-    auto requiredOverloads(const TypePtr& type, const std::string& method) const
+    auto requiredOverloads(const TypePtr& type, const std::string& function) const
         -> std::vector<const Signature*>;
 
     // A registry with Number/Integer/Float/Equatable/Comparable/Showable
@@ -234,7 +235,7 @@ public:
     static auto withBuiltins() -> TraitRegistry;
 
     // Every registered trait, for whole-registry questions such as "does any
-    // trait declare a method by this name?" (see reportUnknownMethods).
+    // trait declare a function by this name?" (see reportUnknownFunctions).
     auto all() const -> const std::unordered_map<std::string, TraitDef>& {
         return m_traits;
     }

@@ -401,9 +401,9 @@ private:
     auto execTopLevel(const ast::TopLevelItem& item) -> void;
     auto execModule(const ast::ModuleDef& mod, const std::string& parentModule = "") -> void;
     // `enclosingModule` is the module a definition lexically sits in. For a
-    // module-level function it equals `typeScope`; for a `make` body method it
+    // module-level function it equals `typeScope`; for a `make` body function it
     // is the only record of the module, since `typeScope` names the receiver
-    // type. Methods need it to reach their module's `private do` helpers.
+    // type. Functions need it to reach their module's `private do` helpers.
     auto execFunctionDef(
         const ast::FunctionDef& def,
         const std::string& typeScope = "",
@@ -531,10 +531,10 @@ private:
     // of which none takes `count` arguments.
     auto rejectsArity(const std::string& lookupName, const ValuePtr& value, size_t count) const
         -> bool;
-    auto typeValueOwnerOf(const ValuePtr& value, const std::string& method) const -> std::string;
-    auto resolveMethodName(
+    auto typeValueOwnerOf(const ValuePtr& value, const std::string& function) const -> std::string;
+    auto resolveFunctionName(
         const ValuePtr& receiver,
-        const std::string& method,
+        const std::string& function,
         const std::vector<ValuePtr>* args = nullptr) const -> std::string;
     auto registerRuntimeSignature(
         const ast::TypeAnnotation& annotation, const std::string& scope, bool implicitReceiver)
@@ -549,7 +549,7 @@ private:
     auto valueHasType(const ValuePtr& value, const ast::TypeExpr& type) const -> bool;
     auto resolveRecordTypeName(const std::string& name) const -> std::string;
 
-    std::unordered_map<std::string, std::vector<std::string>> m_traitMethods;
+    std::unordered_map<std::string, std::vector<std::string>> m_traitFunctions;
     // What each trait builds on (`require:`), as written, with the module it
     // is written in: resolved when asked, once every trait is known.
     std::unordered_map<std::string, std::pair<std::string, std::vector<std::string>>>
@@ -742,23 +742,23 @@ private:
     // Every module this evaluator loaded at run time, checked (kept alive for
     // their answers).
     std::vector<std::shared_ptr<hir::CheckedProgram>> m_checkedPrograms;
-    // The function `type`'s own `method` is bound to, or "": the checker
+    // The function `type`'s own `function` is bound to, or "": the checker
     // names a module's type qualified (`Accounts.AccountId`), a `make` block
     // inside the module binds it as written there (`AccountId::successor`).
-    auto ownMethodName(const std::string& type, const std::string& method) const -> std::string;
-    auto decidedFunction(const ast::Expr& expr, const ast::MethodCall& call) const -> std::string;
-    auto labelledMethodOwner(
+    auto ownFunctionName(const std::string& type, const std::string& function) const -> std::string;
+    auto decidedFunction(const ast::Expr& expr, const ast::DotCall& call) const -> std::string;
+    auto labelledFunctionOwner(
         const ast::Expr& expr,
-        const std::string& method,
+        const std::string& function,
         const std::vector<ValuePtr>& args,
         const NamedArgs& namedArgs) const -> std::string;
-    auto decidedModuleFunction(const ast::Expr& expr, const ast::MethodCall& call) const
+    auto decidedModuleFunction(const ast::Expr& expr, const ast::DotCall& call) const
         -> std::string;
     auto evalConversion(const ast::Expr& receiver, const std::string& target) -> ValuePtr;
     // `x.is?(T)`, decided as the types `tested` (comma-separated) to test x against.
     auto evalTypeTest(const ValuePtr& value, const std::string& tested) const -> ValuePtr;
     auto evalIntrinsicCall(
-        const ast::MethodCall& call, const std::string& path, const SourceLocation& location)
+        const ast::DotCall& call, const std::string& path, const SourceLocation& location)
         -> ValuePtr;
     // The testing DSL builtin a bare call is: as the checker decided, or by
     // its spelling in a run nothing checked.
@@ -1048,7 +1048,7 @@ private:
     std::unordered_map<std::string, ImportOrigin> m_moduleImportOrigins;
     // Maps a sum-type variant name (e.g. "Just", "Ok", "Fizz") to the type
     // that declared it (e.g. "Optional", "Result", "FizzBuzz"). Populated in
-    // execTopLevel's TypeDef handling. Lets method dispatch resolve
+    // execTopLevel's TypeDef handling. Lets function dispatch resolve
     // `make Optional<A> do let map(@Just(x), f) = ... end` (registered under
     // "Optional.map") when called on a `Just(...)` value (tagged "Just").
     std::unordered_map<std::string, std::string> m_variantParent;
@@ -1086,7 +1086,7 @@ private:
     std::vector<GeneratedDeclaration> m_generatedDeclarations;
 
     // `type CommandHandler = ParsedOptions -> Integer` and friends. A named
-    // type the runtime cannot recognize would otherwise narrow method
+    // type the runtime cannot recognize would otherwise narrow function
     // dispatch to nothing: an annotated parameter simply never matched, and
     // the call fell through to None instead of reporting anything.
     std::unordered_map<std::string, const ast::TypeExpr*> m_typeAliases;

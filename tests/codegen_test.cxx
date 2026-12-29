@@ -1201,7 +1201,7 @@ int main() {
             }
             assertTrue(main && main->body.size() == 1, "main call should survive expansion");
             assertTrue(
-                std::holds_alternative<kex::ast::MethodCall>(main->body.front()->kind),
+                std::holds_alternative<kex::ast::DotCall>(main->body.front()->kind),
                 "RuntimeOwner.collide must remain a runtime call");
         });
     });
@@ -1406,7 +1406,7 @@ int main() {
             assertEqual(output, std::string("true"));
         });
 
-        it("guards implicit record-method receivers by record type", []() {
+        it("guards implicit record-function receivers by record type", []() {
             auto out = emit(
                 "record Box do\n"
                 "  value : Integer\n"
@@ -1463,7 +1463,7 @@ int main() {
                 "end\n"
                 "let foo(x: Integer, y: Integer) -> Integer = x + y\n"
                 "main do foo(2, 3) end\n",
-                "free_method_collision");
+                "free_function_collision");
             assertTrue(contains(core, "foo$free"), core);
             assertTrue(contains(core, "foo/Widget"), core);
             assertTrue(contains(core, "'foo'/2"), core);
@@ -1879,7 +1879,7 @@ int main() {
                 "main do\n  IO.printLine(Clock.now())\nend\n");
             // Nothing can have replaced Clock here: no lookup, no dispatch,
             // and no empty map built for the context (kexhq/kex#675, #665).
-            assertFalse(contains(out, "dispatch_method"), out);
+            assertFalse(contains(out, "dispatch_function"), out);
             assertFalse(contains(out, "maps':'new'"), out);
             assertTrue(contains(out, "~{}~"), out);
         });
@@ -1891,7 +1891,7 @@ int main() {
                 "make Fixed, implement: Clock do\n  foul now() -> Integer = @at\nend\n"
                 "main do\n  with Clock = Fixed { at: 2 } do\n    IO.printLine(Clock.now())\n  "
                 "end\nend\n");
-            assertTrue(contains(out, "dispatch_method"), out);
+            assertTrue(contains(out, "dispatch_function"), out);
         });
 
         it("keeps the capability lookup in a function given a context", []() {
@@ -1899,7 +1899,7 @@ int main() {
                 "capability Clock do\n  foul now() -> Integer = 1\nend\n"
                 "foul stamp() -> Integer = Clock.now()\n"
                 "main do\n  IO.printLine(stamp())\nend\n");
-            assertTrue(contains(out, "dispatch_method"), out);
+            assertTrue(contains(out, "dispatch_function"), out);
         });
 
         it("interpolated string is one binary construction", []() {
@@ -2057,7 +2057,7 @@ int main() {
                 "main do\n"
                 "  let box = Box { value: 1 }\n"
                 "  A.B.render(\"module\")\n"
-                "  box.render(\"method\")\n"
+                "  box.render(\"function\")\n"
                 "end\n",
                 interfaces);
             assertTrue(contains(out, "'A.B.render'/1"), out);
@@ -2257,7 +2257,7 @@ int main() {
             assertTrue(contains(out, "after 1000"), out);
         });
 
-        it("pid.send(msg) routes through the source receiver method", []() {
+        it("pid.send(msg) routes through the source receiver function", []() {
             auto out = emitWithPrelude(
                 "# kex: no-check\n"
                 "foul go(pid) do\n"
@@ -2270,7 +2270,7 @@ int main() {
 
         // Bare `send(pid, msg)` is `pid.send(msg)` by UFCS: lowering no
         // longer turns the spelling into erlang:send itself.
-        it("send(pid, msg) routes through the source receiver method", []() {
+        it("send(pid, msg) routes through the source receiver function", []() {
             auto out = emitWithPrelude(
                 "# kex: no-check\n"
                 "foul go(pid) do\n"
@@ -2282,7 +2282,7 @@ int main() {
             assertTrue(!callsRemote(out, "call 'erlang':'send'"), out);
         });
 
-        it("pid link operations route through source receiver methods", []() {
+        it("pid link operations route through source receiver functions", []() {
             auto out = emitWithPrelude(
                 "# kex: no-check\n"
                 "foul go(pid) do\n"
@@ -3255,7 +3255,7 @@ end
             assertTrue(contains(body, "case Xs of") && !contains(body, "'kex_prelude'"), body);
         });
 
-        it("calls a number's own method where the checker proved its type", []() {
+        it("calls a number's own function where the checker proved its type", []() {
             const auto core = simplifiedWithPrelude(
                 "let none?(x: Float) -> Bool = x.zero?\n"
                 "let larger(a: Integer, b: Integer) -> Integer = a.max(b)\n"

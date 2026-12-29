@@ -349,8 +349,8 @@ end
         });
 
         // A trait declared in a module, implemented from another file by its
-        // qualified name, its default method inherited. Only top-level traits
-        // were registered, so this was "Unknown trait" and "Undefined method".
+        // qualified name, its default function inherited. Only top-level traits
+        // were registered, so this was "Unknown trait" and "Undefined function".
         it("knows a trait another module declares", [&]() {
             auto package = shopPackage(R"KEX(record Box do
   size : Integer

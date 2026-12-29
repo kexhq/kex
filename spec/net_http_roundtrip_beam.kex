@@ -4,11 +4,11 @@
 # socket on an ephemeral port. Both are BEAM-only (the tree-walker answers
 # UnsupportedBackend for either), so this spec runs on the BEAM only.
 #
-# `client.request` rather than `client.get`: a make-block method of a
+# `client.request` rather than `client.get`: a make-block function of a
 # `using`-imported module is not in the checker's receiver-function interface,
 # so `get` — a name the prelude also owns — resolves to the prelude's and dies
 # with "Undefined function: get for Tuple". `request` collides with nothing and
-# reaches Client's own method.
+# reaches Client's own function.
 
 using Net.HTTP
 using Net.Socket

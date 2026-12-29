@@ -38,18 +38,18 @@ namespace kex::ast {
 //
 // `hasParamList` is what separates `let x = 3` from `let x() = 3` — both have
 // empty `params`, and treating the second as a binding evaluated it at compile
-// time, failed to substitute its (method-call) uses, and then pruned the
+// time, failed to substitute its (dot call) uses, and then pruned the
 // definition. That is what `Undefined function: Css.stylesheet` was.
 auto isValueBinding(const FunctionDef& function) -> bool;
 
-// The dispatch types of a make-block method's clause: the receiver type,
+// The dispatch types of a make-block function's clause: the receiver type,
 // then one per parameter.
-auto methodDispatchTypes(const FunctionClause& clause, const std::string& receiverType)
+auto functionDispatchTypes(const FunctionClause& clause, const std::string& receiverType)
     -> std::vector<std::string>;
-auto methodDispatchTypes(const FunctionDef& function, const std::string& receiverType)
+auto functionDispatchTypes(const FunctionDef& function, const std::string& receiverType)
     -> std::vector<std::string>;
 
-// Whether several same-name method signatures actually SEPARATE the values
+// Whether several same-name function signatures actually SEPARATE the values
 // they accept, which is what makes them an argument-type overload set (one
 // BEAM function each) rather than ordinary clause dispatch.
 auto separableOverloadSignatures(const std::map<std::string, std::vector<std::string>>& signatures)

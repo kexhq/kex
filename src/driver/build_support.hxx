@@ -39,14 +39,14 @@ auto preludeVariantTags() -> const std::vector<kex::ir::ExternalVariantTag>&;
 // the runtime's dispatch on a value: its declaring module may have none, and
 // another unit may. A `make` over a union (`make TypeRef | PatternRef`) owns
 // each member.
-auto unitMethodOwners(const kex::beam::KexiRegistry& registry)
+auto unitFunctionOwners(const kex::beam::KexiRegistry& registry)
     -> std::map<std::string, std::string>;
 // Adds the record layouts and variant tags of the units `registry` has, so a
-// program constructs and matches their types: `methodOwners` is
-// `unitMethodOwners` of the same registry.
+// program constructs and matches their types: `makeFunctionOwners` is
+// `unitFunctionOwners` of the same registry.
 auto addUnitLayouts(
     const kex::beam::KexiRegistry& registry,
-    const std::map<std::string, std::string>& methodOwners,
+    const std::map<std::string, std::string>& makeFunctionOwners,
     std::vector<kex::ir::ExternalRecordLayout>& layouts,
     std::vector<kex::ir::ExternalVariantTag>& variants) -> void;
 // The prelude's functions a caller may copy with its block in place

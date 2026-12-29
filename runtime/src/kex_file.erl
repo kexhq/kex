@@ -297,7 +297,7 @@ mode_flags('Append')    -> [append, binary];
 mode_flags('ReadWrite') -> [read, write, binary];
 mode_flags(_)           -> [read, binary].
 
-%% ── FileHandle methods (receiver-first UFCS) ────────────────────────────
+%% ── FileHandle functions (receiver-first UFCS) ──────────────────────────
 %% Text I/O — mirrors IO.readLine / IO.readChar / IO.printLine / IO.print.
 
 %% The three standard streams are FileHandle VALUES whose device is the

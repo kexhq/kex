@@ -22,9 +22,9 @@ namespace kex {
 // type its signature line gives it, WITHOUT touching `Param::type`: see the
 // comment on `Param::signatureType` for why the two must stay separate.
 //
-// Make-block bodies are deliberately left alone. A method's signature may or
+// Make-block bodies are deliberately left alone. A function's signature may or
 // may not spell its receiver (`:` vs `:>`), so peeling parameters off the
-// arrow chain there is not decidable from the annotation alone — and methods
+// arrow chain there is not decidable from the annotation alone — and functions
 // already dispatch correctly, since a make block writes its parameter types
 // inline.
 

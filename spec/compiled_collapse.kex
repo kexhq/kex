@@ -22,7 +22,7 @@ module Boxes do
     # An explicitly nullary FUNCTION, not a value binding. These look identical
     # in the AST — same empty parameter list — and reading this one as a
     # binding evaluated it at compile time, then pruned the definition its
-    # (method-call) uses still needed.
+    # (dot call) uses still needed.
     let empty() -> Box = Box {}
 
     let of(n: Int) -> Box do

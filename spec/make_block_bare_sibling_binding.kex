@@ -1,5 +1,5 @@
 # A bare IDENTIFIER inside a `make` block naming one of that block's own
-# PARAMETERLESS methods.
+# PARAMETERLESS functions.
 #
 # The identifier form of the implicit-receiver call rule (see
 # make_block_bare_sibling_call.kex): `seed` means `this.seed` exactly as
@@ -10,9 +10,9 @@
 # variable. A `private do` member is callable from a sibling, which is the
 # exact case docs/modules.md promises (kexhq/kex#292).
 #
-# Also pinned here: a LOCAL binding of the same name wins over the method —
+# Also pinned here: a LOCAL binding of the same name wins over the function —
 # the first cut of this fix read `kind` in `product`'s body as the
-# parameterless `Measure#kind` method instead of the local `let kind = …`
+# parameterless `Measure#kind` function instead of the local `let kind = …`
 # sitting right there, and the units suite went with it.
 module Shelf do
   record Book do
@@ -33,8 +33,8 @@ module Shelf do
   end
 end
 
-# A parameterless method of a record the module declares, shadowed by a local
-# inside a sibling method's body. The local must win.
+# A parameterless function of a record the module declares, shadowed by a local
+# inside a sibling function's body. The local must win.
 record Measure do
   kind : String
 end

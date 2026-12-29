@@ -1,4 +1,4 @@
-# A trait can declare foul required methods.
+# A trait can declare foul required functions.
 # Implementing with `let` when `foul` is required is a compile error.
 trait Storable do
   foul save : () -> String

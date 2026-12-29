@@ -22,10 +22,10 @@ module Config do
 end
 
 main do
-  # Method with a block, the original failing shape.
+  # Function with a block, the original failing shape.
   IO.printLine("${NUMS.map { |n| n * 2 }}")
 
-  # Method without one, and a property-style call.
+  # Function without one, and a property-style call.
   IO.printLine("${NUMS.length}")
   IO.printLine("${GREETING.upperCase}")
 

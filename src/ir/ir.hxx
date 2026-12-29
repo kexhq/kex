@@ -598,11 +598,11 @@ struct FunDef {
     // place (kexhq/kex#181).
     bool hasCapabilityContext = false;
     // True for a plain top-level (or module-scoped) free function — never a
-    // `make` block method, dispatcher, or other receiver-shaped definition.
+    // `make` block function, dispatcher, or other receiver-shaped definition.
     // The final duplicate-function merge pass (same name + arity) needs this:
     // merging/concatenating clauses is only ever correct when every
-    // definition being combined is a receiver method (the SAME conceptual
-    // method reappearing across make blocks or traits for different types).
+    // definition being combined is a receiver function (the SAME conceptual
+    // function reappearing across make blocks or traits for different types).
     // A free function sharing a bare name + arity with anything else is
     // always an accidental collision, never a legitimate overload, and must
     // be reported rather than silently merged or dropped (kexhq/kex#250).
@@ -620,7 +620,7 @@ struct FunDef {
     // under my own bare name instead," not "these are the same function."
     std::string declaringModule;
     // True for the shared, cross-owner dispatcher `makeDispatcher` (or its
-    // native-ADT-merge equivalent) builds for a method name multiple
+    // native-ADT-merge equivalent) builds for a function name multiple
     // unrelated types answer. It has no `declaringModule` of its own — it is
     // the runtime fallback for a call whose receiver's exact type isn't
     // known statically, not any one owner's implementation — so it usually
@@ -668,7 +668,7 @@ struct Module {
     // on a server that was started before it existed.
     std::map<std::string, std::map<std::string, std::vector<std::string>>> servingSlots;
     // Serving types, by implementing module, whose block declares an
-    // `upgrade` method (the `kex_serving_upgrade` attribute).
+    // `upgrade` function (the `kex_serving_upgrade` attribute).
     std::map<std::string, std::set<std::string>> servingUpgrades;
     // Serving types, by implementing module, and the `starting` and `stopping`
     // hooks their block declares (the `kex_serving_hooks` attribute).

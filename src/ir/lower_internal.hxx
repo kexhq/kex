@@ -26,15 +26,16 @@ inline auto mangleQualifiedMember(const std::string& scope, const std::string& m
     return scope + "." + member;
 }
 
-inline auto mangleReceiverImplementation(const std::string& method, const std::string& receiverType)
+inline auto
+mangleReceiverImplementation(const std::string& function, const std::string& receiverType)
     -> std::string {
-    return method + "/" + receiverType;
+    return function + "/" + receiverType;
 }
 
 inline auto
-mangleReceiverSignature(const std::string& method, const std::vector<std::string>& dispatchTypes)
+mangleReceiverSignature(const std::string& function, const std::vector<std::string>& dispatchTypes)
     -> std::string {
-    std::string out = method + "/";
+    std::string out = function + "/";
     for (size_t i = 0; i < dispatchTypes.size(); i++) {
         if (i) {
             out += ",";
@@ -44,8 +45,8 @@ mangleReceiverSignature(const std::string& method, const std::vector<std::string
     return out;
 }
 
-inline auto receiverImplementationPrefix(const std::string& method) -> std::string {
-    return method + "/";
+inline auto receiverImplementationPrefix(const std::string& function) -> std::string {
+    return function + "/";
 }
 
 // `kex_intrinsic_process:invoke_slot/2` dispatches into a `serving` type's
@@ -53,7 +54,7 @@ inline auto receiverImplementationPrefix(const std::string& method) -> std::stri
 // (`erlang:function_exported/3` + `erlang:apply/3`) — it has no type
 // information to resolve a receiver-qualified call the way ordinary Kex call
 // sites do. A slot whose name collides program-wide with some other type's
-// method or record field is mangled to `name/TypeName` by the usual
+// function or record field is mangled to `name/TypeName` by the usual
 // collision handling, and `lowerModules`'s by-name redistribution then
 // carries the one surviving bare-name definition off to whichever OTHER
 // module's colliding name won the race — not this `serving` type's own
@@ -98,9 +99,9 @@ inline auto mangleModuleMember(const std::string& path, const std::string& membe
 }
 
 inline auto
-localOverloadKey(const std::string& method, const std::string& receiverType, size_t arity)
+localOverloadKey(const std::string& function, const std::string& receiverType, size_t arity)
     -> std::string {
-    return method + "\n" + receiverType + "\n" + std::to_string(arity);
+    return function + "\n" + receiverType + "\n" + std::to_string(arity);
 }
 
 // Does `expr` reference the SSA name `name` anywhere? Names are freshened at
@@ -127,11 +128,11 @@ struct Binding {
 // mutable global would have silently diverged per TU).
 namespace kex::ir {
 
-// A make-block method's BEAM arity: the AST parameter count, plus 1 for the
+// A make-block function's BEAM arity: the AST parameter count, plus 1 for the
 // implicit `this` UNLESS the first param is itself the receiver (an `@`/record/
 // range pattern). So `count(@[])` is count/1 but `count(pred)` is count/2 even
 // though both have one AST param. Grouping and trait-inheritance both key on
-// this — a method can be overloaded by BEAM arity across those two forms.
+// this — a function can be overloaded by BEAM arity across those two forms.
 // Every name a pattern binds, in source order.
 inline auto patternBoundNames(const ast::PatternPtr& p, std::vector<std::string>& out) -> void {
     if (!p) {
@@ -189,13 +190,13 @@ inline auto unguardedCatchAll(const FunClause& c) -> bool {
 }
 
 // Merge duplicate function definitions (same name + arity) by concatenating
-// their clauses. The prelude legitimately repeats a method across make blocks
+// their clauses. The prelude legitimately repeats a function across make blocks
 // for different types with different clause patterns (e.g. `or` for
 // Optional<X> in optional.kex and for Result<X,E> in result.kex); erlc needs a single
 // function with all the clauses unified, not two conflicting definitions.
 // Clauses arriving after an unguarded catch-all are unreachable (first
 // match wins) and are dropped — this happens when overlapping traits force
-// the same method body into two make blocks (e.g. Integer defines
+// the same function body into two make blocks (e.g. Integer defines
 // identity/combine for both Monoid and Group).
 //
 // Also the fix for kexhq/kex#360: `lowerModules` redistributes a flat
@@ -213,7 +214,7 @@ inline auto unguardedCatchAll(const FunClause& c) -> bool {
 // ONE of those collisions: a cross-owner dispatcher (`isCollisionDispatcher`)
 // landing on a free function's bare name. That combination can never merge
 // (a free function's clause has no discriminating guard) and normally throws
-// — correctly, since a free function and a make-block method sharing a bare
+// — correctly, since a free function and a make-block function sharing a bare
 // name is always an accidental collision the author needs to rename their
 // way out of (kexhq/kex#250). But a dispatcher isn't hand-written: it exists
 // ONLY because the same bare name legitimately belongs to several OTHER
@@ -252,14 +253,14 @@ inline auto mergeDuplicateFunctions(
         } else {
             auto& existing = it->second;
             // A free function can never legitimately share a bare name +
-            // arity with a RECEIVER method: unlike two receiver methods
+            // arity with a RECEIVER function: unlike two receiver functions
             // (which may legitimately reappear across make blocks or
             // traits for different types, and are meant to be merged
             // below), there is no relationship between a free function
-            // and a method that would make combining their clauses
+            // and a function that would make combining their clauses
             // correct. Concatenating or silently dropping clauses here
             // previously did whichever happened by construction order: a
-            // same-shaped receiver method clause (no discriminating
+            // same-shaped receiver function clause (no discriminating
             // guard, since it's the type's sole owner) looked identical
             // to a plain free function's own clause, so the free
             // function's body vanished and its callers silently invoked
@@ -267,7 +268,7 @@ inline auto mergeDuplicateFunctions(
             // function" this was originally reported as (kexhq/kex#250).
             // Report the collision instead.
             //
-            // Restricted to free-vs-method (not free-vs-free): the BEAM
+            // Restricted to free-vs-function (not free-vs-free): the BEAM
             // REPL legitimately re-lowers an already-defined free
             // function again across reloads as the session's cumulative
             // source grows, which reaches here as two isFreeFunction
@@ -290,7 +291,7 @@ inline auto mergeDuplicateFunctions(
                     continue;
                 }
                 throw LowerError(
-                    diag::Code::FreeFunctionAndReceiverMethod,
+                    diag::Code::FreeAndReceiverFunction,
                     {{"name", std::get<0>(key)}, {"arity", std::to_string(std::get<1>(key))}});
             }
             // If the existing definition already ends with a catch-all

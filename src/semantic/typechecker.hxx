@@ -132,7 +132,7 @@ public:
         // `using Module, as: Alias`'s alias, so a qualified reference
         // written through it (`Alias.Member`) can be resolved back to
         // `Module.Member` — the identity every other lookup (record fields,
-        // method ownership, ...) is keyed by.
+        // function ownership, ...) is keyed by.
         std::optional<std::string> alias;
         // Where it is written.
         SourceLocation location;
@@ -179,7 +179,7 @@ public:
     // call would have. The checker's own answer, not a second lookup by name:
     // an offer is exactly what a check of the call would accept. Runs after
     // the check and leaves no trace of the probes (diagnostics, deferred
-    // method reports, bindings).
+    // function reports, bindings).
     struct MemberCompletion {
         std::string name;
         Signature signature;
@@ -213,7 +213,7 @@ public:
     auto owedArms(const ast::MatchExpr& node, const TypePtr& subject) -> std::vector<OwedArm>;
     // A function a `make … implement:` block owes a trait it claims: one the
     // trait requires, gives no default and no block of the type defines (what
-    // MissingRequiredMethod reports), its types as written in source.
+    // MissingRequiredFunction reports), its types as written in source.
     // `params` leaves out the receiver; `result` is "" when not determined.
     struct OwedFunction {
         std::string name;
@@ -299,24 +299,24 @@ public:
         const auto* definition = m_traits.get(name);
         return definition ? definition->requiredTraits : std::vector<std::string>{};
     }
-    auto traitRequires(const std::string& trait, const std::string& method) const -> bool {
+    auto traitRequires(const std::string& trait, const std::string& function) const -> bool {
         const auto* definition = m_traits.get(trait);
         if (!definition) {
             return false;
         }
         return std::any_of(
-            definition->requiredMethods.begin(), definition->requiredMethods.end(),
-            [&](const auto& required) { return required.name == method; });
+            definition->requiredFunctions.begin(), definition->requiredFunctions.end(),
+            [&](const auto& required) { return required.name == function; });
     }
-    // Does the trait declare this method, or define its default, `foul`? A
+    // Does the trait declare this function, or define its default, `foul`? A
     // trait-typed receiver dispatches dynamically, so such a call has no single
     // resolved target — the trait is the only place its effect is stated.
-    auto traitMethodIsFoul(const std::string& trait, const std::string& method) const -> bool {
-        return m_traits.methodIsFoul(trait, method);
+    auto traitFunctionIsFoul(const std::string& trait, const std::string& function) const -> bool {
+        return m_traits.functionIsFoul(trait, function);
     }
     auto traitNeedsDictionary(const std::string& trait) const -> bool {
         const auto* definition = m_traits.get(trait);
-        return definition && !definition->requiredMethods.empty();
+        return definition && !definition->requiredFunctions.empty();
     }
     auto functionSignatures(const ast::FunctionDef* function) const
         -> const std::vector<Signature>*;
@@ -342,13 +342,13 @@ public:
     };
     auto functionsNamed(const std::string& written) const -> std::vector<NamedFunction>;
     auto resolvedCalls() const
-        -> const std::unordered_map<const ast::MethodCall*, ResolvedCallTarget>&;
+        -> const std::unordered_map<const ast::DotCall*, ResolvedCallTarget>&;
     // The module of the imported function a call by name runs (`Math` for
     // `sqrt(x)` under `using Math`), for tooling to document that one.
     auto calledModules() const -> const std::unordered_map<const ast::Expr*, std::string>& {
         return m_calledModules;
     }
-    // A bare capture of a method (`~digit?` passed where a Char -> Bool is
+    // A bare capture of a function (`~digit?` passed where a Char -> Bool is
     // expected), decided as the call it stands for: `__capture.digit?` on
     // the expected parameter type, checked like any call so lowering reads
     // its target (kexhq/kex#667). The call is the checker's own.
@@ -413,7 +413,7 @@ public:
     // when it is not one.
     auto distinctIdentity(const TypePtr& type) const -> std::string;
     // What a call-shaped expression turned out to be, when that is neither a
-    // call with a selected signature nor an imported method (the two tables
+    // call with a selected signature nor an imported function (the two tables
     // above). Every such decision is recorded
     // here, so no later pass has to resolve the call again (src/hir/).
     using CallKind = semantic::CallKind;
@@ -503,7 +503,7 @@ public:
     }
     auto valueFormOf(const std::string& scope, const std::string& written) const -> TypeTest;
     auto registerDeclaredAliases(const ast::Program& program) -> void;
-    // The declaration each `make` method is made for, and the record each
+    // The declaration each `make` function is made for, and the record each
     // named record pattern names.
     auto calledFunctions() const -> const std::unordered_map<const ast::Expr*, std::string>& {
         return m_calledFunctions;
@@ -543,7 +543,7 @@ public:
     auto constructedRecords() const -> const std::unordered_map<const ast::Expr*, std::string>& {
         return m_constructedRecords;
     }
-    // The trait each method of a `make` for one is made for.
+    // The trait each function of a `make` for one is made for.
     auto makeTargetTraits() const
         -> const std::unordered_map<const ast::FunctionDef*, std::string>& {
         return m_makeTargetTraits;
@@ -554,19 +554,19 @@ public:
     // empty list's element type. Absent entry (or no analysis at all, as with
     // `--no-check`) means "ask the value".
     auto staticTypeOfCalls() const
-        -> const std::unordered_map<const ast::MethodCall*, StaticTypeAnswer>& {
+        -> const std::unordered_map<const ast::DotCall*, StaticTypeAnswer>& {
         return m_staticTypeOfCalls;
     }
     // Each `X.module` (#857), with the module it names, resolved.
-    auto moduleInfoCalls() const -> const std::unordered_map<const ast::MethodCall*, std::string>& {
+    auto moduleInfoCalls() const -> const std::unordered_map<const ast::DotCall*, std::string>& {
         return m_moduleInfoCalls;
     }
     // The ones of them naming BEAM interop (`BEAM.module`, `BEAM.crypto.module`).
-    auto foreignModuleInfoCalls() const -> const std::unordered_set<const ast::MethodCall*>& {
+    auto foreignModuleInfoCalls() const -> const std::unordered_set<const ast::DotCall*>& {
         return m_foreignModuleInfoCalls;
     }
     // Each `info.supports?(:f)` (#856), with the function it names.
-    auto supportsCalls() const -> const std::unordered_map<const ast::MethodCall*, std::string>& {
+    auto supportsCalls() const -> const std::unordered_map<const ast::DotCall*, std::string>& {
         return m_supportsCalls;
     }
     auto referencedModules() const -> const std::unordered_set<std::string>& {
@@ -645,13 +645,13 @@ private:
         std::unordered_map<std::string, TypePtr>* genericVars = nullptr)
         -> std::optional<Signature>;
     auto registerMakeSignatures(const ast::Program& program) -> void;
-    auto noteOwnMethods(const ast::MakeDef& def, const std::string& modulePath) -> void;
+    auto noteOwnFunctions(const ast::MakeDef& def, const std::string& modulePath) -> void;
     auto makeTargetKey(const TypePtr& receiver) const -> std::string;
     // The key a `make` block's own functions are filed under: makeTargetKey,
     // but one for every list, optional or map, whose key would name its type
     // variables, different in every block (`make Optional<X>` twice).
     auto ownTargetKey(const TypePtr& receiver) const -> std::string;
-    static auto ownMethodKey(const ast::FunctionDef& method) -> std::string;
+    static auto ownFunctionKey(const ast::FunctionDef& function) -> std::string;
     // Collects every `export M[, as: Alias]` in the program into
     // m_moduleReexports, keyed by the re-namespaced path it creates
     // ("App.Geometry" for `module App do export Geometry end`) mapping to
@@ -662,7 +662,7 @@ private:
     auto registerExportsInModule(const ast::ModuleDef& mod, const std::string& parentPath) -> void;
     auto registerMakeSignature(const ast::MakeDef& def, const std::string& modulePath) -> void;
     auto makeModuleVisible(const std::string& module) const -> bool;
-    // The module of an out-of-scope `make` whose method `name` takes these
+    // The module of an out-of-scope `make` whose function `name` takes these
     // arguments (receiver first), or empty: what a call no visible candidate
     // fits is `Hidden` by.
     auto hiddenMakeTaking(const std::string& name, const std::vector<TypePtr>& argTypes)
@@ -789,7 +789,7 @@ private:
     // being checked, or a function a `using` brings in.
     auto bareNameDeclared(const std::string& name) const -> bool;
     // Whether a `~name` passed as an argument could name something besides a
-    // function: a trait's required or default method, or a record field.
+    // function: a trait's required or default function, or a record field.
     auto captureNameKnown(const std::string& name) const -> bool;
     auto namesDeclaredType(const std::string& qualified, const std::string& last) const -> bool;
     auto declaredWithoutConstructors(const std::string& name) const -> bool;
@@ -815,7 +815,7 @@ private:
     auto reportHiddenImport(
         const ast::Expr& expr, const ast::FunctionCall& call, const std::vector<TypePtr>& argTypes)
         -> bool;
-    auto bareMethodCall(
+    auto bareDotCall(
         const ast::Expr& expr, const ast::FunctionCall& call, const std::vector<TypePtr>& argTypes)
         -> TypePtr;
     auto ownFunctionOnThis(
@@ -841,26 +841,26 @@ private:
         const ast::Expr* value, const TypePtr& expected, const TypePtr& declared = nullptr) -> void;
     auto reachableFreeFunctions(
         const std::string& name,
-        bool isMethodCall,
+        bool isDotCall,
         std::vector<Signature>& visible,
         std::set<std::string>& hidden) const -> const std::vector<Signature>*;
     // "module\nname" for each free function declared in a `private do`.
     std::unordered_set<std::string> m_privateFreeFunctions;
-    auto reportUnknownMethods() -> void;
+    auto reportUnknownFunctions() -> void;
     // Decides `call` is dispatched on its value, and, when one imported module
     // in scope answers it by name and arity, files its dispatcher as the
     // resolved target.
     auto decideDispatch(const ast::Expr* call, const std::string& name) -> void;
     static auto dispatcherTarget(const ImportedFunction& dispatcher) -> ResolvedCallTarget;
-    auto importedFunctionChoice(const ast::MethodCall& call, const std::string& name)
+    auto importedFunctionChoice(const ast::DotCall& call, const std::string& name)
         -> std::optional<ResolvedCallTarget>;
     auto
     publishQualifiedSignatures(const std::string& name, const std::vector<Signature>& signatures)
         -> void;
     std::unordered_set<std::string> m_qualifiedPublished;
-    // Method calls that resolved to nothing, judged after the whole program is
-    // registered (a make block below the call registers its methods later).
-    struct UnresolvedMethod {
+    // Dot calls that resolved to nothing, judged after the whole program is
+    // registered (a make block below the call registers its functions later).
+    struct UnresolvedFunction {
         std::string name;
         SourceLocation location;
         std::string receiver;
@@ -877,21 +877,21 @@ private:
         // name for the receiver (`Blankable` for `"".blank?`), or "".
         std::string optInModule;
     };
-    std::vector<UnresolvedMethod> m_unresolvedMethods;
-    // Types an unknown receiver was bound to by a method's name alone.
+    std::vector<UnresolvedFunction> m_unresolvedFunctions;
+    // Types an unknown receiver was bound to by a function's name alone.
     std::unordered_set<std::string> m_guessedReceiverTypes;
-    // Every name any `make` block defines, private methods included.
-    std::unordered_set<std::string> m_makeMethodNames;
+    // Every name any `make` block defines, private functions included.
+    std::unordered_set<std::string> m_makeFunctionNames;
     // The receiver types each of those names answers on, recorded when the
-    // block is registered — before the method's own signature exists. Call
+    // block is registered — before the function's own signature exists. Call
     // sites inside the block reach siblings defined lower in it through this
     // (kexhq/kex#292).
-    std::unordered_map<std::string, std::vector<TypePtr>> m_makeMethodReceivers;
+    std::unordered_map<std::string, std::vector<TypePtr>> m_makeFunctionReceivers;
     // How many arguments, the receiver included, each of those names takes:
     // one [fewest, most] range per clause, since defaulted parameters may be
     // left out. A call with any other count reaches none of them.
     std::unordered_map<std::string, std::vector<std::pair<std::size_t, std::size_t>>>
-        m_makeMethodArities;
+        m_makeFunctionArities;
 
     // Pre-register provisional signatures (param types from inline annotations,
     // TypeVar result) for all non-annotation-declared FunctionDefs before any
@@ -1212,7 +1212,7 @@ private:
         const std::string& name,
         const std::vector<TypePtr>& nonBlockArgTypes,
         const WrittenArgs& written,
-        bool isMethodCall = false,
+        bool isDotCall = false,
         bool* collection = nullptr,
         std::string* skippedTo = nullptr,
         std::optional<std::size_t> writtenParams = std::nullopt,
@@ -1228,7 +1228,7 @@ private:
         const std::vector<TypePtr>& positional,
         const std::vector<std::pair<std::string, TypePtr>>& labelled,
         const WrittenArgs& written,
-        bool isMethodCall,
+        bool isDotCall,
         HintFor hintFor = HintFor::Block) -> std::vector<TypePtr>;
     // Whether a plain call of `name` can only be the call on its first argument.
     auto onlyOnReceiver(const std::string& name) const -> bool;
@@ -1240,7 +1240,7 @@ private:
         const std::vector<TypePtr>& argTypes,
         const WrittenArgs& written,
         size_t slArgIdx,
-        bool isMethodCall = false,
+        bool isDotCall = false,
         HintFor hintFor = HintFor::Block) -> std::vector<TypePtr>;
     // The hints every candidate signature agrees on, position by position;
     // Unknown where they differ (see its definition).
@@ -1260,16 +1260,16 @@ private:
     // Those, and the functions a `using` brings in from units compiled apart:
     // every imported form a block or a function passed to `name` may go to.
     auto importedCallHints(
-        const std::string& name, const std::vector<TypePtr>& argTypes, bool isMethodCall) const
+        const std::string& name, const std::vector<TypePtr>& argTypes, bool isDotCall) const
         -> std::vector<Signature>;
     // The same, as the imported functions that carry them; `receiver`, the
     // checked type of the value a dot call or an operator goes through.
     auto importedCandidates(const std::string& name, const TypePtr& receiver = nullptr) const
         -> std::vector<const ImportedFunction*>;
     // The functions named `name` of the modules `using` brings in from units
-    // compiled apart; `asMethod`, only those with a first parameter to be
+    // compiled apart; `asFunction`, only those with a first parameter to be
     // the receiver.
-    auto usingImportedMethods(const std::string& name, bool asMethod = true) const
+    auto usingImportedFunctions(const std::string& name, bool asFunction = true) const
         -> std::vector<const ImportedFunction*>;
     // `throughReceiver`: the call goes through a value of the function's
     // receiver type (`set.add(x)`), which reaches its own type's functions
@@ -1302,29 +1302,29 @@ private:
         SourceLocation loc,
         const ast::Expr* rightExpr = nullptr) -> TypePtr;
 
-    // Call checking (FunctionCall and MethodCall, the latter desugared to
+    // Call checking (FunctionCall and DotCall, the latter desugared to
     // the same path with the receiver prepended as the first argument).
     // Resolves `name` against imported package interfaces and the user-defined
     // top-level/module-level function table (m_userSignatures) — not
-    // make-block methods, whose implicit `this` receiver isn't a regular
+    // make-block functions, whose implicit `this` receiver isn't a regular
     // param, so the "receiver is argument 0" UFCS desugaring used here
     // would mis-count arity for them (see checkMakeDef).
     auto checkCall(
         const std::string& name,
         const std::vector<TypePtr>& argTypes,
         SourceLocation loc,
-        bool isMethodCall = false,
-        const ast::MethodCall* methodCall = nullptr,
+        bool isDotCall = false,
+        const ast::DotCall* dotCall = nullptr,
         const ast::Expr* callExpr = nullptr,
         // A call with neither node (`&.to(Float)`): its arguments,
-        // receiver slot first when `isMethodCall`.
+        // receiver slot first when `isDotCall`.
         const std::vector<const ast::Expr*>* argumentExprs = nullptr) -> TypePtr;
     auto checkCallCore(
         const std::string& name,
         const std::vector<TypePtr>& argTypes,
         SourceLocation loc,
-        bool isMethodCall,
-        const ast::MethodCall* methodCall,
+        bool isDotCall,
+        const ast::DotCall* dotCall,
         const ast::Expr* callExpr,
         const std::vector<const ast::Expr*>* argumentExprs) -> TypePtr;
     // Whether some record, the program's or an imported one, has a field
@@ -1393,13 +1393,13 @@ private:
     // through ordinary overload resolution instead (kexhq/kex#398).
     // Whether `name` has an EXPLICIT `:>` contract for a receiver matching
     // `receiverType`, taking `arity` arguments past it (see
-    // m_annotatedReceiverKeys). m_annotatedMethods only
+    // m_annotatedReceiverKeys). m_annotatedFunctions only
     // tracks NAMES, so an unrelated type's `:>` contract (Char's
     // `string :> String`) must not stop a different type's own plain `let`
-    // method of the same name (Input's `string(expected: String)`) from
-    // registering — receiver, not name, is what makes two methods the same.
-    // Deliberately NOT a lookup into m_methodSignatures: that table also
-    // holds this same method's OWN provisional/plain-`let` registrations
+    // function of the same name (Input's `string(expected: String)`) from
+    // registering — receiver, not name, is what makes two functions the same.
+    // Deliberately NOT a lookup into m_receiverSignatures: that table also
+    // holds this same function's OWN provisional/plain-`let` registrations
     // (a type may overload one name several times, e.g. Date's `+(Duration)`
     // and `+(Period)`), so checking "any signature already there" would make
     // the first overload block every sibling one from ever registering.
@@ -1421,10 +1421,10 @@ private:
     auto annotatedReceiverKey(const TypePtr& receiverType, std::size_t arity) const -> std::string;
     auto resolveTypeQuery(const ast::TypeQuery& query) -> TypePtr;
     auto namedFunctionSignature(const ast::Expr& expr) -> const Signature*;
-    // Why `written.method(...)` names nothing callable, if it does not: an
+    // Why `written.function(...)` names nothing callable, if it does not: an
     // unknown module, or a local module without that member.
     auto namespaceCallProblem(
-        const std::string& written, const std::string& resolved, const std::string& method)
+        const std::string& written, const std::string& resolved, const std::string& function)
         -> std::optional<std::pair<diag::Code, diag::Args>>;
     // Whether module `path` shares its name with a type (`DateTime`,
     // `Map`): its calls then also reach that type's static functions, which
@@ -1477,8 +1477,8 @@ private:
     // Whether `trait`'s functions answer here: an opt-in module's trait
     // (`Blankable.Blankable`) only where that module is in scope.
     auto traitInReach(const std::string& trait) const -> bool;
-    // Whether a trait in reach that `type` implements declares `method`.
-    auto traitMethodInReach(const TypePtr& type, const std::string& method) const -> bool;
+    // Whether a trait in reach that `type` implements declares `function`.
+    auto traitFunctionInReach(const TypePtr& type, const std::string& function) const -> bool;
     // The opt-in module out of scope here whose function `name` would take
     // `receiver` (`Blankable` for `"".blank?`), or "" when none would.
     auto hiddenOptInModule(const std::string& name, const TypePtr& receiver) const -> std::string;
@@ -1500,7 +1500,7 @@ private:
     // Compile-time intrinsic handlers (intrinsics.hxx; typechecker_intrinsics.cxx).
     friend auto findCompileTimeIntrinsic(std::string_view, std::size_t)
         -> const CompileTimeIntrinsic*;
-    auto checkAs(const ast::Expr& expr, const ast::MethodCall& call) -> TypePtr;
+    auto checkAs(const ast::Expr& expr, const ast::DotCall& call) -> TypePtr;
     // Notes a call of `value.to(T)` between two types no conversion joins:
     // `matched` is the declaration it chose.
     auto noteConversion(
@@ -1511,22 +1511,22 @@ private:
     auto mayConvert(const TypePtr& source, const TypePtr& target) -> bool;
     // Whether a `make` of `source` declares a `to` for `target`.
     auto declaresConversion(const TypePtr& source, const TypePtr& target) -> bool;
-    auto checkIs(const ast::Expr& expr, const ast::MethodCall& call) -> TypePtr;
-    auto checkTypeReturnedBy(const ast::Expr& expr, const ast::MethodCall& call) -> TypePtr;
-    auto checkTypeOf(const ast::Expr& expr, const ast::MethodCall& call) -> TypePtr;
-    // Who owns a method call once the overload rules chose its winner — the
+    auto checkIs(const ast::Expr& expr, const ast::DotCall& call) -> TypePtr;
+    auto checkTypeReturnedBy(const ast::Expr& expr, const ast::DotCall& call) -> TypePtr;
+    auto checkTypeOf(const ast::Expr& expr, const ast::DotCall& call) -> TypePtr;
+    // Who owns a dot call once the overload rules chose its winner — the
     // one place a call's target is decided, so no later pass re-decides it:
-    //   ReceiverType — the receiver's own type answers the method itself,
-    //     and the winner is not its own module: its `make` method, or a
+    //   ReceiverType — the receiver's own type answers the function itself,
+    //     and the winner is not its own module: its `make` function, or a
     //     trait default it inherits (inheriting a default makes it the
-    //     type's method). The type is this program's or a unit's compiled
+    //     type's function). The type is this program's or a unit's compiled
     //     apart, whose module holds what it inherits;
     //   Value — the receiver is erased (unknown, a type variable, `Any`) and
-    //     another module answers the method too: the candidates disagree, so
+    //     another module answers the function too: the candidates disagree, so
     //     the value decides at run time (a sole provider still owns it);
     //   Winner — otherwise the winner's module owns it.
     enum class CallOwner { Winner, ReceiverType, Value };
-    // What the receiver's own type answers a method with: its `make` block
+    // What the receiver's own type answers a function with: its `make` block
     // (or an inherited trait default), or its home module's function over it.
     struct OwnAnswer {
         // The receiver's type, as the checker names it.
@@ -1537,7 +1537,7 @@ private:
         // the type's `make` block answers.
         std::string moduleFunction;
         auto decision() const -> DecidedCall {
-            return moduleFunction.empty() ? DecidedCall{CallKind::OwnMethod, type}
+            return moduleFunction.empty() ? DecidedCall{CallKind::MakeFunction, type}
                                           : DecidedCall{CallKind::ModuleFunction, moduleFunction};
         }
     };
@@ -1546,25 +1546,25 @@ private:
         // With ReceiverType: what the type answers with.
         OwnAnswer own;
     };
-    // `competing`: another module answers the method at the winner's arity.
+    // `competing`: another module answers the function at the winner's arity.
     auto ownerOfCall(
         const std::vector<TypePtr>& argTypes,
-        const std::string& method,
+        const std::string& function,
         const std::string& winnerModule,
         bool competing) -> OwnerDecision;
-    auto ownTypeAnswers(const std::vector<TypePtr>& argTypes, const std::string& method)
+    auto ownTypeAnswers(const std::vector<TypePtr>& argTypes, const std::string& function)
         -> std::optional<OwnAnswer>;
     auto typeHomeModule(const std::string& type) const -> std::optional<std::string>;
     auto ownTypeIdentity(const std::string& name) const -> std::string;
     auto foldTypeOf(
-        const ast::Expr& expr, const ast::MethodCall& call, const std::vector<TypePtr>& argTypes)
+        const ast::Expr& expr, const ast::DotCall& call, const std::vector<TypePtr>& argTypes)
         -> void;
-    auto checkProcessSpawn(const ast::Expr& expr, const ast::MethodCall& call) -> TypePtr;
+    auto checkProcessSpawn(const ast::Expr& expr, const ast::DotCall& call) -> TypePtr;
     auto foldProcessSpawn(
-        const ast::Expr& expr, const ast::MethodCall& call, const std::vector<TypePtr>& argTypes)
+        const ast::Expr& expr, const ast::DotCall& call, const std::vector<TypePtr>& argTypes)
         -> void;
     auto foldSupervisorRegister(
-        const ast::Expr& expr, const ast::MethodCall& call, const std::vector<TypePtr>& argTypes)
+        const ast::Expr& expr, const ast::DotCall& call, const std::vector<TypePtr>& argTypes)
         -> void;
     // Backing store for the pointer namedFunctionSignature returns when the
     // match came from imported interfaces.
@@ -1659,7 +1659,7 @@ private:
     // IfWithoutElseHasNoValue instead of a Void mismatch (#809).
     static auto hasNoValue(const ast::Expr* expr) -> bool;
     // True, and the check is left until the body answers, when `actual` is a
-    // make-block method's result its body has not decided yet
+    // make-block function's result its body has not decided yet
     // (m_pendingResults): `main` above the make block cannot know it.
     auto deferIfPending(const TypePtr& actual, const TypePtr& expected, SourceLocation loc) -> bool;
     // A pending result has its answer: bind it, then run every check that
@@ -1718,10 +1718,10 @@ private:
     auto recordNames(const ast::Expr& expr) -> void;
     auto scopeContext() -> std::size_t;
     std::vector<ImportSelection> m_declarationImports;
-    // The imports in force at each of `m_unresolvedMethods`' calls, in step
-    // with it: whether a method name is in reach depends on the call's own
+    // The imports in force at each of `m_unresolvedFunctions`' calls, in step
+    // with it: whether a function name is in reach depends on the call's own
     // file and block, not on what some other module of the program imports.
-    std::vector<std::vector<ImportSelection>> m_unresolvedMethodImports;
+    std::vector<std::vector<ImportSelection>> m_unresolvedFunctionImports;
     auto resolveTraitReference(
         const std::string& written,
         const std::string& scope,
@@ -1739,8 +1739,8 @@ private:
     std::unordered_map<const ast::TypeAnnotation*, std::vector<ImportSelection>>
         m_annotationImports;
     // Every module path any `using` in this program names, wherever it sits.
-    // Not what decides whether a method name is in reach: that is the call's
-    // own imports (`m_unresolvedMethodImports`), since a union over the whole
+    // Not what decides whether a function name is in reach: that is the call's
+    // own imports (`m_unresolvedFunctionImports`), since a union over the whole
     // program let one module's `using` reach every other file (kexhq/kex#570).
     std::unordered_set<std::string> m_importedModulePaths;
     // "App.Geometry" -> "Geometry" for `module App do export Geometry end`
@@ -1749,13 +1749,13 @@ private:
     // path is reachable from anywhere, not just where it was declared.
     // See resolveRecordName's alias-resolution step.
     std::unordered_map<std::string, std::string> m_moduleReexports;
-    // `"Receiver#method"` -> the modules whose `make` blocks declared it inside
-    // a `private do ... end`. Such a method is callable only from within its
+    // `"Receiver#function"` -> the modules whose `make` blocks declared it inside
+    // a `private do ... end`. Such a function is callable only from within its
     // module; `docs/modules.md` says so, and nothing enforced it — a private
-    // make method travelled with the type into every importer
+    // make function travelled with the type into every importer
     // (rodolfo docs/kex-issues.md #13, kexhq/kex#281). Two modules may each
     // have their own (kexhq/kex#1444).
-    std::unordered_map<std::string, std::set<std::string>> m_privateMakeMethods;
+    std::unordered_map<std::string, std::set<std::string>> m_privateMakeFunctions;
     int m_nextTypeVar = 0;
     // `m_nextTypeVar` as it stood when the clause being checked started, so a
     // variable can be told apart from one an enclosing — or an already
@@ -1778,10 +1778,10 @@ private:
     // on nothing but the records known, and a name that nothing else claims
     // (`String`, a type parameter) asked it on every use.
     mutable std::unordered_map<std::string, std::vector<std::string>> m_recordSuffixes;
-    std::unordered_map<const ast::MethodCall*, ResolvedCallTarget> m_resolvedCalls;
+    std::unordered_map<const ast::DotCall*, ResolvedCallTarget> m_resolvedCalls;
     std::unordered_map<const ast::Expr*, const ast::Expr*> m_captureCalls;
     std::vector<std::unique_ptr<ast::Expr>> m_captureCallNodes;
-    // Method captures waiting for the end of the check, when the parameter
+    // Function captures waiting for the end of the check, when the parameter
     // type they flowed into is as known as it will be: a generic function's
     // (List's `filter(A -> Bool)`) is only a variable when the argument is
     // matched.
@@ -1791,7 +1791,7 @@ private:
         TypePtr receiver;
         // The program's own functions the name reaches where it is written: one
         // taking the receiver is what it names, as `name(x)` is, before a
-        // method `x.name`.
+        // function `x.name`.
         std::vector<Signature> functions;
     };
     std::vector<PendingCaptureCall> m_pendingCaptureCalls;
@@ -1822,13 +1822,13 @@ private:
     // the call `Optional.wrap(__capture1)`; answers the capture's type, or
     // null when the capture is no such requirement.
     auto decideCaptureAsOwnerCall(const ast::Expr& value, const ast::CurryExpr& capture) -> TypePtr;
-    // The values `P.method(...)` takes through the bounded type letter whose
+    // The values `P.function(...)` takes through the bounded type letter whose
     // placeholder is `variable`: its bound trait's requirement of that name,
     // receiver included (`T.combine(a, b)`, then `receiverFirst`), or none.
-    auto
-    letterRequirementArity(const TypePtr& variable, const std::string& method, bool& receiverFirst)
+    auto letterRequirementArity(
+        const TypePtr& variable, const std::string& function, bool& receiverFirst)
         -> std::optional<std::size_t>;
-    auto constructorRequirementArity(const std::string& type, const std::string& method)
+    auto constructorRequirementArity(const std::string& type, const std::string& function)
         -> std::optional<std::size_t>;
     std::unordered_set<const ast::Expr*> m_ownerCaptureCalls;
     // A call by name (`sqrt(x)`) that runs an imported function: its module.
@@ -1842,7 +1842,7 @@ private:
     // (registerTraits). Its checked signature takes `This`.
     std::unordered_map<const ast::FunctionClause*, std::string> m_traitDefaultClauses;
     // Each trait's default definitions, by trait identity: a type implementing
-    // the trait has them as its own methods (registerMakeSignature).
+    // the trait has them as its own functions (registerMakeSignature).
     std::unordered_map<std::string, std::vector<const ast::FunctionDef*>> m_traitDefaults;
     // A trait default written with its requirement (`into : F<A> -> (A -> F<B>)
     // -> F<B>` beside `let into(f) = ...`), by trait and name: the declaration
@@ -1876,14 +1876,14 @@ private:
     // `type` with each `This` in it the implementing type `receiver`: a trait
     // default as that type has it.
     static auto bindThis(const TypePtr& type, const TypePtr& receiver) -> TypePtr;
-    // Whether two registrations are one method: the same parameters, and not
+    // Whether two registrations are one function: the same parameters, and not
     // the defaults of two different traits (`Geo.Shape`'s and `Ui.Shape`'s
     // `describe`, both `This -> String`).
-    auto sameMethod(const Signature& left, const Signature& right) const -> bool;
-    // Whether a call here means another module's function than `method`, one of
+    auto sameFunction(const Signature& left, const Signature& right) const -> bool;
+    // Whether a call here means another module's function than `function`, one of
     // `declared`: this module's own of the same parameters comes first
     // (kexhq/kex#1457).
-    auto outrankedMethod(const std::vector<Signature>& declared, const Signature& method) const
+    auto outrankedFunction(const std::vector<Signature>& declared, const Signature& function) const
         -> bool;
     std::unordered_map<const ast::Expr*, Signature> m_selectedCallSignatures;
     std::unordered_map<const ast::Expr*, Signature> m_bareCalls;
@@ -1923,10 +1923,10 @@ private:
     // Each standalone contract (`open : FilePath -> FileMode.Read -> ...`) as
     // annotationToSignature resolved it.
     std::unordered_map<const ast::TypeAnnotation*, Signature> m_contractSignatures;
-    // Each `make` target's own methods, across all its blocks (ownMethodKey),
+    // Each `make` target's own functions, across all its blocks (ownFunctionKey),
     // and the trait defaults each block inherits for its target: the type's
-    // own method of a name and arity beats a default, whichever block it is in.
-    std::unordered_map<std::string, std::set<std::string>> m_ownMethodsByTarget;
+    // own function of a name and arity beats a default, whichever block it is in.
+    std::unordered_map<std::string, std::set<std::string>> m_ownFunctionsByTarget;
     std::unordered_map<const ast::MakeDef*, std::vector<InheritedDefault>> m_inheritedDefaults;
     // Every transparent alias the program declares, by name, and what each
     // one a run-time dispatcher tests stands for, as written.
@@ -2000,14 +2000,14 @@ public:
     }
 
 private:
-    std::unordered_map<const ast::MethodCall*, StaticTypeAnswer> m_staticTypeOfCalls;
-    std::unordered_map<const ast::MethodCall*, std::string> m_moduleInfoCalls;
-    std::unordered_set<const ast::MethodCall*> m_foreignModuleInfoCalls;
-    std::unordered_map<const ast::MethodCall*, std::string> m_supportsCalls;
+    std::unordered_map<const ast::DotCall*, StaticTypeAnswer> m_staticTypeOfCalls;
+    std::unordered_map<const ast::DotCall*, std::string> m_moduleInfoCalls;
+    std::unordered_set<const ast::DotCall*> m_foreignModuleInfoCalls;
+    std::unordered_map<const ast::DotCall*, std::string> m_supportsCalls;
     // `X.module` and `info.supports?(:f)` (#857, #856): their type, or null
     // for any other call.
-    auto checkModuleInfoCall(const ast::Expr& expr, const ast::MethodCall& call) -> TypePtr;
-    auto checkSupportsCall(const ast::Expr& expr, const ast::MethodCall& call) -> TypePtr;
+    auto checkModuleInfoCall(const ast::Expr& expr, const ast::DotCall& call) -> TypePtr;
+    auto checkSupportsCall(const ast::Expr& expr, const ast::DotCall& call) -> TypePtr;
     auto moduleThroughImports(
         const std::string& written, const std::function<bool(const std::string&)>& isModule) const
         -> std::optional<std::string>;
@@ -2143,16 +2143,16 @@ private:
     // Whether `pattern` is one of m_constantPatterns or holds one: what it
     // takes is known only at run time, so it covers nothing, like a guard.
     auto comparesConstant(const ast::Pattern& pattern) const -> bool;
-    // Make-block methods that carry a `:>` declaration. That declaration is
+    // Make-block functions that carry a `:>` declaration. That declaration is
     // authoritative, so the inferred signature of its `let` must not be
     // registered alongside it as a second, permissive overload.
-    std::unordered_set<std::string> m_annotatedMethods;
-    // Same idea, scoped by RECEIVER and arity as well as name: method name ->
+    std::unordered_set<std::string> m_annotatedFunctions;
+    // Same idea, scoped by RECEIVER and arity as well as name: function name ->
     // the receiver types (as typeToString) and arities that have their OWN
-    // explicit `:>` contract, as `String/1`. m_annotatedMethods alone cannot answer "does THIS type's
-    // method have a contract" — only "does ANY type's method by this name"
+    // explicit `:>` contract, as `String/1`. m_annotatedFunctions alone cannot answer "does THIS type's
+    // function have a contract" — only "does ANY type's function by this name"
     // — which let one type's annotation (Char's `string :> String`) block a
-    // same-named plain `let` method on an unrelated type (Input's
+    // same-named plain `let` function on an unrelated type (Input's
     // `string(expected: String)`) from ever registering (#251).
     std::unordered_map<std::string, std::set<std::pair<std::string, std::string>>>
         m_annotatedReceiverKeys;
@@ -2303,7 +2303,7 @@ private:
     }
 
     // Record field types: typeName -> { fieldName -> TypePtr }.
-    // Populated by a pre-pass over all RecordDefs so field access in method
+    // Populated by a pre-pass over all RecordDefs so field access in function
     // chains (`user.name`, `point.x`) returns the declared field type.
     std::unordered_map<std::string, std::unordered_map<std::string, TypePtr>> m_recordFields;
     // Each record's field names in declared order: a positional pattern
@@ -2536,13 +2536,13 @@ private:
     // rules (kexhq/kex#229).
     auto resolveModulePath(const std::string& name, const std::string& member) const -> std::string;
     // The same, without the enclosing module's own nested modules.
-    // When `written` names more than one module with `call.method` (a module a
+    // When `written` names more than one module with `call.name` (a module a
     // `using` brings in under the name of another, `Culture.Float` beside the
     // prelude's `Float`, adds to it): the one whose function takes the call's
     // arguments, `resolved` (the one the name reaches first) before the
     // others, and `resolved` when none does. Empty when only one has it.
     auto sameNameModuleFitting(
-        const std::string& written, const std::string& resolved, const ast::MethodCall& call) const
+        const std::string& written, const std::string& resolved, const ast::DotCall& call) const
         -> std::optional<std::string>;
     // The modules besides `resolved` that `written` also names, as one
     // namespace with it (sameNameModuleFitting): a `using`'s module's child of
@@ -2640,7 +2640,7 @@ private:
     std::unordered_map<std::string, std::string> m_curryOrigin;
     // Receiver-aware signatures declared inside `make T do` blocks. Their
     // first parameter is the implicit receiver, matching UFCS call checking.
-    std::unordered_map<std::string, std::vector<Signature>> m_methodSignatures;
+    std::unordered_map<std::string, std::vector<Signature>> m_receiverSignatures;
     // The requirements of higher-kinded traits (`map` on any `F<A>`, §8.2), by
     // name: the candidates for a receiver whose head is still a variable, and
     // for nothing else.
@@ -2672,8 +2672,7 @@ private:
         -> TypePtr;
     auto reportBareFunctionValue(const ast::Expr& expr, const std::string& name, std::size_t count)
         -> void;
-    auto
-    letterReceiverCall(const ast::Expr& expr, const ast::MethodCall& call, const TypePtr& letter)
+    auto letterReceiverCall(const ast::Expr& expr, const ast::DotCall& call, const TypePtr& letter)
         -> TypePtr;
     // A call of `function` on its first value, the rest its arguments
     // (`values`, typed `argTypes`): `__letterSelf.function(__letterArg1, ...)`,
@@ -2687,35 +2686,36 @@ private:
     // The owner of the functions `make Type<Point>` declares, for `type` such a
     // `Type<Point>`. Empty for any other type, and for `Type<T>`.
     auto typeValueOwner(const TypePtr& type) -> std::string;
-    // The type a call of `method` through the type name `written` is on, where a
+    // The type a call of `function` through the type name `written` is on, where a
     // `make Type<X>` declares it; else null.
-    auto typeValueReceiver(const TypePtr& written, const std::string& method) -> TypePtr;
+    auto typeValueReceiver(const TypePtr& written, const std::string& function) -> TypePtr;
     // `Komplex.of(10, 22)` through the alias `type Komplex = (Number,
     // Number)`: a call on the first argument, which must be of the alias's
     // type (`shape`). Null for a call with labels or a `!`, which the caller
     // checks as before.
     auto aliasNameCall(
         const ast::Expr& expr,
-        const ast::MethodCall& call,
+        const ast::DotCall& call,
         const std::string& alias,
         const TypePtr& shape) -> TypePtr;
-    // `method` through the type variable `variable` (its bound placeholder):
+    // `function` through the type variable `variable` (its bound placeholder):
     // the bound trait's requirement at that type, or none.
-    auto boundTypeCall(const TypePtr& variable, const ast::MethodCall& call) -> TypePtr;
+    auto boundTypeCall(const TypePtr& variable, const ast::DotCall& call) -> TypePtr;
     // `List.wrap(1)`: a receiverless requirement of a trait over constructors,
     // called on a type named by its constructor; null when it is not one.
-    auto namedConstructorCall(
-        const std::string& name, const ast::Expr& expr, const ast::MethodCall& call) -> TypePtr;
+    auto
+    namedConstructorCall(const std::string& name, const ast::Expr& expr, const ast::DotCall& call)
+        -> TypePtr;
     // A call whose receiver is a type, not a value (`A.identity`, `List.wrap(1)`):
     // dispatched on the type, through the prelude's dispatcher for the name,
     // which takes a type's atom.
-    auto answerThroughTypeDispatcher(const ast::Expr& expr, const ast::MethodCall& call) -> void;
+    auto answerThroughTypeDispatcher(const ast::Expr& expr, const ast::DotCall& call) -> void;
     // The functions that need their bounded types passed, each with its letters
     // in order, and what every call of one passes.
     std::unordered_map<const ast::FunctionDef*, std::vector<std::string>> m_typeParameters;
     std::unordered_map<const ast::Expr*, std::vector<TypeArgument>> m_typeArguments;
-    // The same by the method call node, which lowering holds.
-    std::unordered_map<const ast::MethodCall*, std::vector<TypeArgument>> m_methodTypeArguments;
+    // The same by the dot call node, which lowering holds.
+    std::unordered_map<const ast::DotCall*, std::vector<TypeArgument>> m_functionTypeArguments;
     // What each call of a function known by its interface bound its letters to.
     std::unordered_map<const ast::Expr*, std::vector<std::pair<std::string, TypePtr>>>
         m_importedTypeBindings;
@@ -2730,9 +2730,9 @@ public:
         -> const std::unordered_map<const ast::Expr*, std::vector<TypeArgument>>& {
         return m_typeArguments;
     }
-    auto methodTypeArguments() const
-        -> const std::unordered_map<const ast::MethodCall*, std::vector<TypeArgument>>& {
-        return m_methodTypeArguments;
+    auto functionTypeArguments() const
+        -> const std::unordered_map<const ast::DotCall*, std::vector<TypeArgument>>& {
+        return m_functionTypeArguments;
     }
     auto typeVariableReceivers() const -> const std::unordered_map<const ast::Expr*, std::string>& {
         return m_typeVariableReceivers;
@@ -2748,7 +2748,7 @@ public:
 private:
     // Protocol entry names declared with `slot`, used to recognize the
     // compiler-owned `within:` call option on a Server<X> receiver.
-    std::unordered_set<std::string> m_slotMethodNames;
+    std::unordered_set<std::string> m_slotFunctionNames;
     // Each serving type's slots (by the type's name as `typeToString` shows
     // it), and whether the sender of each waits: `false` for an `async slot`.
     std::unordered_map<std::string, std::unordered_map<std::string, bool>> m_servingSlots;
@@ -2760,8 +2760,7 @@ private:
     // declaration is sent only by the state type's own code: its serving
     // and make blocks, and the module declaring it. Anywhere else is
     // PrivateSlot.
-    auto
-    checkPrivateSlot(const std::string& name, const TypePtr& state, const ast::MethodCall* call)
+    auto checkPrivateSlot(const std::string& name, const TypePtr& state, const ast::DotCall* call)
         -> void;
     // Whether a slot call answers `T or! SlotError<E>`: a slot that can refuse,
     // whose answer the call flattens.
@@ -2847,7 +2846,7 @@ private:
     // must answer to.
     const TraitDef* m_currentTrait = nullptr;
     // The make target's type variables by name (the `D` of `make Qty<D>`), for the
-    // length of the block: its methods' annotations name the same `D`.
+    // length of the block: its functions' annotations name the same `D`.
     std::unordered_map<std::string, TypePtr> m_currentMakeTargetVars;
     // Module owning the `make` block being checked, "" at top level.
     std::string m_currentMakeModule;
@@ -2879,7 +2878,7 @@ private:
     // (memberCompletions) can take its bindings back.
     std::vector<int>* m_substJournal = nullptr;
 
-    // The result variable the pre-pass gives a make-block method with no
+    // The result variable the pre-pass gives a make-block function with no
     // return annotation, per clause, until that clause's body is checked.
     // Only the body may bind it: a call checked first used to, and pinned it
     // to whatever it met — `IO.printLine(a + b)` made `+` answer `Showable`.

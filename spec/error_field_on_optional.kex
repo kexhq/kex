@@ -3,7 +3,7 @@
 # "Undefined function: id for Optional<M.Book>" in the interpreter, and (worst,
 # on 0.4.0-beta.2 BEAM) the whole record silently interpolated where the
 # field was asked for. A plain record literal does not coerce to `X?`, so
-# chaining off optional-returning methods is the spelling users reach for —
+# chaining off optional-returning functions is the spelling users reach for —
 # the checker has to say no before the backends disagree about it
 # (kexhq/kex#294). The message's suggested spelling is the one that runs.
 module M do

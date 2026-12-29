@@ -15,7 +15,7 @@ module Tey.Docgen.Relations do
     let traitNames = pages.into { |page| traitEntries(page.entities) }.into { |t| [t.name, t.qualifiedName] }
     let extensions = pages.into { |page| pageExtensions(page, page.entities) }
     # `make Inspectable do` gives every Inspectable a default function: it
-    # belongs to the trait (traitMethods), not to a type of that name.
+    # belongs to the trait (traitFunctions), not to a type of that name.
     let bases = extensions.map { |e| baseTypeOf(e.target) }.uniq.reject { |b| traitNames.contains?(b) }
     let types = bases.map { |base| typeFacts(base, extensions, pages) }
     let traits = pages.into { |page| pageTraits(page, page.entities, extensions) }
@@ -215,7 +215,7 @@ module Tey.Docgen.Relations do
   # +make <Trait>+ block in any file gives it a default. The provided ones
   # are the rest, plus any functions such a block adds that the trait does not
   # declare.
-  let traitMethods(model: PackageModel, entry: TraitEntry) -> ([FunctionEntry], [FunctionEntry]) do
+  let traitFunctions(model: PackageModel, entry: TraitEntry) -> ([FunctionEntry], [FunctionEntry]) do
     let defaults = model.pages.into { |p| traitDefaults(p.entities, entry) }
     let defaultNames = defaults.map { |f| f.name }
     let declaredNames = entry.functions.map { |f| f.name }

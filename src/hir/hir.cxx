@@ -14,14 +14,14 @@ auto kindOf(semantic::CallKind kind) -> TargetKind {
         case Kind::Constructor: return TargetKind::Constructor;
         case Kind::FieldRead: return TargetKind::FieldRead;
         case Kind::ModuleReference: return TargetKind::ModuleReference;
-        case Kind::TraitMethod: return TargetKind::TraitMethod;
+        case Kind::TraitFunction: return TargetKind::TraitFunction;
         case Kind::ValueCall: return TargetKind::ValueCall;
         case Kind::Dispatch: return TargetKind::Dispatch;
         case Kind::Conversion: return TargetKind::Conversion;
         case Kind::TypeReference: return TargetKind::TypeReference;
         case Kind::Builtin: return TargetKind::Builtin;
         case Kind::Operator: return TargetKind::Operator;
-        case Kind::OwnMethod: return TargetKind::OwnMethod;
+        case Kind::MakeFunction: return TargetKind::MakeFunction;
         case Kind::ModuleFunction: return TargetKind::ModuleFunction;
         case Kind::Hidden: return TargetKind::Hidden;
         case Kind::Foreign: return TargetKind::Foreign;
@@ -32,10 +32,10 @@ auto kindOf(semantic::CallKind kind) -> TargetKind {
     return TargetKind::Undecided;
 }
 
-// The call node inside `expr` — the MethodCall, FunctionCall, BinaryOp or UnaryOp a
+// The call node inside `expr` — the DotCall, FunctionCall, BinaryOp or UnaryOp a
 // pass holding only the node looks a target up by — or null.
 auto callNodeOf(const ast::Expr& expr) -> const void* {
-    if (const auto* call = std::get_if<ast::MethodCall>(&expr.kind)) {
+    if (const auto* call = std::get_if<ast::DotCall>(&expr.kind)) {
         return call;
     }
     if (const auto* call = std::get_if<ast::FunctionCall>(&expr.kind)) {
@@ -186,8 +186,8 @@ auto Program::collectSites() -> void {
     // Every call site, in source order.
     const auto visit = [&](const auto& self, const ast::Expr& expr) -> void {
         std::string callee;
-        if (const auto* call = std::get_if<ast::MethodCall>(&expr.kind)) {
-            callee = call->method;
+        if (const auto* call = std::get_if<ast::DotCall>(&expr.kind)) {
+            callee = call->name;
         } else if (const auto* call = std::get_if<ast::FunctionCall>(&expr.kind)) {
             callee = call->name;
         }
@@ -226,7 +226,7 @@ auto Program::targetOf(const ast::Expr& call) const -> const Target& {
     return found == m_targets.end() ? kUndecided : found->second;
 }
 
-auto Program::targetOf(const ast::MethodCall& call) const -> const Target& {
+auto Program::targetOf(const ast::DotCall& call) const -> const Target& {
     const auto found = m_targets.find(&call);
     return found == m_targets.end() ? kUndecided : found->second;
 }
@@ -248,7 +248,7 @@ auto Program::targetOf(const ast::UnaryOp& op) const -> const Target& {
 
 auto Program::receiverTypeOf(const ast::Expr& call) const -> std::string {
     const auto& target = targetOf(call);
-    if (target.kind == TargetKind::OwnMethod) {
+    if (target.kind == TargetKind::MakeFunction) {
         return target.owner.substr(0, target.owner.find('<'));
     }
     const auto signature = m_selected->find(&call);
@@ -262,8 +262,8 @@ auto Program::receiverTypeOf(const ast::Expr& call) const -> std::string {
     // Only where the call's receiver is of that type too: a signature
     // selected for a receiver that is not (a generic `"${x}"` choosing
     // Binary's `showValue` for a String) names no type the call is on.
-    const auto* method = std::get_if<ast::MethodCall>(&call.kind);
-    const auto receiver = method && method->receiver ? typeOf(*method->receiver) : nullptr;
+    const auto* function = std::get_if<ast::DotCall>(&call.kind);
+    const auto receiver = function && function->receiver ? typeOf(*function->receiver) : nullptr;
     const auto* receiverNamed =
         receiver ? std::get_if<semantic::NamedType>(&receiver->kind) : nullptr;
     // One type, however its module spells it (`Shared` and `Process.Shared`):
@@ -275,7 +275,7 @@ auto Program::receiverTypeOf(const ast::Expr& call) const -> std::string {
                                                                            : std::string{};
 }
 
-auto Program::resolvedTargetOf(const ast::MethodCall& call) const
+auto Program::resolvedTargetOf(const ast::DotCall& call) const
     -> const semantic::ResolvedCallTarget* {
     if (!m_analysis) {
         return nullptr;
@@ -343,8 +343,8 @@ auto Program::parameterTraitOf(const ast::Param& param) const -> std::string {
     return m_analysis ? m_analysis->parameterTraitOf(param) : std::string{};
 }
 
-auto Program::makeTargetTraitOf(const ast::FunctionDef& method) const -> std::string {
-    return m_analysis ? m_analysis->makeTargetTraitOf(method) : std::string{};
+auto Program::makeTargetTraitOf(const ast::FunctionDef& function) const -> std::string {
+    return m_analysis ? m_analysis->makeTargetTraitOf(function) : std::string{};
 }
 
 auto Program::traitWrittenAs(const std::string& scope, const std::string& written) const
@@ -381,7 +381,7 @@ auto Program::typeArgumentsOf(const ast::Expr& call) const
     return m_analysis ? m_analysis->typeArgumentsOf(call) : nullptr;
 }
 
-auto Program::typeArgumentsOf(const ast::MethodCall& call) const
+auto Program::typeArgumentsOf(const ast::DotCall& call) const
     -> const std::vector<semantic::TypeArgument>* {
     return m_analysis ? m_analysis->typeArgumentsOf(call) : nullptr;
 }
@@ -459,16 +459,16 @@ auto Program::testsFormOnly(const ast::Pattern& pattern) const -> bool {
     return m_formOnlyTypePatterns->contains(&pattern);
 }
 
-auto Program::typeOfAnswer(const ast::MethodCall& call) const -> const semantic::StaticTypeAnswer* {
+auto Program::typeOfAnswer(const ast::DotCall& call) const -> const semantic::StaticTypeAnswer* {
     const auto found = m_typeOfAnswers->find(&call);
     return found == m_typeOfAnswers->end() ? nullptr : &found->second;
 }
 
-auto Program::moduleInfoOf(const ast::MethodCall& call) const -> const semantic::ModuleInfo* {
+auto Program::moduleInfoOf(const ast::DotCall& call) const -> const semantic::ModuleInfo* {
     return m_analysis ? m_analysis->moduleInfoOf(call) : nullptr;
 }
 
-auto Program::supportsNameOf(const ast::MethodCall& call) const -> const std::string* {
+auto Program::supportsNameOf(const ast::DotCall& call) const -> const std::string* {
     if (!m_analysis) {
         return nullptr;
     }
@@ -507,12 +507,12 @@ auto Program::selectedSignatureOf(const ast::FunctionCall& call) const
     return found == m_selectedByNode.end() ? nullptr : found->second;
 }
 
-auto Program::selectedSignatureOf(const ast::MethodCall& call) const -> const semantic::Signature* {
+auto Program::selectedSignatureOf(const ast::DotCall& call) const -> const semantic::Signature* {
     const auto found = m_selectedByNode.find(&call);
     return found == m_selectedByNode.end() ? nullptr : found->second;
 }
 
-auto Program::selectedParameterSpellingOf(const ast::MethodCall& call) const -> std::string {
+auto Program::selectedParameterSpellingOf(const ast::DotCall& call) const -> std::string {
     const auto* selected = selectedSignatureOf(call);
     if (!selected || selected->params.empty()) {
         return {};
@@ -563,7 +563,7 @@ auto ProgramSet::targetOf(const ast::Expr& expr) const -> const Target& {
         [](const Target* t) { return t->kind != TargetKind::Undecided; });
 }
 
-auto ProgramSet::targetOf(const ast::MethodCall& call) const -> const Target& {
+auto ProgramSet::targetOf(const ast::DotCall& call) const -> const Target& {
     return *newestAnswer<const Target*>(
         m_owners, &call, m_base, &kUndecided, [&](const Program& p) { return &p.targetOf(call); },
         [](const Target* t) { return t->kind != TargetKind::Undecided; });
@@ -656,20 +656,19 @@ auto ProgramSet::receiverTypeOf(const ast::Expr& call) const -> std::string {
         [](const std::string& t) { return !t.empty(); });
 }
 
-auto ProgramSet::typeOfAnswer(const ast::MethodCall& call) const
-    -> const semantic::StaticTypeAnswer* {
+auto ProgramSet::typeOfAnswer(const ast::DotCall& call) const -> const semantic::StaticTypeAnswer* {
     return newestAnswer<const semantic::StaticTypeAnswer*>(
         m_owners, &call, m_base, nullptr, [&](const Program& p) { return p.typeOfAnswer(call); },
         [](const auto* a) { return a != nullptr; });
 }
 
-auto ProgramSet::moduleInfoOf(const ast::MethodCall& call) const -> const semantic::ModuleInfo* {
+auto ProgramSet::moduleInfoOf(const ast::DotCall& call) const -> const semantic::ModuleInfo* {
     return newestAnswer<const semantic::ModuleInfo*>(
         m_owners, &call, m_base, nullptr, [&](const Program& p) { return p.moduleInfoOf(call); },
         [](const auto* a) { return a != nullptr; });
 }
 
-auto ProgramSet::supportsNameOf(const ast::MethodCall& call) const -> const std::string* {
+auto ProgramSet::supportsNameOf(const ast::DotCall& call) const -> const std::string* {
     return newestAnswer<const std::string*>(
         m_owners, &call, m_base, nullptr, [&](const Program& p) { return p.supportsNameOf(call); },
         [](const auto* a) { return a != nullptr; });
@@ -774,7 +773,7 @@ namespace {
 // Could `expr` name a type: `String`, or a path without arguments
 // (`App.Models.User`)? Asked before the type map is.
 auto mayNameType(const ast::Expr& expr) -> bool {
-    const auto* call = std::get_if<ast::MethodCall>(&expr.kind);
+    const auto* call = std::get_if<ast::DotCall>(&expr.kind);
     return std::holds_alternative<ast::UpperIdentifier>(expr.kind) ||
            (call && call->args.empty() && call->namedArgs.empty() && !call->block);
 }
@@ -886,9 +885,9 @@ auto verify(const Program& program) -> std::vector<std::string> {
                        std::to_string(site.expr->location.column) + ": no target for `" +
                        site.callee + "`";
         // The receiver the checker saw is most of why a call went undecided.
-        if (const auto* method = std::get_if<ast::MethodCall>(&site.expr->kind);
-            method && method->receiver) {
-            if (const auto type = program.typeOf(*method->receiver)) {
+        if (const auto* function = std::get_if<ast::DotCall>(&site.expr->kind);
+            function && function->receiver) {
+            if (const auto type = program.typeOf(*function->receiver)) {
                 problem += " on " + semantic::typeToString(type);
             }
         }

@@ -925,7 +925,7 @@ auto Value::typeName() const -> std::string {
 // 1-character String.
 //
 // Keeping String and [Char] as one type would mean String could never own a
-// method whose meaning differs from the list one: `contains?` is substring on
+// function whose meaning differs from the list one: `contains?` is substring on
 // a String and membership on a [Char], and there is no single right answer
 // while they share a type.
 auto stringText(const ValuePtr& v) -> std::optional<std::string> {
@@ -1603,7 +1603,7 @@ auto dispatchSupertypes(const std::string& typeName) -> std::vector<std::string>
     // Integer and Float are the concrete levels of Number, so a
     // `make Number do ... end` block applies to both. Listed most- to
     // least-specific; the concrete type is tried before any of these, so a
-    // type that defines the method itself still wins.
+    // type that defines the function itself still wins.
     if (typeName == "Integer" || typeName == "Int" || typeName == "Float") {
         return {"Number"};
     }

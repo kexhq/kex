@@ -18,7 +18,7 @@ auto isValueBinding(const FunctionDef& fn) -> bool {
            fn.clauses[0].body.size() == 1 && fn.clauses[0].body[0] != nullptr;
 }
 
-auto methodDispatchTypes(const FunctionClause& clause, const std::string& receiverType)
+auto functionDispatchTypes(const FunctionClause& clause, const std::string& receiverType)
     -> std::vector<std::string> {
     std::vector<std::string> types{receiverType};
     for (const auto& param : clause.params) {
@@ -28,15 +28,15 @@ auto methodDispatchTypes(const FunctionClause& clause, const std::string& receiv
     return types;
 }
 
-auto methodDispatchTypes(const FunctionDef& function, const std::string& receiverType)
+auto functionDispatchTypes(const FunctionDef& function, const std::string& receiverType)
     -> std::vector<std::string> {
     if (function.clauses.empty()) {
         return {receiverType};
     }
-    return methodDispatchTypes(function.clauses.front(), receiverType);
+    return functionDispatchTypes(function.clauses.front(), receiverType);
 }
 
-// Splitting same-name methods into per-signature functions is only sound when
+// Splitting same-name functions into per-signature functions is only sound when
 // the signatures actually SEPARATE the values they accept — that is what lets
 // a call site pick one statically (`Date + Duration` vs `Date + Period`) and
 // what makes the guard-based dispatchers exhaustive.
@@ -294,14 +294,14 @@ using OverloadKey = std::pair<std::string, size_t>;
 // Where a container sits decides how its declarations' arity is counted and
 // whether argument-type overloads can split a name.
 struct GroupContext {
-    bool methods = false;
+    bool functions = false;
     // For a make block: the (name, arity) pairs that are argument-type
     // overload sets, whose declarations group by dispatch types.
     std::set<OverloadKey> overloaded;
 };
 
 auto arityIn(const GroupContext& context, const FunctionDef& function) -> size_t {
-    return context.methods ? makeFunctionArity(function) : freeFunctionArity(function);
+    return context.functions ? makeFunctionArity(function) : freeFunctionArity(function);
 }
 
 auto continuesGroup(const GroupContext& context, const FunctionDef& open, const FunctionDef& next)
@@ -327,8 +327,8 @@ auto continuesGroup(const GroupContext& context, const FunctionDef& open, const 
     if (arity != arityIn(context, next)) {
         return false;
     }
-    if (context.methods && context.overloaded.count({open.name, arity})) {
-        return methodDispatchTypes(open, "") == methodDispatchTypes(next, "");
+    if (context.functions && context.overloaded.count({open.name, arity})) {
+        return functionDispatchTypes(open, "") == functionDispatchTypes(next, "");
     }
     return true;
 }
@@ -368,7 +368,7 @@ template <typename Item>
 auto foldItems(std::vector<Item>& items, const GroupContext& context) -> void;
 
 template <typename Item, typename Visit>
-auto eachMethod(std::vector<Item>& items, const Visit& visit) -> void {
+auto eachFunction(std::vector<Item>& items, const Visit& visit) -> void {
     for (auto& item : items) {
         if (auto* function = functionIn(item)) {
             if (!function->isSlot && !function->computedName) {
@@ -378,7 +378,7 @@ auto eachMethod(std::vector<Item>& items, const Visit& visit) -> void {
         if constexpr (std::is_constructible_v<Item, std::unique_ptr<VisibilityBlock>>) {
             if (auto* block = std::get_if<std::unique_ptr<VisibilityBlock>>(&item);
                 block && *block) {
-                eachMethod((*block)->items, visit);
+                eachFunction((*block)->items, visit);
             }
         }
     }
@@ -393,7 +393,7 @@ template <typename Item>
 auto writeLeftOutReceivers(std::vector<Item>& items) -> void {
     // The parameter counts of each name's `@` clauses.
     std::map<std::string, std::set<std::size_t>> matching;
-    eachMethod(items, [&](FunctionDef& function) {
+    eachFunction(items, [&](FunctionDef& function) {
         for (const auto& clause : function.clauses) {
             if (takesReceiverPattern(clause)) {
                 matching[function.name].insert(clause.params.size());
@@ -423,7 +423,7 @@ auto writeLeftOutReceivers(std::vector<Item>& items) -> void {
     // since it, which the next `@` clause may be continued by.
     std::map<std::string, std::size_t> continued;
     std::map<std::string, std::vector<FunctionClause*>> pending;
-    eachMethod(items, [&](FunctionDef& function) {
+    eachFunction(items, [&](FunctionDef& function) {
         const auto counts = matching.find(function.name);
         if (counts == matching.end()) {
             return;
@@ -466,12 +466,12 @@ auto writeLeftOutReceivers(std::vector<Item>& items) -> void {
 
 auto groupMake(MakeDef& make) -> void {
     writeLeftOutReceivers(make.body);
-    // The overload decision looks at the whole block, the methods in its
+    // The overload decision looks at the whole block, the functions in its
     // `private do` / `public do` sections included.
     std::unordered_map<std::string, std::map<std::string, std::vector<std::string>>> signatures;
     collectOverloads(make.body, signatures);
     GroupContext context;
-    context.methods = true;
+    context.functions = true;
     for (const auto& [key, set] : signatures) {
         if (set.size() < 2 || !separableOverloadSignatures(set)) {
             continue;
@@ -485,7 +485,7 @@ auto groupMake(MakeDef& make) -> void {
 auto groupTrait(TraitDef& trait) -> void {
     writeLeftOutReceivers(trait.body);
     GroupContext context;
-    context.methods = true;
+    context.functions = true;
     foldItems(trait.body, context);
 }
 
@@ -510,7 +510,7 @@ auto collectOverloads(
             const auto key =
                 (*function)->name + "/" + std::to_string(makeFunctionArity(**function));
             for (const auto& clause : (*function)->clauses) {
-                auto types = methodDispatchTypes(clause, "");
+                auto types = functionDispatchTypes(clause, "");
                 std::string signature;
                 for (const auto& type : types) {
                     signature += type + ",";
@@ -578,7 +578,7 @@ auto foldItems(std::vector<Item>& items, const GroupContext& context) -> void {
         // Left as two FunctionDefs, each lowered with no sibling to tell its
         // clause apart from, so neither was guarded, and BEAM ran the first
         // for every call (kexhq/kex#974).
-        if (function && !context.methods && !function->computedName) {
+        if (function && !context.functions && !function->computedName) {
             const OverloadKey key{function->name, arityIn(context, *function)};
             if (auto earlier = declared.find(key);
                 earlier != declared.end() && continuesGroup(context, *earlier->second, *function)) {

@@ -1,5 +1,5 @@
-# A user type may define a method whose name the prelude also uses. The BEAM
-# lowering must pick a local method by NAME AND ARITY, and leave other
+# A user type may define a function whose name the prelude also uses. The BEAM
+# lowering must pick a local function by NAME AND ARITY, and leave other
 # receivers to the prelude — otherwise `b.get(0)` compiled to `kex_prelude:get`
 # (dying at runtime), while `this.slots.get(k, d)` inside the make block
 # compiled to a local `get/3` that was never defined (erlc failure).

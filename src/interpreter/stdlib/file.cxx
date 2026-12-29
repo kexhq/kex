@@ -780,7 +780,7 @@ auto Evaluator::registerFileBuiltins() -> void {
         return Value::ok(Value::tuple({}));
     });
 
-    // Public FileHandle spellings are Kex methods; these aliases keep their
+    // Public FileHandle spellings are Kex functions; these aliases keep their
     // primitive ABI independent from the older internal IO-style names.
     for (const auto& [publicName, primitiveName] :
          std::initializer_list<std::pair<const char*, const char*>>{

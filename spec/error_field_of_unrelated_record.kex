@@ -1,4 +1,4 @@
-# A field of one record is not a method of every other type. `major` is a
+# A field of one record is not a function of every other type. `major` is a
 # field of Kex.Version, and that alone let `Kex.BACKEND.major` (a Backend,
 # which has no fields) check clean and die at runtime with badarg. The
 # receivers here are all fully known, so each access is a check-time error.

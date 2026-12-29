@@ -7,7 +7,7 @@
 #
 # The decoded term is an ordinary tagged tuple of lists, tuples, and maps, so
 # it is destructured with native Kex patterns and walked with the normal
-# List/Map methods — `Tuple.items` where a tuple has to become a list.
+# List/Map functions — `Tuple.items` where a tuple has to become a list.
 #
 # Try it on the prebuilt prelude:
 #   kex tools/inspect_kexi.kex build/runtime/beam/kex_prelude.beam
@@ -18,7 +18,7 @@ foul atomStr(a: Any) -> String do
   return rendered
 end
 
-# A tuple is not a list, so the List methods (.first/.at/.map) do not apply to
+# A tuple is not a list, so the List functions (.first/.at/.map) do not apply to
 # it directly. `items` is the conversion; walk the result normally.
 foul fields(t: Any) -> [Any] do
   return t.items
@@ -107,7 +107,7 @@ foul renderExport(e: Any) -> String do
 end
 
 # {name, receiverType, arity, foul, paramTypes, returnType, beamFn, typeOnly, paramNames}
-foul renderMethod(m: Any) -> String do
+foul renderReceiverFunction(m: Any) -> String do
   let f: [Any] = fields(m)
   let name = f.first.or("?")
   let recv = renderType(f.second.or(:unknown))
@@ -168,7 +168,7 @@ foul printKexi(file: String, term: Any) do
   printExtraHashes(f) if n >= 8
 
   section("exports", asList(typeIf.get(:exports)).map(~renderExport))
-  section("methods", asList(typeIf.get(:methods)).map(~renderMethod))
+  section("receiver functions", asList(typeIf.get(:receiver_functions)).map(~renderReceiverFunction))
   section("adts", asList(meta.get(:adts)).map(~renderAdt))
   section("companions", asList(meta.get(:companions)).map(~renderCompanion))
   IO.printLine("")

@@ -1,4 +1,4 @@
-// Method-call lowering methods of Lowering, out of line (see lowering.hxx).
+// Dot call lowering functions of Lowering, out of line (see lowering.hxx).
 #include "lowering.hxx"
 #include "erlang_operations.hxx"
 #include <cstdlib>
@@ -93,12 +93,12 @@ foldModuleAvailability(const semantic::ModuleInfo& info, const std::optional<std
     return call;
 }
 
-auto Lowering::foldModuleCall(const ast::MethodCall& n) -> ExprPtr {
+auto Lowering::foldModuleCall(const ast::DotCall& n) -> ExprPtr {
     if (!forBeam) {
         return nullptr; // the table is BEAM's
     }
-    const auto* literal = n.receiver ? std::get_if<ast::MethodCall>(&n.receiver->kind) : nullptr;
-    if (!literal || literal->method != names::kModuleMember) {
+    const auto* literal = n.receiver ? std::get_if<ast::DotCall>(&n.receiver->kind) : nullptr;
+    if (!literal || literal->name != names::kModuleMember) {
         return nullptr;
     }
     const auto* info = hir->moduleInfoOf(*literal);
@@ -108,21 +108,21 @@ auto Lowering::foldModuleCall(const ast::MethodCall& n) -> ExprPtr {
     if (const auto* name = hir->supportsNameOf(n)) {
         return foldModuleAvailability(*info, *name);
     }
-    if (n.method == "supported?" && n.args.empty() && !n.block) {
+    if (n.name == "supported?" && n.args.empty() && !n.block) {
         return foldModuleAvailability(*info, std::nullopt);
     }
     return nullptr;
 }
 
-auto Lowering::lowerMethodCallImpl(const ast::MethodCall& n) -> ExprPtr {
-    auto lowered = lowerMethodCallBody(n);
+auto Lowering::lowerDotCallImpl(const ast::DotCall& n) -> ExprPtr {
+    auto lowered = lowerDotCallBody(n);
     if (lowered) {
         noteProvenReceiver(n, *lowered);
     }
     return lowered;
 }
 
-auto Lowering::noteProvenReceiver(const ast::MethodCall& n, Expr& lowered) -> void {
+auto Lowering::noteProvenReceiver(const ast::DotCall& n, Expr& lowered) -> void {
     const auto* resolved = n.receiver ? hir->resolvedTargetOf(n) : nullptr;
     if (!resolved || !resolved->passesReceiver) {
         return;
@@ -306,10 +306,10 @@ auto Lowering::valueKindOf(const semantic::Type& type) -> ValueKind {
     return ValueKind::Unknown;
 }
 
-auto Lowering::lowerMethodCallBody(const ast::MethodCall& n) -> ExprPtr {
+auto Lowering::lowerDotCallBody(const ast::DotCall& n) -> ExprPtr {
     // `X.module` and `info.supports?(:f)` (#857, #856): the compiler's own.
     // The receiver of `X.module` is a module path, no value.
-    if (n.method == names::kModuleMember) {
+    if (n.name == names::kModuleMember) {
         if (const auto* info = hir->moduleInfoOf(n)) {
             return lowerModuleInfo(*info);
         }
@@ -318,7 +318,7 @@ auto Lowering::lowerMethodCallBody(const ast::MethodCall& n) -> ExprPtr {
     if (auto folded = foldModuleCall(n)) {
         return folded;
     }
-    if (n.method == names::kSupportsCall && n.receiver) {
+    if (n.name == names::kSupportsCall && n.receiver) {
         if (const auto* name = hir->supportsNameOf(n)) {
             std::vector<Binding> binds;
             std::vector<ExprPtr> args;
@@ -348,8 +348,8 @@ auto Lowering::lowerMethodCallBody(const ast::MethodCall& n) -> ExprPtr {
             args.push_back(lower(arg));
         }
         // A foul one takes the capability context, as its definition does.
-        if (makeMethodIsFoul(
-                ownerNameOf(hir->targetOf(n).owner), n.method, static_cast<int>(args.size()))) {
+        if (makeFunctionIsFoul(
+                ownerNameOf(hir->targetOf(n).owner), n.name, static_cast<int>(args.size()))) {
             args.push_back(currentContext());
         }
         const auto arity = static_cast<int>(args.size());
@@ -362,7 +362,7 @@ auto Lowering::lowerMethodCallBody(const ast::MethodCall& n) -> ExprPtr {
         case hir::TargetKind::Foreign: return lowerRuntimeCall(n, target.owner);
         case hir::TargetKind::Builtin:
             return names::isIntrinsicPath(target.owner) ? lowerRuntimeCall(n, target.owner)
-                   : n.method == "register"             ? lowerSupervisorRegister(n, target.owner)
+                   : n.name == "register"               ? lowerSupervisorRegister(n, target.owner)
                                                         : lowerProcessSpawn(n, target.owner);
         case hir::TargetKind::Conversion: return lowerConversion(n, target.owner);
         case hir::TargetKind::TypeTest: return lowerTypeTest(n, target.owner);
@@ -371,7 +371,7 @@ auto Lowering::lowerMethodCallBody(const ast::MethodCall& n) -> ExprPtr {
                 return lowerTypeOf(n, *answer);
             }
             break;
-        case hir::TargetKind::TraitMethod:
+        case hir::TargetKind::TraitFunction:
             if (auto call = implementorTraitCall(n)) {
                 return call;
             }
@@ -403,8 +403,8 @@ auto Lowering::lowerMethodCallBody(const ast::MethodCall& n) -> ExprPtr {
                                   ? checkedCallModule(n)
                                   : std::string{};
     if (const auto* resolved = hir->resolvedTargetOf(n)) {
-        // One of this unit's own methods on a `This` in a trait default
-        // (`this.max(low)` in Comparable's `clamp`): as a trait method's.
+        // One of this unit's own functions on a `This` in a trait default
+        // (`this.max(low)` in Comparable's `clamp`): as a trait function's.
         if (resolved->backendModule.empty()) {
             if (auto call = implementorTraitCall(n)) {
                 return call;
@@ -423,7 +423,7 @@ auto Lowering::lowerMethodCallBody(const ast::MethodCall& n) -> ExprPtr {
         // Semantic analysis has already applied lexical `using` policy
         // and argument-type specificity. Once it names an imported
         // target, source-import priority must not override that choice.
-        // A type's own method, inherited trait defaults included, is the
+        // A type's own function, inherited trait defaults included, is the
         // checker's decision too (ownerOfCall): it records no target then.
         // A call into a capability must reach the substitution dispatch,
         // which lives on the module-qualified path below. If the resolver
@@ -431,7 +431,7 @@ auto Lowering::lowerMethodCallBody(const ast::MethodCall& n) -> ExprPtr {
         // implementation and `with` silently does nothing — the fail-open
         // this feature exists to prevent (kexhq/kex#143).
         const auto capabilityTarget =
-            isCapabilityModule(calledModule) && capabilityInterfaceHas(calledModule, n.method)
+            isCapabilityModule(calledModule) && capabilityInterfaceHas(calledModule, n.name)
                 ? calledModule
                 : std::string{};
         return lowerResolvedCall(n, *resolved, capabilityTarget);
@@ -449,11 +449,11 @@ auto Lowering::lowerMethodCallBody(const ast::MethodCall& n) -> ExprPtr {
     return lowerValueReceiverCall(n);
 }
 
-// A method call on a value receiver that no earlier case claimed: the
+// A dot call on a value receiver that no earlier case claimed: the
 // receiver atomized once, then the case the checker decided.
-auto Lowering::lowerValueReceiverCall(const ast::MethodCall& n) -> ExprPtr {
-    // UFCS method on a value receiver. Atomize the receiver once so
-    // methods that use it several times (min/get/count/…) don't
+auto Lowering::lowerValueReceiverCall(const ast::DotCall& n) -> ExprPtr {
+    // UFCS function on a value receiver. Atomize the receiver once so
+    // functions that use it several times (min/get/count/…) don't
     // re-evaluate it; `ret` wraps the result in that binding.
     std::vector<Binding> rb;
     auto rv_ = atomize_ir(lower(n.receiver), rb);
@@ -474,7 +474,7 @@ auto Lowering::lowerValueReceiverCall(const ast::MethodCall& n) -> ExprPtr {
         }
         return var("_rv_bug");
     };
-    auto& m = n.method;
+    auto& m = n.name;
     auto ret = [&](ExprPtr e) { return wrapLets(rb, std::move(e)); };
 
     // The receiver type's own implementation (ownImplementationOf): a
@@ -493,7 +493,7 @@ auto Lowering::lowerValueReceiverCall(const ast::MethodCall& n) -> ExprPtr {
     // (`10.double` under `using Utils`): `double(10)`, the receiver first.
     if (const auto* selected = hir->selectedSignatureOf(n);
         selected && !selected->declaringModule.empty() && n.namedArgs.empty()) {
-        if (const auto emitted = moduleFunctions.find(selected->declaringModule + "." + n.method);
+        if (const auto emitted = moduleFunctions.find(selected->declaringModule + "." + n.name);
             emitted != moduleFunctions.end()) {
             std::vector<ExprPtr> args;
             args.push_back(rv());
@@ -509,13 +509,13 @@ auto Lowering::lowerValueReceiverCall(const ast::MethodCall& n) -> ExprPtr {
         }
     }
 
-    // A local method only claims the call when it is defined at THIS
+    // A local function only claims the call when it is defined at THIS
     // arity; otherwise the external/prelude receiver function handles it.
     // `this.map.get(k, default)` inside a `make Box do get(key) ... end`
     // block used to compile to a local get/3 that was never defined.
     // A call that labels arguments or leaves defaulted ones out is written
-    // shorter than the method it binds, whose arity is the one that counts.
-    const MakeMethod* declared = makeMethodFor(n);
+    // shorter than the function it binds, whose arity is the one that counts.
+    const MakeFunction* declared = makeFunctionFor(n);
     const auto* freeFunction = [&]() -> const semantic::Signature* {
         const auto* selected =
             declared || !n.namedArgs.empty() ? nullptr : hir->selectedSignatureOf(n);
@@ -531,24 +531,25 @@ auto Lowering::lowerValueReceiverCall(const ast::MethodCall& n) -> ExprPtr {
                           : freeFunction ? static_cast<int>(freeFunction->clause->params.size())
                                          : static_cast<int>(n.args.size() + n.namedArgs.size()) +
                                                1 + (n.block ? 1 : 0);
-    const bool localArityExists = localMethodArities.empty() ||
-                                  localMethodArities.count(m + "/" + std::to_string(ufcsArity)) > 0;
+    const bool localArityExists =
+        localFunctionArities.empty() ||
+        localFunctionArities.count(m + "/" + std::to_string(ufcsArity)) > 0;
 
     // The checker decided a call only a `make` of a module not in scope
-    // here answers (`Hidden`): the same "Undefined method" the walker
+    // here answers (`Hidden`): the same "Undefined function" the walker
     // raises, naming the missing `using` when labelled arguments chose it.
     if (hir->targetOf(n).kind == hir::TargetKind::Hidden) {
         const auto& hidden = hir->targetOf(n);
         const auto hint = hidden.owner.empty() || n.namedArgs.empty()
                               ? std::string{}
-                              : " — `" + hidden.owner + "` defines a matching `" + n.method +
+                              : " — `" + hidden.owner + "` defines a matching `" + n.name +
                                     "`; add `using " + hidden.owner + "`";
-        return ret(undefinedMethod(n.method, rv(), hint));
+        return ret(undefinedFunction(n.name, rv(), hint));
     }
 
     // A call the checker left to the value with no target of its own: the
     // one module answering it at this arity, else the prelude's dispatcher,
-    // which looks the method up on the value as the walker does. Several
+    // which looks the function up on the value as the walker does. Several
     // modules' providers are the checker's choice (its alternatives), never
     // made here.
     //
@@ -557,7 +558,7 @@ auto Lowering::lowerValueReceiverCall(const ast::MethodCall& n) -> ExprPtr {
     // checked program every call is decided, and lowering makes no choice of
     // its own (kexhq/kex#667); one reaching here is a checker bug, reported
     // as one rather than answered by a search by name.
-    if (externalModules && (!localMethods.count(m) || !localArityExists) && hir &&
+    if (externalModules && (!localFunctions.count(m) || !localArityExists) && hir &&
         hir->targetOf(n).kind == hir::TargetKind::Undecided && hir->decidesEveryCall() &&
         externalModules->receiverFunctions.count(m)) {
         throw LowerError(
@@ -567,7 +568,7 @@ auto Lowering::lowerValueReceiverCall(const ast::MethodCall& n) -> ExprPtr {
               std::to_string(
                   static_cast<int>(n.args.size() + n.namedArgs.size()) + 1 + (n.block ? 1 : 0))}});
     }
-    if (externalModules && (!localMethods.count(m) || !localArityExists)) {
+    if (externalModules && (!localFunctions.count(m) || !localArityExists)) {
         if (const auto found = externalModules->receiverFunctions.find(m);
             found != externalModules->receiverFunctions.end()) {
             const int arity =
@@ -615,11 +616,11 @@ auto Lowering::lowerValueReceiverCall(const ast::MethodCall& n) -> ExprPtr {
             }
         }
     }
-    // Generic UFCS fallback: a field access or a make-block method are
+    // Generic UFCS fallback: a field access or a make-block function are
     // BOTH emitted as local functions taking the receiver first, so
     // `x.foo(a, b)` → `apply 'foo'/3(x, a, b)`. This is exactly how the
-    // string emitter resolves record field access and make-block methods
-    // without needing types. Gated on localMethods so an UNPORTED builtin
+    // string emitter resolves record field access and make-block functions
+    // without needing types. Gated on localFunctions so an UNPORTED builtin
     // (e.g. `.get`/`.map`) errors loudly instead of silently becoming a
     // call to a function that doesn't exist. A trailing block (`x.some { ...
     // }`) is passed as the final argument — the block-typed parameter — to
@@ -630,20 +631,20 @@ auto Lowering::lowerValueReceiverCall(const ast::MethodCall& n) -> ExprPtr {
     // because the name alone matched. Falling through lets the prelude's
     // receiver function (Map.get here) handle it, which is what the
     // interpreter already does.
-    if (localMethods.count(n.method) && localArityExists) {
+    if (localFunctions.count(n.name) && localArityExists) {
         std::vector<Binding> binds;
         std::vector<ExprPtr> args;
         args.push_back(rv());
         if (const auto* placed = declared) {
-            for (auto& slot : placeMethodArguments(n, *placed, binds)) {
+            for (auto& slot : placeFunctionArguments(n, *placed, binds)) {
                 args.push_back(std::move(slot));
             }
         } else {
             for (const auto& a : n.args) {
                 args.push_back(atomize(a, binds));
             }
-            // Make-block methods lower receiver-first. Named arguments
-            // follow positional ones in the common `method(Type, name:
+            // Make-block functions lower receiver-first. Named arguments
+            // follow positional ones in the common `function(Type, name:
             // value)` form.
             for (const auto& [_, value] : n.namedArgs) {
                 args.push_back(atomize(value, binds));
@@ -659,32 +660,32 @@ auto Lowering::lowerValueReceiverCall(const ast::MethodCall& n) -> ExprPtr {
         // elsewhere in the program answered for a foul
         // `Repository.remove(id)`, which then went out one argument
         // short and reached the wrong arity's dispatcher: "Undefined
-        // method: remove" once Net.HTTP was linked (kexhq/kex#451).
-        if (const auto* owned = declared ? declared : selectedMakeMethod(n)) {
+        // function: remove" once Net.HTTP was linked (kexhq/kex#451).
+        if (const auto* owned = declared ? declared : selectedMakeFunction(n)) {
             if (threadsCapabilities() && owned->def->isFoul) {
                 args.push_back(currentContext());
             }
             const int callArity = static_cast<int>(args.size());
-            ex->node = Call{"", n.method, callArity, std::move(args), false};
+            ex->node = Call{"", n.name, callArity, std::move(args), false};
         } else if (auto overload = selectedOverloadSymbol(n); !overload.empty()) {
             // `["ab"].total` is `total(["ab"])`: among overloads no value
             // can tell apart, the one the checker selected (kexhq/kex#1409).
-            if (callNeedsContext(n.method, static_cast<int>(args.size()))) {
+            if (callNeedsContext(n.name, static_cast<int>(args.size()))) {
                 args.push_back(currentContext());
             }
             ex->node = Call{"", overload, static_cast<int>(args.size()), std::move(args), false};
         } else {
-            ex->node = localCall(n.method, std::move(args));
+            ex->node = localCall(n.name, std::move(args));
         }
         return ret(wrapLets(binds, std::move(ex)));
     }
-    // External loaded module methods (UFCS): tree.size → 'Kex.BinaryTree':'Tree.size'(tree)
-    return ret(undefinedMethodOrField(n, rv()));
+    // External loaded module functions (UFCS): tree.size → 'Kex.BinaryTree':'Tree.size'(tree)
+    return ret(undefinedFunctionOrField(n, rv()));
 }
 
 // `Type.of(x)` the checker answered (`Intrinsic`): the recorded shape as a
 // literal record, ahead of every dispatch path, like the walker's.
-auto Lowering::lowerTypeOf(const ast::MethodCall& n, const semantic::StaticTypeAnswer& answer)
+auto Lowering::lowerTypeOf(const ast::DotCall& n, const semantic::StaticTypeAnswer& answer)
     -> ExprPtr {
     std::vector<Binding> binds;
     // A value argument still runs (it may have effects); one that
@@ -705,7 +706,7 @@ auto Lowering::lowerTypeOf(const ast::MethodCall& n, const semantic::StaticTypeA
         // `Type.of(Kinds.Red)` can record only the bare ADT name
         // (`Kind`); the written constructor still names its unit.
         if (!n.args.empty() && n.args.front()) {
-            if (const auto* named = std::get_if<ast::MethodCall>(&n.args.front()->kind)) {
+            if (const auto* named = std::get_if<ast::DotCall>(&n.args.front()->kind)) {
                 std::vector<std::string> path;
                 if (named->receiver && modulePath(*named->receiver, path)) {
                     std::string source = kex::join(path, ".");
@@ -737,13 +738,13 @@ auto Lowering::lowerTypeOf(const ast::MethodCall& n, const semantic::StaticTypeA
     return wrapLets(binds, structuredTypeLiteral(answer.type));
 }
 
-// In a trait's default copied into `make T` (inheritedDefaults), a method
+// In a trait's default copied into `make T` (inheritedDefaults), a function
 // of T called on a value of type `This` (`this.compare(other)` in
 // Comparable's `max`) is called on a T: T's own implementation, which the
 // dispatcher would reach at run time, called directly. The checker typed the
 // default once, for every implementor; the copy knows which one it is for,
 // and only then can a pass put it in place. Null for any other call.
-auto Lowering::implementorTraitCall(const ast::MethodCall& n) -> ExprPtr {
+auto Lowering::implementorTraitCall(const ast::DotCall& n) -> ExprPtr {
     if (currentMakeType.empty() || n.block || !n.namedArgs.empty()) {
         return nullptr;
     }
@@ -751,13 +752,13 @@ auto Lowering::implementorTraitCall(const ast::MethodCall& n) -> ExprPtr {
         return nullptr;
     }
     // T's own, in this unit: an extension compiled apart only answers for a
-    // type without one. Emitted as `method/T` where types share the name.
+    // type without one. Emitted as `function/T` where types share the name.
     const auto arity = n.args.size() + 1;
     const auto& owner = currentMakeType;
-    if (!ownsMethod(owner, n.method) || !takesPlainParameters(n.method, owner)) {
+    if (!ownsFunction(owner, n.name) || !takesPlainParameters(n.name, owner)) {
         return nullptr;
     }
-    const auto symbol = collidingImplementationName(n.method, owner, arity);
+    const auto symbol = collidingImplementationName(n.name, owner, arity);
     if (!symbol) {
         return nullptr;
     }
@@ -765,7 +766,7 @@ auto Lowering::implementorTraitCall(const ast::MethodCall& n) -> ExprPtr {
     // implementation, the dispatcher sends its values there.
     if (owner == names::kNumberTrait) {
         for (const auto& narrower : {names::kIntegerType, names::kFloatType}) {
-            if (ownsMethod(narrower, n.method)) {
+            if (ownsFunction(narrower, n.name)) {
                 return nullptr;
             }
         }
@@ -777,18 +778,18 @@ auto Lowering::implementorTraitCall(const ast::MethodCall& n) -> ExprPtr {
         args.push_back(atomize_ir(lower(arg), binds));
     }
     // A foul one takes the capability context, which `localCallExpr` adds by
-    // the method's name, not by the name its implementation is emitted under.
-    if (makeMethodIsFoul(owner, n.method, static_cast<int>(arity))) {
+    // the function's name, not by the name its implementation is emitted under.
+    if (makeFunctionIsFoul(owner, n.name, static_cast<int>(arity))) {
         args.push_back(currentContext());
     }
     return wrapLets(binds, localCallExpr(*symbol, std::move(args)));
 }
 
-// A method of the trait a lexical parameter is typed by (`TraitMethod`):
+// A function of the trait a lexical parameter is typed by (`TraitFunction`):
 // called through the hidden dictionary its caller supplied, whose tuple
-// slots follow the trait declaration's required-method order. Null when
-// the receiver has no dictionary holding the method.
-auto Lowering::lowerTraitDictionaryCall(const ast::MethodCall& n) -> ExprPtr {
+// slots follow the trait declaration's required-function order. Null when
+// the receiver has no dictionary holding the function.
+auto Lowering::lowerTraitDictionaryCall(const ast::DotCall& n) -> ExprPtr {
     std::string receiverName;
     if (const auto* receiver = std::get_if<ast::Identifier>(&n.receiver->kind)) {
         receiverName = receiver->name;
@@ -800,14 +801,14 @@ auto Lowering::lowerTraitDictionaryCall(const ast::MethodCall& n) -> ExprPtr {
         return nullptr;
     }
     for (const auto& [trait, dictionary] : dictionaries->second) {
-        const auto methods = traitMethods.find(trait);
-        if (methods == traitMethods.end()) {
+        const auto functions = traitFunctions.find(trait);
+        if (functions == traitFunctions.end()) {
             continue;
         }
-        const auto method = std::find_if(
-            methods->second.begin(), methods->second.end(),
-            [&](const auto& candidate) { return candidate.name == n.method; });
-        if (method == methods->second.end()) {
+        const auto function = std::find_if(
+            functions->second.begin(), functions->second.end(),
+            [&](const auto& candidate) { return candidate.name == n.name; });
+        if (function == functions->second.end()) {
             continue;
         }
         std::vector<Binding> binds;
@@ -819,7 +820,7 @@ auto Lowering::lowerTraitDictionaryCall(const ast::MethodCall& n) -> ExprPtr {
         if (n.block) {
             args.push_back(atomize(*n.block, binds));
         }
-        const auto slot = static_cast<int>(std::distance(methods->second.begin(), method)) + 1;
+        const auto slot = static_cast<int>(std::distance(functions->second.begin(), function)) + 1;
         auto callee = atomize_ir(fieldGet(var(dictionary), slot), binds);
         auto indirect = std::make_unique<Expr>();
         indirect->node = CallIndirect{std::move(callee), std::move(args), false};
@@ -830,14 +831,14 @@ auto Lowering::lowerTraitDictionaryCall(const ast::MethodCall& n) -> ExprPtr {
 
 // A field of the record a `make` block is lowering, read through `this`
 // (`FieldRead`): its slot in this unit's layout. Null for any other read.
-auto Lowering::thisFieldRead(const ast::MethodCall& n) -> ExprPtr {
+auto Lowering::thisFieldRead(const ast::DotCall& n) -> ExprPtr {
     const bool thisReceiver = std::holds_alternative<ast::ThisExpr>(n.receiver->kind) ||
                               (std::holds_alternative<ast::Identifier>(n.receiver->kind) &&
                                std::get<ast::Identifier>(n.receiver->kind).name == "this");
     if (!thisReceiver || !n.args.empty() || !n.namedArgs.empty() || n.block) {
         return nullptr;
     }
-    const auto candidates = fieldAccessors.find(n.method);
+    const auto candidates = fieldAccessors.find(n.name);
     if (candidates == fieldAccessors.end()) {
         return nullptr;
     }
@@ -851,7 +852,7 @@ auto Lowering::thisFieldRead(const ast::MethodCall& n) -> ExprPtr {
         return nullptr;
     }
     auto read = fieldGet(lower(n.receiver), selected->position);
-    std::get<FieldGet>(read->node).type = typeOfField(selected->record, n.method);
+    std::get<FieldGet>(read->node).type = typeOfField(selected->record, n.name);
     return read;
 }
 
@@ -859,7 +860,7 @@ auto Lowering::thisFieldRead(const ast::MethodCall& n) -> ExprPtr {
 // path (`Util.double(21)`, `Util.Math.double(21)`): this unit's, or one
 // compiled apart. Null when neither emits it.
 auto Lowering::lowerModuleFunctionCall(
-    const ast::MethodCall& n, const std::string& module, const std::vector<std::string>& path)
+    const ast::DotCall& n, const std::string& module, const std::vector<std::string>& path)
     -> ExprPtr {
     // A constructor written with its module (`Shapes.Circle(1)`) builds its value
     // here, as the bare one does. A call to the module's function for it would
@@ -872,10 +873,10 @@ auto Lowering::lowerModuleFunctionCall(
             args.push_back(atomize(a, binds));
         }
         auto value = std::make_unique<Expr>();
-        value->node = Construct{n.method, std::move(args)};
+        value->node = Construct{n.name, std::move(args)};
         return wrapLets(binds, std::move(value));
     }
-    const auto qualKey = module + "." + n.method;
+    const auto qualKey = module + "." + n.name;
     auto it = moduleFunctions.find(qualKey);
     // A call into a capability asks the context first and
     // falls back to the capability's own body, which is what
@@ -884,7 +885,7 @@ auto Lowering::lowerModuleFunctionCall(
         externalModules && externalModules->capabilityModules.count(module) > 0;
     if (it != moduleFunctions.end() && threadsCapabilities() &&
         (capabilityModules.count(module) || importedCapability) &&
-        capabilityInterfaceHas(module, n.method) && n.namedArgs.empty()) {
+        capabilityInterfaceHas(module, n.name) && n.namedArgs.empty()) {
         std::vector<Binding> binds;
         std::vector<std::string> argVars;
         for (const auto& a : n.args) {
@@ -956,9 +957,9 @@ auto Lowering::lowerModuleFunctionCall(
         passedList->node = MakeList{std::move(passed), std::nullopt};
         std::vector<ExprPtr> dispatchArgs;
         dispatchArgs.push_back(var(impl));
-        dispatchArgs.push_back(lit(LitKind::String, n.method));
+        dispatchArgs.push_back(lit(LitKind::String, n.name));
         dispatchArgs.push_back(std::move(passedList));
-        auto dispatched = callE("kex_io", "dispatch_method", 3, std::move(dispatchArgs));
+        auto dispatched = callE("kex_io", "dispatch_function", 3, std::move(dispatchArgs));
         replaced.body = std::move(dispatched);
         m.clauses.push_back(std::move(replaced));
         auto chosen = std::make_unique<Expr>();
@@ -1060,8 +1061,8 @@ auto Lowering::lowerModuleFunctionCall(
     }
     // External loaded modules: BinaryTree.fromList → 'Kex.BinaryTree':fromList
     // Skip when the receiver names a local type that owns this
-    // method — local types shadow prelude modules with the same name.
-    if (!externalModules || (path.size() == 1 && typeOwnsStaticFunction(path[0], n.method))) {
+    // function — local types shadow prelude modules with the same name.
+    if (!externalModules || (path.size() == 1 && typeOwnsStaticFunction(path[0], n.name))) {
         return nullptr;
     }
     auto eit = externalModules->exportToBeamFn.find(qualKey);
@@ -1107,7 +1108,7 @@ auto Lowering::lowerModuleFunctionCall(
 // tag, or "Undefined function". Null when the name is a value after all (a
 // nullary constructor or an upper-case binding), which the value-receiver
 // path calls.
-auto Lowering::lowerTypeNamespaceCall(const ast::MethodCall& n, const ast::UpperIdentifier& type)
+auto Lowering::lowerTypeNamespaceCall(const ast::DotCall& n, const ast::UpperIdentifier& type)
     -> ExprPtr {
     // A type variable this function was passed (`A.identity`, §12 step 7) is a
     // value: the call dispatches on it like any other.
@@ -1119,7 +1120,7 @@ auto Lowering::lowerTypeNamespaceCall(const ast::MethodCall& n, const ast::Upper
     // passed to a bounded function is (§12 step 7).
     if (primTypeTests().count(type.name) && externalModules) {
         const int arity = static_cast<int>(n.args.size()) + 1;
-        if (const auto providers = externalModules->receiverFunctions.find(n.method);
+        if (const auto providers = externalModules->receiverFunctions.find(n.name);
             providers != externalModules->receiverFunctions.end() && n.namedArgs.empty() &&
             !n.block) {
             for (const auto& provider : providers->second) {
@@ -1148,7 +1149,7 @@ auto Lowering::lowerTypeNamespaceCall(const ast::MethodCall& n, const ast::Upper
     // The tag is just an atom at runtime, so the qualifier has no
     // representation here — emit the bare tag.
     if (n.args.empty() && !n.block && n.namedArgs.empty()) {
-        if (auto tag = qualifiedVariantTag(type.name + "." + n.method); !tag.empty()) {
+        if (auto tag = qualifiedVariantTag(type.name + "." + n.name); !tag.empty()) {
             auto ex = std::make_unique<Expr>();
             ex->node = Construct{tag, {}};
             return wrapLets(binds, std::move(ex));
@@ -1191,7 +1192,7 @@ auto Lowering::lowerTypeNamespaceCall(const ast::MethodCall& n, const ast::Upper
         // ...or one from a module compiled apart.
         externalConstant(*n.receiver, type.name) != nullptr;
     if (!nullaryConstructorReceiver && !topLevelBindingReceiver) {
-        return wrapLets(binds, runtimeError("undefined function: " + type.name + "." + n.method));
+        return wrapLets(binds, runtimeError("undefined function: " + type.name + "." + n.name));
     }
     return nullptr;
 }
@@ -1202,7 +1203,7 @@ auto Lowering::lowerTypeNamespaceCall(const ast::MethodCall& n, const ast::Upper
 // or a runtime primitive (`Kex.Intrinsic.List.reverse(x)` →
 // `call 'kex_intrinsic_list':'reverse'(x)`, the runtime module owning it and
 // the prelude its typed semantics). A trailing block is the last argument.
-auto Lowering::lowerRuntimeCall(const ast::MethodCall& n, const std::string& path) -> ExprPtr {
+auto Lowering::lowerRuntimeCall(const ast::DotCall& n, const std::string& path) -> ExprPtr {
     const auto scope = kex::mangle::scopeOf(path);
     std::string module;
     if (names::isIntrinsicPath(path)) {
@@ -1220,7 +1221,7 @@ auto Lowering::lowerRuntimeCall(const ast::MethodCall& n, const std::string& pat
     // What this lowering compiles for is the BEAM: `Kex.Intrinsic.Kex.backend()`
     // is that constant here, so a branch on it folds (`List.map` picks its
     // compiled body by it, and the specialize-blocks pass must see only that).
-    if (forBeam && module == "kex_intrinsic_kex" && n.method == "backend" && n.args.empty() &&
+    if (forBeam && module == "kex_intrinsic_kex" && n.name == "backend" && n.args.empty() &&
         !n.block) {
         return lit(LitKind::Atom, "Beam");
     }
@@ -1232,10 +1233,10 @@ auto Lowering::lowerRuntimeCall(const ast::MethodCall& n, const std::string& pat
             const auto arity =
                 std::to_string(n.args.size() + n.namedArgs.size() + (n.block ? 1 : 0));
             const auto verdict =
-                semantic::judgeIntrinsic(*table, category + "." + n.method + "/" + arity);
+                semantic::judgeIntrinsic(*table, category + "." + n.name + "/" + arity);
             if (verdict.availability == semantic::Availability::Unsupported) {
                 return runtimeError(
-                    category + "." + n.method + " is not supported on " +
+                    category + "." + n.name + " is not supported on " +
                     std::string(names::kBeamSpokenName) + "; see kex --features");
             }
         }
@@ -1260,10 +1261,10 @@ auto Lowering::lowerRuntimeCall(const ast::MethodCall& n, const std::string& pat
         args.push_back(atomize(*n.block, binds));
     }
     const auto arity = static_cast<int>(args.size());
-    if (foreign && module == names::kErlangBifModule && isNeutral(n.method, args)) {
-        return wrapLets(binds, erlangCall(n.method, std::move(args)));
+    if (foreign && module == names::kErlangBifModule && isNeutral(n.name, args)) {
+        return wrapLets(binds, erlangCall(n.name, std::move(args)));
     }
-    return wrapLets(binds, callE(module, n.method, arity, std::move(args)));
+    return wrapLets(binds, callE(module, n.name, arity, std::move(args)));
 }
 
 // Whether a call goes to an Erlang function or a runtime primitive, which
@@ -1300,7 +1301,7 @@ auto Lowering::wrapRuntimeResult(const ast::Expr& site, ExprPtr call) -> ExprPtr
 // `.as(T)`, as the checker decided it (`Conversion`, `target` its type):
 // distinct/backing conversions erase to the receiver; `.as(String)` is the
 // universal total display path.
-auto Lowering::lowerConversion(const ast::MethodCall& n, const std::string& target) -> ExprPtr {
+auto Lowering::lowerConversion(const ast::DotCall& n, const std::string& target) -> ExprPtr {
     if (target == "String") {
         return callE("kex_intrinsic_kex", "show", 1, one(lower(n.receiver)));
     }
@@ -1329,7 +1330,7 @@ auto Lowering::lowerConversion(const ast::MethodCall& n, const std::string& targ
     return lower(n.receiver);
 }
 
-auto Lowering::lowerTypeTest(const ast::MethodCall& n, const std::string& tested) -> ExprPtr {
+auto Lowering::lowerTypeTest(const ast::DotCall& n, const std::string& tested) -> ExprPtr {
     const auto value = fresh("Tested");
     ExprPtr test;
     std::size_t start = 0;
@@ -1348,8 +1349,7 @@ auto Lowering::lowerTypeTest(const ast::MethodCall& n, const std::string& tested
 // `Process.spawn(state)`, the checker naming the state's type: the server
 // remembers the module that owns its serving slots' dispatchers, which the
 // prelude's wrapper cannot discover at run time.
-auto Lowering::lowerProcessSpawn(const ast::MethodCall& n, const std::string& stateType)
-    -> ExprPtr {
+auto Lowering::lowerProcessSpawn(const ast::DotCall& n, const std::string& stateType) -> ExprPtr {
     std::vector<Binding> binds;
     auto state = atomize(n.args[0], binds);
     return wrapLets(binds, spawnServingCall(std::move(state), stateType, currentContext()));
@@ -1359,7 +1359,7 @@ auto Lowering::lowerProcessSpawn(const ast::MethodCall& n, const std::string& st
 // builds X from its field defaults and spawns it as `Process.spawn` would,
 // which only the call site can (lowerProcessSpawn), then registers it under
 // the type and the variant (kex_intrinsic_supervisor:register/3).
-auto Lowering::lowerSupervisorRegister(const ast::MethodCall& n, const std::string& stateType)
+auto Lowering::lowerSupervisorRegister(const ast::DotCall& n, const std::string& stateType)
     -> ExprPtr {
     std::vector<Binding> binds;
     auto kind = atomize(n.args[0], binds);
@@ -1437,7 +1437,7 @@ auto Lowering::spawnServingCall(ExprPtr state, const std::string& stateType, Exp
 // called by a name none of them has. A function a module writes for its own
 // servers (`client.get(url)` on `Server<Net.HTTP.Client>`) is an ordinary
 // call in the caller's process, never a message.
-auto Lowering::serverFunctionCall(const ast::MethodCall& n, const std::string& serverType) const
+auto Lowering::serverFunctionCall(const ast::DotCall& n, const std::string& serverType) const
     -> bool {
     if (!serverType.starts_with("Server<") || !serverType.ends_with(">")) {
         return false;
@@ -1448,13 +1448,13 @@ auto Lowering::serverFunctionCall(const ast::MethodCall& n, const std::string& s
         slots = servingSlotsByType.find(state);
     }
     return slots != servingSlotsByType.end() &&
-           std::find(slots->second.begin(), slots->second.end(), n.method) == slots->second.end();
+           std::find(slots->second.begin(), slots->second.end(), n.name) == slots->second.end();
 }
 
 // A `serving` slot called on its running server (`Server<T>`): a cast, or a
 // call waiting for the reply (`within:` its timeout).
 auto Lowering::lowerServerSlotCall(
-    const ast::MethodCall& n, const semantic::ResolvedCallTarget& target) -> ExprPtr {
+    const ast::DotCall& n, const semantic::ResolvedCallTarget& target) -> ExprPtr {
     std::vector<Binding> binds;
     auto server = atomize(n.receiver, binds);
     std::vector<ExprPtr> protocolArgs;
@@ -1470,7 +1470,7 @@ auto Lowering::lowerServerSlotCall(
     if (target.isServingCast) {
         std::vector<ExprPtr> castArgs;
         castArgs.push_back(std::move(server));
-        castArgs.push_back(lit(LitKind::Atom, n.method));
+        castArgs.push_back(lit(LitKind::Atom, n.name));
         castArgs.push_back(std::move(argsList));
         return wrapLets(
             binds, callE("kex_intrinsic_process", "server_cast", 3, std::move(castArgs)));
@@ -1484,7 +1484,7 @@ auto Lowering::lowerServerSlotCall(
     }
     std::vector<ExprPtr> callArgs;
     callArgs.push_back(std::move(server));
-    callArgs.push_back(lit(LitKind::Atom, n.method));
+    callArgs.push_back(lit(LitKind::Atom, n.name));
     callArgs.push_back(std::move(argsList));
     callArgs.push_back(std::move(timeout));
     auto call = callE("kex_intrinsic_process", "server_call", 4, std::move(callArgs));
@@ -1498,7 +1498,7 @@ auto Lowering::lowerServerSlotCall(
 // A call the checker resolved to one target: its module and function, the
 // receiver passed or not, arguments placed, trait dictionaries appended.
 auto Lowering::lowerResolvedCall(
-    const ast::MethodCall& n,
+    const ast::DotCall& n,
     const semantic::ResolvedCallTarget& target,
     const std::string& capabilityTarget) -> ExprPtr {
     if (!target.alternatives.empty()) {
@@ -1509,12 +1509,12 @@ auto Lowering::lowerResolvedCall(
     if (target.passesReceiver) {
         args.push_back(atomize(n.receiver, binds));
     }
-    // A make method of this unit: its declaration says where each
+    // A make function of this unit: its declaration says where each
     // label goes and what an omitted parameter defaults to.
-    const MakeMethod* declared =
-        target.backendModule.empty() && target.passesReceiver ? makeMethodFor(n) : nullptr;
+    const MakeFunction* declared =
+        target.backendModule.empty() && target.passesReceiver ? makeFunctionFor(n) : nullptr;
     if (declared) {
-        for (auto& slot : placeMethodArguments(n, *declared, binds)) {
+        for (auto& slot : placeFunctionArguments(n, *declared, binds)) {
             args.push_back(std::move(slot));
         }
     } else if (!n.namedArgs.empty()) {
@@ -1592,7 +1592,7 @@ auto Lowering::lowerResolvedCall(
     // that argument and falls back to the prelude conversion — called
     // directly it met values it has no clause for (function_clause).
     //
-    // A make method of this unit whose owner the checker decided:
+    // A make function of this unit whose owner the checker decided:
     // call that owner's own implementation (`count/List`). The
     // shared dispatcher answers to the bare NAME, and lowerModules
     // files a name with whichever module declares it — `count` with
@@ -1602,17 +1602,17 @@ auto Lowering::lowerResolvedCall(
     if (target.backendModule.empty() && target.passesReceiver && target.traitDictionaries.empty() &&
         target.backendArity == static_cast<int>(args.size())) {
         // Built-in structural owners only (List, Map, the primitives):
-        // their prelude implementation is the whole method. A record
+        // their prelude implementation is the whole function. A record
         // type's dispatcher also forwards to `make` extensions from
         // units compiled apart (Units extends Measure), and a trait's
         // default answers only when the concrete type has none —
         // both decided at run time, so both keep the dispatcher.
         if (const auto owner = receiverOwner(n);
-            !owner.empty() && ownsMethod(owner, n.method) &&
+            !owner.empty() && ownsFunction(owner, n.name) &&
             (owner == kex::names::kListType || owner == kex::names::kMapType ||
              primTypeTests().count(owner)) &&
-            takesPlainParameters(n.method, owner)) {
-            if (auto implementation = collidingImplementationName(n.method, owner, args.size())) {
+            takesPlainParameters(n.name, owner)) {
+            if (auto implementation = collidingImplementationName(n.name, owner, args.size())) {
                 if (threadsCapabilities() && target.isFoul) {
                     args.push_back(currentContext());
                 }
@@ -1643,9 +1643,9 @@ auto Lowering::lowerResolvedCall(
         if (!source) {
             const size_t index =
                 target.passesReceiver ? (argument > 0 ? argument - 1 : 0) : argument;
-            if (auto defaults = fnDefaults.find(n.method); defaults != fnDefaults.end() &&
-                                                           index < defaults->second.size() &&
-                                                           defaults->second[index]) {
+            if (auto defaults = fnDefaults.find(n.name); defaults != fnDefaults.end() &&
+                                                         index < defaults->second.size() &&
+                                                         defaults->second[index]) {
                 source = defaults->second[index]->get();
             }
         }
@@ -1685,23 +1685,23 @@ auto Lowering::lowerResolvedCall(
             backendFunction = std::move(exact);
         } else if (knownFns.count(byReceiver)) {
             backendFunction = std::move(byReceiver);
-        } else if (const auto* method = selectedMakeMethod(n)) {
-            // An argument-overloaded method the checker selected one
+        } else if (const auto* function = selectedMakeFunction(n)) {
+            // An argument-overloaded function the checker selected one
             // declaration of: that declaration's own function, by the
             // name its definition is emitted under (`listen/Srv.Server,
             // Integer,Options` from outside `module Srv`). Any other
-            // method keeps the dispatcher, which reaches extensions.
-            const auto arity = ast::makeFunctionArity(*method->def);
-            if (argumentOverloadedMethods.count(
-                    localOverloadKey(method->def->name, method->owner, arity))) {
-                if (auto symbol = makeMethodSymbol(*method->def, method->owner, arity);
+            // function keeps the dispatcher, which reaches extensions.
+            const auto arity = ast::makeFunctionArity(*function->def);
+            if (argumentOverloadedFunctions.count(
+                    localOverloadKey(function->def->name, function->owner, arity))) {
+                if (auto symbol = makeFunctionSymbol(*function->def, function->owner, arity);
                     knownFns.count(symbol)) {
                     backendFunction = std::move(symbol);
                 }
             }
         }
     }
-    // A proven `name/Head` for an imported make-block method —
+    // A proven `name/Head` for an imported make-block function —
     // unless the receiver takes a trait dictionary (clause
     // (10)), which names trait dispatch the mangled spelling
     // cannot serve. (Set only for imported receiver calls, so
@@ -1715,7 +1715,7 @@ auto Lowering::lowerResolvedCall(
             }
         }
         if (!receiverHasDictionary) {
-            backendFunction = mangleReceiverImplementation(n.method, target.staticReceiverHead);
+            backendFunction = mangleReceiverImplementation(n.name, target.staticReceiverHead);
             // Applied-spelling audit for `make test-devirt`:
             // `module name/Head beamArity`, one line per call
             // site, appended (O_APPEND keeps parallel spec
@@ -1735,7 +1735,7 @@ auto Lowering::lowerResolvedCall(
     if (!capabilityTarget.empty()) {
         // The two branches take DIFFERENT arguments. The real
         // implementation is an ordinary function and wants its
-        // trait dictionaries; a stand-in is a `make` block method,
+        // trait dictionaries; a stand-in is a `make` block function,
         // which is unannotated and takes none. Splitting them here
         // is what lets a capability have a trait-constrained
         // parameter at all — `IO.printLine(msg: Showable)` is the
@@ -1751,7 +1751,7 @@ auto Lowering::lowerResolvedCall(
         auto function = backendFunction;
         const int arity = target.backendArity;
         return capabilityDispatchLowered(
-            capabilityTarget, n.method, std::move(args), binds,
+            capabilityTarget, n.name, std::move(args), binds,
             [&](std::vector<ExprPtr> direct) {
                 for (auto& dictionary : dictionaries) {
                     direct.push_back(std::move(dictionary));
@@ -1762,7 +1762,7 @@ auto Lowering::lowerResolvedCall(
     }
     // A resolved target with no backend module is a call into THIS
     // unit, and callE only appends the capability context for
-    // EXTERNAL foul targets — so a foul make-block method
+    // EXTERNAL foul targets — so a foul make-block function
     // resolved this way went out one argument short of its own
     // definition. `Net.HTTP`'s `make Client do foul statistics`
     // is defined as statistics/2 (receiver + context) and was
@@ -1979,14 +1979,14 @@ auto Lowering::servingAsyncSlot(const std::string& name) const -> bool {
     return false;
 }
 
-auto Lowering::lowerDelayedSlotCall(const ast::MethodCall& n) -> ExprPtr {
+auto Lowering::lowerDelayedSlotCall(const ast::DotCall& n) -> ExprPtr {
     std::vector<Binding> binds;
     auto delayed = atomize(n.receiver, binds);
     std::vector<ExprPtr> args;
     for (const auto& arg : n.args) {
         args.push_back(atomize(arg, binds));
     }
-    auto message = slotMessage(n.method, std::move(args));
+    auto message = slotMessage(n.name, std::move(args));
     // The prelude's `Delayed.deliver`, which schedules through the
     // Process.Timers capability; a program lowered without the prelude's
     // interface sends after the delay directly.

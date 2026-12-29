@@ -457,10 +457,10 @@ spawn(State) ->
         {error, Reason} -> erlang:error(Reason)
     end.
 
-server_call({'Server', Pid, DefaultTimeout}, Method, Args, Timeout) ->
+server_call({'Server', Pid, DefaultTimeout}, Function, Args, Timeout) ->
     Effective = kex_intrinsic_time:timeout_ms(
                   case Timeout of default -> DefaultTimeout; _ -> Timeout end),
-    Request = list_to_tuple([Method | Args]),
+    Request = list_to_tuple([Function | Args]),
     try gen_server:call(Pid, Request, Effective) of
         Reply -> {'Ok', Reply}
     catch
@@ -469,8 +469,8 @@ server_call({'Server', Pid, DefaultTimeout}, Method, Args, Timeout) ->
         exit:_ -> {'Error', 'ServerCrashed'}
     end.
 
-server_cast({'Server', Pid, _DefaultTimeout}, Method, Args) ->
-    gen_server:cast(Pid, list_to_tuple([Method | Args])).
+server_cast({'Server', Pid, _DefaultTimeout}, Function, Args) ->
+    gen_server:cast(Pid, list_to_tuple([Function | Args])).
 
 %% Server.of(X), `as: name` or `key: k`: a handle on the name
 %% Supervisor.register gave (kex_intrinsic_supervisor:register/3), which
@@ -616,7 +616,7 @@ run_hook(Module, Hook, State, Args) ->
 %%  - The state was built by the old code. If the reload changed its record's
 %%    fields, the state is rebuilt in the new layout by field name: a kept
 %%    field keeps its value, a new one takes its declared default. Then, if
-%%    the serving block declares an `upgrade` method, it runs once on that
+%%    the serving block declares an `upgrade` function, it runs once on that
 %%    rebuilt state — the `code_change/3` of a hand-written gen_server.
 %%  - The slot list was captured when the server started. A slot the reload
 %%    added is looked up in the module's `kex_serving_slots` attribute.
@@ -777,12 +777,12 @@ spawner_down(Reason, State) ->
     end.
 
 invoke_slot(Request, State) when is_tuple(Request), tuple_size(Request) >= 1 ->
-    [Method | Args] = tuple_to_list(Request),
+    [Function | Args] = tuple_to_list(Request),
     Module = erlang:get(kex_serving_module),
     Slots = erlang:get(kex_serving_slots),
     PlainArgs = [State | Args],
-    case lists:member(Method, Slots) of
-        false -> erlang:error({unknown_serving_slot, Method});
+    case lists:member(Function, Slots) of
+        false -> erlang:error({unknown_serving_slot, Function});
         true ->
             % `function_exported/3` answers about the CURRENTLY LOADED code
             % only — unlike an ordinary call, it never triggers the autoloader
@@ -794,19 +794,19 @@ invoke_slot(Request, State) when is_tuple(Request), tuple_size(Request) >= 1 ->
             % false negative sent the very first call into every such process
             % down the "no capability context" branch instead, applying the
             % ARITY+1 form — which some OTHER module's same-named, actually
-            % arity+1 method (a capability-threaded `foul` method elsewhere in
+            % arity+1 function (a capability-threaded `foul` function elsewhere in
             % the build, sharing this bare name) answered instead, with a
             % receiver check that never matches this slot's own type
             % (kexhq/kex#377). `ensure_loaded/1` is a no-op once the module is
             % loaded, which every call after the first already leaves it.
             code:ensure_loaded(Module),
-            case erlang:function_exported(Module, Method, length(PlainArgs)) of
-                true -> erlang:apply(Module, Method, PlainArgs);
-                false -> erlang:apply(Module, Method, PlainArgs ++ [context()])
+            case erlang:function_exported(Module, Function, length(PlainArgs)) of
+                true -> erlang:apply(Module, Function, PlainArgs);
+                false -> erlang:apply(Module, Function, PlainArgs ++ [context()])
             end
     end;
-invoke_slot(Method, State) when is_atom(Method) ->
-    invoke_slot({Method}, State);
+invoke_slot(Function, State) when is_atom(Function) ->
+    invoke_slot({Function}, State);
 invoke_slot(Request, _State) -> erlang:error({unknown_serving_request, Request}).
 
 %% The capability bindings the server was started with.

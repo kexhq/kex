@@ -1056,7 +1056,7 @@ int main() {
             semantic::ImportedInterfaces interfaces;
             semantic::TraitDef readable;
             readable.name = "Readable";
-            readable.requiredMethods.push_back({"read", {}, semantic::Type::string(), true});
+            readable.requiredFunctions.push_back({"read", {}, semantic::Type::string(), true});
             interfaces.traits.push_back(std::move(readable));
             assertTrue(hasErrorWithInterfaces(
                 "record Document do title : String end\n"
@@ -1091,7 +1091,7 @@ int main() {
                 !hasErrorWithInterfaces("using Draw\nmain do Draw.draw() end\n", merged, ""));
         });
 
-        it("does not import methods from an unrelated sibling module", []() {
+        it("does not import functions from an unrelated sibling module", []() {
             semantic::ImportedInterfaces interfaces;
             for (const auto& owner : {"Units.Left", "Units.Right"}) {
                 semantic::ImportedFunction format;
@@ -1263,7 +1263,7 @@ int main() {
             assertTrue(found->second[1].foreignTarget);
         });
 
-        it("keeps prelude receiver methods available after opt-in interface merges", []() {
+        it("keeps prelude receiver functions available after opt-in interface merges", []() {
             semantic::ImportedInterfaces compiled;
             compiled.modules["Measure"].automaticImport = true;
             semantic::ImportedFunction function;
@@ -1337,8 +1337,8 @@ int main() {
             // Not imported: the call cannot reach `Opt.doubled` at all, so the
             // checker says so rather than leaving it to the runtime. Silence
             // here is what let any member name of any opt-in module pass as a
-            // method on any receiver — `"hello".sha256` without `using Digest`
-            // checked clean and then died with "Undefined method: sha256 for
+            // function on any receiver — `"hello".sha256` without `using Digest`
+            // checked clean and then died with "Undefined function: sha256 for
             // String" (rodolfo docs/kex-issues.md #5).
             assertTrue(
                 hasErrorWithInterfaces("main do \"wrong\".doubled end\n", interfaces, "doubled"));
@@ -1405,7 +1405,7 @@ int main() {
                 "end\n"));
         });
 
-        it("source fallback preserves overloaded prelude receiver methods", []() {
+        it("source fallback preserves overloaded prelude receiver functions", []() {
             const auto interfaces = sourcePreludeSemanticInterfaces();
             const auto maps = interfaces.receiverFunctions.find("map");
             const auto filters = interfaces.receiverFunctions.find("filter");
@@ -2497,7 +2497,7 @@ int main() {
                 "laterFunc"));
         });
 
-        it("rejects a make-block method on the wrong receiver refinement", []() {
+        it("rejects a make-block function on the wrong receiver refinement", []() {
             assertTrue(hasError(
                 "type HandleState = Open | Closed\n"
                 "type Handle<S>\n"
@@ -2509,7 +2509,7 @@ int main() {
                 "read"));
         });
 
-        it("accepts a make-block method on its declared receiver refinement", []() {
+        it("accepts a make-block function on its declared receiver refinement", []() {
             assertTrue(noErrors(
                 "type HandleState = Open | Closed\n"
                 "type Handle<S>\n"
@@ -2520,7 +2520,7 @@ int main() {
                 "let use(handle: Handle<HandleState.Open>) = handle.read()\n"));
         });
 
-        it("checks make-block method arguments outside the implementation", []() {
+        it("checks make-block function arguments outside the implementation", []() {
             assertTrue(hasError(
                 "make Int do\n"
                 "  describe :> String -> String\n"
@@ -2576,7 +2576,7 @@ int main() {
                 "FileHandle"));
         });
 
-        it("allows an unparameterized receiver method on an inferred generic value", []() {
+        it("allows an unparameterized receiver function on an inferred generic value", []() {
             assertTrue(noErrors(
                 "main do\n"
                 "  (1..3).items\n"
@@ -2755,7 +2755,7 @@ int main() {
                 "order(rest.filter { |value| value < pivot })\n"));
         });
 
-        it("prefers a known record field over an imported method collision", []() {
+        it("prefers a known record field over an imported function collision", []() {
             assertTrue(noErrors(
                 "using HTTP\n"
                 "record Version do\n"
@@ -3002,7 +3002,7 @@ int main() {
                 "main do IO.printLine(\"ok\") end\n"));
         });
 
-        it("missing required method is an error", []() {
+        it("missing required function is an error", []() {
             assertTrue(hasError(
                 "trait Printable do\n"
                 "  toString : () -> String\n"
@@ -3039,7 +3039,7 @@ int main() {
                 "main do IO.printLine(\"ok\") end\n"));
         });
 
-        it("foul trait method implemented as let is an error", []() {
+        it("foul trait function implemented as let is an error", []() {
             assertTrue(hasError(
                 "trait Storable do\n"
                 "  foul save : () -> String\n"
@@ -3050,7 +3050,7 @@ int main() {
                 "main do IO.printLine(\"ok\") end\n"));
         });
 
-        it("foul trait method implemented as foul passes", []() {
+        it("foul trait function implemented as foul passes", []() {
             assertTrue(noErrors(
                 "record Doc do\n"
                 "  x : Integer = 0\n"
@@ -3108,7 +3108,7 @@ int main() {
                 "expects argument 1 to be Describable"));
         });
 
-        it("trait method return type inferred from trait definition", []() {
+        it("trait function return type inferred from trait definition", []() {
             assertTrue(noErrors(
                 "trait Nameable do\n"
                 "  getName : () -> String\n"
@@ -3124,7 +3124,7 @@ int main() {
                 "end\n"));
         });
 
-        it("trait default method using this is callable without override", []() {
+        it("trait default function using this is callable without override", []() {
             assertTrue(noErrors(
                 "trait Describable do\n"
                 "  describe : () -> String\n"
@@ -3141,7 +3141,7 @@ int main() {
                 "end\n"));
         });
 
-        it("overriding a trait default method uses the override", []() {
+        it("overriding a trait default function uses the override", []() {
             assertTrue(noErrors(
                 "trait Describable do\n"
                 "  describe : () -> String\n"
@@ -3267,7 +3267,7 @@ int main() {
     });
 
     describe("ShorthandLambda typing", []() {
-        it("&.method on correct element type passes", []() {
+        it("&.function on correct element type passes", []() {
             assertTrue(noErrors(
                 "main do\n"
                 "  let words = [\"hello world\", \"foo\"]\n"
@@ -3276,7 +3276,7 @@ int main() {
                 "end\n"));
         });
 
-        it("&.method on wrong element type is an error", []() {
+        it("&.function on wrong element type is an error", []() {
             assertTrue(hasError(
                 "main do\n"
                 "  let nums = [1, 2, 3]\n"
@@ -3447,7 +3447,7 @@ int main() {
                 "overloads of `process` must all have the same purity"));
         });
 
-        it("records exact local make-method overload signatures", []() {
+        it("records exact local make-function overload signatures", []() {
             Lexer lexer(
                 "record Box do value : Integer end\n"
                 "make Box do\n"
@@ -3478,16 +3478,16 @@ int main() {
         });
     });
 
-    // Regression for #251: one type's EXPLICITLY `:>`-annotated method must
-    // not block a same-named, unannotated `let` method on an UNRELATED type
-    // from ever registering. The typechecker tracked "has this method NAME
-    // been given a `:>` contract" globally (m_annotatedMethods, keyed only by
+    // Regression for #251: one type's EXPLICITLY `:>`-annotated function must
+    // not block a same-named, unannotated `let` function on an UNRELATED type
+    // from ever registering. The typechecker tracked "has this function NAME
+    // been given a `:>` contract" globally (m_annotatedFunctions, keyed only by
     // name), so Char's `string :> String` made every other type's plain
     // `let string(...)` silently fail to register — `cursor.string("---")`
     // on an `Input` resolved against Char's zero-arg contract instead
     // ("`string` expects 1 argument(s), got 2").
-    describe("cross-type method name collisions (#251)", []() {
-        it("registers an unannotated method even when an unrelated type annotates the same name",
+    describe("cross-type function name collisions (#251)", []() {
+        it("registers an unannotated function even when an unrelated type annotates the same name",
            []() {
                assertTrue(noErrors(
                    "record Widget do x: Integer end\n"
@@ -3511,7 +3511,7 @@ int main() {
                    "end\n"));
            });
 
-        it("still resolves a type's own annotated method correctly", []() {
+        it("still resolves a type's own annotated function correctly", []() {
             assertTrue(noErrors(
                 "record Widget do x: Integer end\n"
                 "\n"
@@ -3548,7 +3548,7 @@ int main() {
     });
 
     describe("Process<T> send-site typing", []() {
-        it("typed process rejects wrong message type (method call)", []() {
+        it("typed process rejects wrong message type (dot call)", []() {
             assertTrue(hasError(
                 "foul startTyped -> Process<String> do\n"
                 "  return spawn do\n"
@@ -3562,7 +3562,7 @@ int main() {
                 "`send` expects argument 2 to be String"));
         });
 
-        it("typed process accepts correct message type (method call)", []() {
+        it("typed process accepts correct message type (dot call)", []() {
             assertTrue(noErrors(
                 "foul startTyped -> Process<String> do\n"
                 "  return spawn do\n"

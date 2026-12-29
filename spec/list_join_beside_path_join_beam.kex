@@ -1,5 +1,5 @@
 # kex: skip-wasm
-# `[String].join` is the prelude's List method even with FS.Path.join/2 in the
+# `[String].join` is the prelude's List function even with FS.Path.join/2 in the
 # build — through a typed receiver, an annotated parameter and a match arm.
 # The checker's decision settles it; lowering used to choose the provider
 # again from the receiver's type.

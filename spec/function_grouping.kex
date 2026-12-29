@@ -22,7 +22,7 @@ make Word, implement: Repeatable do
   let identity -> Word = Word { text: "" }
 end
 
-# A method overloaded by a non-receiver parameter's type is one BEAM function
+# A function overloaded by a non-receiver parameter's type is one BEAM function
 # per signature, so the second never swallows the first (kexhq/kex#233).
 record Bag do
   items : [Integer]
@@ -48,7 +48,7 @@ speak : Cat -> String
 let speak(animal: Cat) -> String = "meow from ${animal.name}"
 
 # A module function written as untyped clauses (folded by the parser) and a
-# module method group next to it.
+# module function group next to it.
 module Counting do
   let describe(0) = "none"
   let describe(1) = "one"

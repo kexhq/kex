@@ -36,7 +36,7 @@ auto modulePath(const ast::Expr& receiver) -> std::optional<std::string> {
     if (const auto* root = std::get_if<ast::UpperIdentifier>(&receiver.kind)) {
         return root->name;
     }
-    const auto* segment = std::get_if<ast::MethodCall>(&receiver.kind);
+    const auto* segment = std::get_if<ast::DotCall>(&receiver.kind);
     if (!segment || !segment->receiver || !segment->args.empty()) {
         return std::nullopt;
     }
@@ -44,7 +44,7 @@ auto modulePath(const ast::Expr& receiver) -> std::optional<std::string> {
     if (!parent) {
         return std::nullopt;
     }
-    return *parent + "." + segment->method;
+    return *parent + "." + segment->name;
 }
 
 using Functions = std::unordered_map<std::string, std::vector<const ast::FunctionDef*>>;
@@ -71,7 +71,7 @@ auto walkExpr(const ast::Expr& expression, const std::string& scope, std::vector
     -> void {
     if (const auto* tagged = std::get_if<ast::TaggedLiteral>(&expression.kind)) {
         uses.push_back(TagUse{&expression, tagged, scope});
-    } else if (const auto* call = std::get_if<ast::MethodCall>(&expression.kind);
+    } else if (const auto* call = std::get_if<ast::DotCall>(&expression.kind);
                call && call->tagged && call->receiver) {
         if (auto path = modulePath(*call->receiver)) {
             uses.push_back(TagUse{&expression, call->tagged.get(), scope, *path});

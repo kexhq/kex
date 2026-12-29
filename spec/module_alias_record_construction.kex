@@ -3,7 +3,7 @@
 # with the WRITTEN qualifier itself ('Geo.Circle', 'App.Geometry.Circle')
 # instead of the record's real identity ('Geometry.Circle') — nothing
 # registered under that spelling, so BEAM saw a bare, untagged tuple the
-# moment any method or pattern inspected it, and the typechecker separately
+# moment any function or pattern inspected it, and the typechecker separately
 # rejected passing such a value to a function that expected the record's
 # real (unaliased) type, since the two spellings didn't match structurally.
 

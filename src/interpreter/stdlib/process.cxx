@@ -246,7 +246,7 @@ auto Evaluator::registerProcessBuiltins() -> void {
     });
 
     // Pre-register the namespace placeholder so `Process.self` resolves via
-    // the ModuleValue namespace-dispatch branch in eval() (ast::MethodCall),
+    // the ModuleValue namespace-dispatch branch in eval() (ast::DotCall),
     // the same convention used by the remaining public-native namespaces.
     defineModule("Process");
 #ifdef __EMSCRIPTEN__
@@ -792,7 +792,7 @@ auto Evaluator::registerProcessBuiltins() -> void {
         return Value::unit();
     });
 
-    // Private receiver primitives. The public methods are defined by
+    // Private receiver primitives. The public functions are defined by
     // process.kex and call these category-qualified identities.
     defineIntrinsic("Process.send", [](std::vector<ValuePtr> args) -> ValuePtr {
         if (args.size() < 2) {
@@ -911,7 +911,7 @@ auto Evaluator::registerProcessBuiltins() -> void {
     defineModule("Task");
 
     // Task.start { block } — `block` arrives here as an already-evaluated
-    // zero-arg FunctionValue (the `{ ... }` block, per MethodCall's "block
+    // zero-arg FunctionValue (the `{ ... }` block, per DotCall's "block
     // as last positional arg" handling in eval()).
     // Walker-native scheduler fallback. Starting a child while a Kex wrapper's
     // shared evaluator frame is active can corrupt later process execution.

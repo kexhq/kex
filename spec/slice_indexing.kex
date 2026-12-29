@@ -1,4 +1,4 @@
-# Range indexing on strings and lists: methods, brackets, and overload
+# Range indexing on strings and lists: functions, brackets, and overload
 # narrowing (integer get still answers Char?/X? beside the range form).
 main do
   IO.printLine("hello".slice(1, 3))

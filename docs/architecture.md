@@ -102,8 +102,8 @@ in its own file's expansion.
 The type checker is where calls are decided. Every call it understands gets a
 decision: an imported target (`ResolvedCallTarget`), a selected signature, or
 a `DecidedCall` of kind `Constructor`, `FieldRead`, `ModuleReference`,
-`TraitMethod`, `ValueCall`, `Dispatch`, `Conversion`, `TypeReference`,
-`Builtin`, `Operator`, `OwnMethod` or `ModuleFunction`.
+`TraitFunction`, `ValueCall`, `Dispatch`, `Conversion`, `TypeReference`,
+`Builtin`, `Operator`, `MakeFunction` or `ModuleFunction`.
 
 `TypeChecker::ownerOfCall` and `ownTypeAnswers` are the one rule for who owns
 a receiver call:
@@ -190,8 +190,8 @@ its own.
   the unit cache.
 - Receiver devirtualization follows what the emitter recorded: a type's own
   implementation of a receiver function and the dispatcher's routes
-  (`KexiMethod::implementation`), never a re-derivation from names.
-- Visibility is decided at the declaration (`KexiMethod::foreignTarget`) and
+  (`KexiFunction::implementation`), never a re-derivation from names.
+- Visibility is decided at the declaration (`KexiFunction::foreignTarget`) and
   read by every consumer.
 - Pseudo-functions are one intrinsic registry plus `Type<T>` signatures, not
   a `name == "..."` branch per subsystem. `Type<T>` is the reflection record:

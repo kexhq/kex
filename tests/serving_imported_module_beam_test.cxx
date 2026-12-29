@@ -14,7 +14,7 @@
 // very first slot call the module was not yet loaded and the check reported
 // `false` regardless of the real export list. That sent the call down the
 // arity+1 branch, which — only once `Net.HTTP` (or anything else with a
-// same-named, genuinely arity+1 capability-threaded method) was in the
+// same-named, genuinely arity+1 capability-threaded function) was in the
 // build — landed on that OTHER module's dispatcher instead, whose receiver
 // guard never matches this slot's own type. Fixed by `code:ensure_loaded/1`
 // before the check, matching the existing, already-correct pattern in
@@ -123,7 +123,7 @@ int main() {
             assertEqual(
                 output, std::string("5\n8\n"),
                 "the very first slot call must dispatch correctly, "
-                "not fall back to an unrelated same-named method "
+                "not fall back to an unrelated same-named function "
                 "elsewhere in the build");
 
             std::error_code ec;

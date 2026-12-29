@@ -18,7 +18,7 @@ using namespace test;
 namespace {
 // The compiled standard library, as the CLI locates it. Passed explicitly
 // rather than defaulted: reading interfaces from .kex SOURCE instead loses
-// inferred result types, which is what once left every method call on a call
+// inferred result types, which is what once left every dot call on a call
 // result typed `unknown` in the editor.
 auto testRuntimeBeamDir() -> std::string {
     if (const char* configured = std::getenv("KEX_RUNTIME_DIR"); configured && *configured) {
@@ -310,9 +310,9 @@ int main() {
                     result);
         });
 
-        it("completes a params: receiver's methods inside a .ket hole", []() {
+        it("completes a params: receiver's functions inside a .ket hole", []() {
             // `items` comes from `params: [items: [Integer]]`; completing
-            // right after `items.` must offer real List methods, which
+            // right after `items.` must offer real List functions, which
             // means the incoming position (line 3, template coordinates)
             // had to translate to where `items.` actually sits in the
             // synthetic function before the ordinary completion logic ran
@@ -337,7 +337,7 @@ int main() {
                 completion.find(R"("label":"map")") != std::string::npos &&
                     completion.find(R"("label":"count")") != std::string::npos,
                 "completion after a params: receiver's dot inside a .ket hole "
-                "did not offer List methods: " +
+                "did not offer List functions: " +
                     completion);
         });
 
@@ -1059,7 +1059,7 @@ int main() {
                 "the shorthand completed global names: " + reply);
         });
 
-        it("navigates from a method call to the function the checker chose", []() {
+        it("navigates from a dot call to the function the checker chose", []() {
             // Two types have a `render`. By name the first came back (Tag's);
             // the checker decided the call runs Box's, and the name index
             // records the call as a reference to that one.
@@ -1197,7 +1197,7 @@ int main() {
             // `params: [card: Card]` means the `Card` declared beside the
             // `Template.html(Kex.embed(...))` that compiles the template. On
             // its own the template knew no such record, so every `?` field
-            // read through it was an "Undefined method".
+            // read through it was an "Undefined function".
             //
             // Also: a hole's error used to be dropped when it was mapped back
             // (its offset was the `(` wrapped around the hole), and literal
@@ -1534,7 +1534,7 @@ int main() {
                     "lambda parameter hover leaked Weekday.name: " + response);
             }
         });
-        it("uses imported signatures for standard-library method hovers", []() {
+        it("uses imported signatures for standard-library function hovers", []() {
             std::string messages;
             messages += frame(
                 R"({"jsonrpc":"2.0","id":1,"method":"initialize","params":{"processId":null,"rootUri":null,"capabilities":{}}})");
@@ -1884,7 +1884,7 @@ int main() {
                 "hovering a manifest command declaration showed no signature");
         });
 
-        it("prefers an at-field over an unrelated receiver method", []() {
+        it("prefers an at-field over an unrelated receiver function", []() {
             std::string messages;
             messages += frame(
                 R"({"jsonrpc":"2.0","id":1,"method":"initialize","params":{"processId":null,"rootUri":null,"capabilities":{}}})");
@@ -1905,7 +1905,7 @@ int main() {
                 "@name did not retain the User.name field type: " + result);
             assertTrue(
                 result.find("Weekday -> Any") == std::string::npos,
-                "@name resolved to the unrelated Weekday method");
+                "@name resolved to the unrelated Weekday function");
         });
         // Runs one document through the server: open it, then send `requests`
         // (each a complete JSON-RPC request line), then shut down.
@@ -2105,12 +2105,12 @@ int main() {
             assertTrue(
                 responseForId(result, 3).find("send") != std::string::npos &&
                     responseForId(result, 3).find("Process<A>") != std::string::npos,
-                "typed process method hover omitted its signature: " + result);
+                "typed process function hover omitted its signature: " + result);
             assertTrue(
                 responseForId(result, 4).find(R"("filterText":"send")") != std::string::npos &&
                     responseForId(result, 4).find(R"("filterText":"sendFrom")") !=
                         std::string::npos,
-                "Process<Message> produced no message-method completions: " + result);
+                "Process<Message> produced no message-function completions: " + result);
         });
         it("hovers a slot as its sender sees it", []() {
             // Requirement 14 of kexhq/kex#1023: the declaration shows what its
@@ -2312,7 +2312,7 @@ int main() {
                 "no member completion after a spread: " + spread.substr(0, 400));
         });
 
-        it("provides signature help for methods and serving slots", []() {
+        it("provides signature help for functions and serving slots", []() {
             std::string messages;
             messages += frame(
                 R"({"jsonrpc":"2.0","id":1,"method":"initialize","params":{"processId":null,"rootUri":null,"capabilities":{}}})");
@@ -2333,7 +2333,7 @@ int main() {
             assertTrue(
                 responseForId(result, 2).find("at(") != std::string::npos &&
                     responseForId(result, 2).find("Integer") != std::string::npos,
-                "ordinary method signature help was empty: " + result);
+                "ordinary function signature help was empty: " + result);
             assertTrue(
                 responseForId(result, 3).find("reset(to: Integer") != std::string::npos &&
                     responseForId(result, 3).find("within: Integer?") != std::string::npos,
@@ -2584,7 +2584,7 @@ int main() {
             const auto completion = responseForId(text, 2);
             assertTrue(
                 completion.find(R"("label":"area")") != std::string::npos,
-                "member completion missed the sibling module's method: " + completion);
+                "member completion missed the sibling module's function: " + completion);
             fs::remove_all(root);
         });
         it("loads a module only a `using` in a body names", []() {

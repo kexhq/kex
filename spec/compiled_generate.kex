@@ -3,7 +3,7 @@
 # loop over data generates a family of functions.
 #
 # Names are deliberately ones the stdlib does NOT define. An earlier version of
-# this spec generated `first`/`second`/`third` — which are real List methods
+# this spec generated `first`/`second`/`third` — which are real List functions
 # (src/stdlib/list.kex:64,75,86), so with UFCS those calls resolved to the
 # stdlib and the spec passed whether or not generation ran at all. Every name
 # below is absent from src/, and each body returns something no stdlib function

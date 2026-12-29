@@ -19,7 +19,7 @@ namespace kex::ir {
 namespace {
 
 // How large a receiver's own clauses may be and still be kept under its
-// `name/Owner` when its method's owners are merged into one dispatcher.
+// `name/Owner` when its function's owners are merged into one dispatcher.
 // Twice the `simplify` pass's bound for a copy (kMaxInlinedSize): that pass
 // measures what is left once the arguments are known, and an argument
 // dispatcher (`or/Optional`, 50) loses every clause but one.
@@ -95,7 +95,7 @@ auto collectBuiltTags(const Expr& e, BuiltTags& built) -> void {
     forEachChild(e, [&](const ExprPtr& child) { collectBuiltTags(*child, built); });
 }
 
-// Whether the prelude also answers `name` as a receiver method, seen from a
+// Whether the prelude also answers `name` as a receiver function, seen from a
 // module other than the prelude itself. Such a name keeps the guarded
 // receiver dispatcher, whose last clause falls back to `kex_prelude:name`.
 auto preludeAnswers(const Lowering& L, const std::string& module, const std::string& name) -> bool {
@@ -150,8 +150,8 @@ auto mergeExternalModules(const ExternalModules& base, const ExternalModules& ov
     for (const auto& [name, functions] : overrides.receiverFunctions) {
         result.receiverFunctions[name] = functions;
     }
-    for (const auto& [name, methods] : overrides.traitMethods) {
-        result.traitMethods[name] = methods;
+    for (const auto& [name, functions] : overrides.traitFunctions) {
+        result.traitFunctions[name] = functions;
     }
     return result;
 }
@@ -177,7 +177,7 @@ auto lowerProgram(
     L.lowersPrelude = lowersPrelude;
     L.forBeam = context.forBeam;
     if (externals) {
-        L.traitMethods = externals->traitMethods;
+        L.traitFunctions = externals->traitFunctions;
     }
     if (externals) {
         for (const auto& [name, candidates] : externals->receiverFunctions) {
@@ -196,10 +196,10 @@ auto lowerProgram(
     mod.name = "kex_" + fileStem;
     L.outputModule = mod.name;
 
-    // Each trait's required methods and their arities, the slots of its
+    // Each trait's required functions and their arities, the slots of its
     // dictionary. The defaults a `make` block inherits are spliced into the
-    // type's method group (inheritedDefaults, the checker's answer) so they go
-    // through the same lowering and dispatch as the block's own methods.
+    // type's function group (inheritedDefaults, the checker's answer) so they go
+    // through the same lowering and dispatch as the block's own functions.
     std::unordered_map<std::string, const ast::TraitDef*> traitDefs;
     // The functions of every trait a module declares: any module may
     // implement one, for a type this unit never sees.
@@ -207,8 +207,8 @@ auto lowerProgram(
     kex::forEachTraitDef(prog.items, [&](const ast::TraitDef& td, const std::string& modulePath) {
         const auto identity = kex::traitIdentity(modulePath, td.name);
         traitDefs[identity] = &td;
-        auto& methods = L.traitMethods[identity];
-        methods.clear();
+        auto& functions = L.traitFunctions[identity];
+        functions.clear();
         // One taken in from a unit below sits at the top level, under its
         // identity (backfillExternalTraitDefaults).
         const bool shared =
@@ -235,7 +235,7 @@ auto lowerProgram(
                     ++arity;
                     type = fn->result.get();
                 }
-                methods.push_back({(*annotation)->name, arity});
+                functions.push_back({(*annotation)->name, arity});
             }
         }
     });
@@ -246,12 +246,12 @@ auto lowerProgram(
     auto inheritedDefaults = [&](const ast::MakeDef& mk) {
         std::vector<const ast::FunctionDef*> bodies;
         if (const auto* inherited = L.hir->inheritedDefaultsOf(mk)) {
-            for (const auto& [trait, method] : *inherited) {
+            for (const auto& [trait, defaultName] : *inherited) {
                 if (const auto found = traitDefs.find(trait); found != traitDefs.end()) {
                     for (const auto& member : found->second->body) {
                         if (const auto* function =
                                 std::get_if<std::unique_ptr<ast::FunctionDef>>(&member);
-                            function && *function && (*function)->name == method) {
+                            function && *function && (*function)->name == defaultName) {
                             bodies.push_back(function->get());
                         }
                     }
@@ -262,14 +262,14 @@ auto lowerProgram(
     };
 
     // Pre-pass: collect record layouts (needed for construction/field access
-    // before any body is lowered) and the set of real function/method names
+    // before any body is lowered) and the set of real function names
     // (so field accessors that would collide with them are suppressed).
     // Factored into per-kind lambdas so the flattened module items go
     // through the exact same collection as top-level items.
     std::unordered_set<std::string> definedFns;
-    // Bare names of module-scoped free functions that act as receiver methods
+    // Bare names of module-scoped free functions that act as receiver functions
     // for a type their own module declares (see preModuleFn).
-    std::unordered_set<std::string> moduleReceiverMethods;
+    std::unordered_set<std::string> moduleReceiverFunctions;
     // The same names keyed by the arity they are actually EMITTED with. A
     // field accessor is arity 1, so only an arity-1 function of that name
     // can own the symbol (see makeAccessors).
@@ -293,8 +293,8 @@ auto lowerProgram(
                 }
             }
             L.externalRecordNames.insert(record.name);
-            if (!record.methodOwner.empty()) {
-                L.externalMethodOwners[record.name] = record.methodOwner;
+            if (!record.functionOwner.empty()) {
+                L.externalFunctionOwners[record.name] = record.functionOwner;
             }
             L.knownTypes.insert(record.name);
         }
@@ -307,8 +307,8 @@ auto lowerProgram(
             L.variantOwner[variant.tag] = variant.owner;
             L.variantShapes[{variant.tag, variant.arity}] = variant.owner;
             L.externalTypeVariants[variant.owner].emplace_back(variant.tag, variant.arity == 0);
-            if (!variant.methodOwner.empty()) {
-                L.externalMethodOwners[variant.owner] = variant.methodOwner;
+            if (!variant.functionOwner.empty()) {
+                L.externalFunctionOwners[variant.owner] = variant.functionOwner;
             }
         }
     }
@@ -336,7 +336,7 @@ auto lowerProgram(
             }
             definedFnArities.insert(fd.name + "/" + arity);
             L.definedFnArities.insert(fd.name + "/" + arity);
-            L.localMethodArities.insert(fd.name + "/" + arity);
+            L.localFunctionArities.insert(fd.name + "/" + arity);
         }
         if (!fd.clauses.empty()) {
             auto pnames = ast::parameterNames(fd);
@@ -451,7 +451,7 @@ auto lowerProgram(
     auto preMake = [&](const ast::MakeDef& md) {
         for (const auto& typeName : Lowering::makeTargetNameList(*L.hir, md)) {
             auto& signaturesByNameAndArity = overloadsByType[typeName];
-            auto collectMethod = [&](const ast::FunctionDef* fd) {
+            auto collectFunction = [&](const ast::FunctionDef* fd) {
                 if (!fd) {
                     return;
                 }
@@ -475,7 +475,7 @@ auto lowerProgram(
                         std::to_string(fd->clauses.empty() ? 0 : fd->clauses[0].params.size()));
                 }
                 definedFns.insert(fd->name);
-                // A make-block method is a definition like any other, so if it is
+                // A make-block function is a definition like any other, so if it is
                 // foul it takes the capability context and every call to it has
                 // to pass one — including the dispatch a replaced capability
                 // routes through (kexhq/kex#181).
@@ -491,7 +491,7 @@ auto lowerProgram(
                     L.foulMakeArities.insert(fd->name + "/" + std::to_string(beamArity(fd)));
                 }
                 if (!fd->clauses.empty()) {
-                    // A make-block method reaches its receiver one of two ways:
+                    // A make-block function reaches its receiver one of two ways:
                     // implicitly through `this` (params exclude it), or as its
                     // first pattern parameter (`let rangeStart(x.._)`,
                     // `let startsWith_(@['_' | rest])`). `beamArity` tells the two
@@ -499,8 +499,8 @@ auto lowerProgram(
                     // also recorded an arity nothing defines: a program's own
                     // `make Integer` `to(String, fmt)` claimed `3.to(Float)` for
                     // a local `to/2` that does not exist.
-                    L.localMethodArities.insert(fd->name + "/" + std::to_string(beamArity(fd)));
-                    auto dispatchTypes = methodSignatureTypes(*L.hir, *fd, typeName);
+                    L.localFunctionArities.insert(fd->name + "/" + std::to_string(beamArity(fd)));
+                    auto dispatchTypes = functionSignatureTypes(*L.hir, *fd, typeName);
                     const auto signature = mangleReceiverSignature(fd->name, dispatchTypes);
                     const auto& params = fd->clauses[0].params;
                     const auto receiver = dispatchTypes.size() - params.size();
@@ -522,7 +522,7 @@ auto lowerProgram(
                     if (!md.implements.empty()) {
                         L.traitClaimants.insert(typeName);
                     }
-                    auto& owners = L.methodOwners[fd->name];
+                    auto& owners = L.makeFunctionOwners[fd->name];
                     if (std::find(owners.begin(), owners.end(), typeName) == owners.end()) {
                         owners.push_back(typeName);
                     }
@@ -531,25 +531,25 @@ auto lowerProgram(
                     }
                 }
                 if (!fd->clauses.empty()) {
-                    L.makeMethods[fd->name].push_back({typeName, makeModulePath, fd});
+                    L.makeFunctions[fd->name].push_back({typeName, makeModulePath, fd});
                 }
             };
             for (const auto& bi : md.body) {
                 if (auto* mfd = std::get_if<std::unique_ptr<ast::FunctionDef>>(&bi)) {
-                    collectMethod(mfd->get());
+                    collectFunction(mfd->get());
                 } else if (auto* vb = std::get_if<std::unique_ptr<ast::VisibilityBlock>>(&bi)) {
                     if (*vb) {
                         for (const auto& vi : (*vb)->items) {
                             if (auto* vfd = std::get_if<std::unique_ptr<ast::FunctionDef>>(&vi)) {
-                                collectMethod(vfd->get());
+                                collectFunction(vfd->get());
                             }
                         }
                     }
                 }
             }
-            // Inherited trait defaults count as this type's methods too.
+            // Inherited trait defaults count as this type's functions too.
             for (const auto* fd : inheritedDefaults(md)) {
-                collectMethod(fd);
+                collectFunction(fd);
             }
         }
     };
@@ -582,15 +582,15 @@ auto lowerProgram(
             const std::string emitted = mangleModuleMember(path, fd->name);
             definedFns.insert(emitted);
             // A module-scoped free function whose FIRST parameter is a type
-            // this module declares is that type's receiver method: `using
+            // this module declares is that type's receiver function: `using
             // Net.Socket` has to make `listener.closed?` reach
             // `Net.Socket.TCP.closed?`. Only local names reach the UFCS path,
             // and a module member is registered under its mangled name — so
             // moving the socket operations from Net.Socket's top level into
             // the protocol modules left every `connection.sendAll` and
-            // `listener.closed?` as "Undefined method" (kexhq/kex#230).
+            // `listener.closed?` as "Undefined function" (kexhq/kex#230).
             // Restricted to the module's OWN types so an ordinary module
-            // export never becomes a receiver method by accident.
+            // export never becomes a receiver function by accident.
             if (!fd->clauses.empty() && !fd->clauses[0].params.empty()) {
                 const auto& receiver = fd->clauses[0].params.front();
                 if (receiver.type && *receiver.type) {
@@ -599,7 +599,7 @@ auto lowerProgram(
                             L.hir->typeTestOf(path, L.hir->annotationSpelling(**receiver.type))
                                 .writtenIdentity) > 0;
                     if (owner) {
-                        moduleReceiverMethods.insert(fd->name);
+                        moduleReceiverFunctions.insert(fd->name);
                         L.moduleReceiverNames.insert(fd->name);
                         // Reached under its BARE name now, so its foulness has
                         // to be recorded under that name too or the call goes
@@ -607,7 +607,7 @@ auto lowerProgram(
                         if (fd->isFoul) {
                             L.foulFns.insert(fd->name);
                         }
-                        L.localMethodArities.insert(
+                        L.localFunctionArities.insert(
                             fd->name + "/" + std::to_string(fd->clauses[0].params.size()));
                     }
                 }
@@ -622,7 +622,7 @@ auto lowerProgram(
             // under exactly the name it was given. Only the bare entry used
             // to be recorded, so that qualified call never matched its own
             // exemption and inherited "foul" from an unrelated same-named
-            // foul make-method merged in from elsewhere — Rodolfo's pure
+            // foul make-function merged in from elsewhere — Rodolfo's pure
             // `get/2` next to Net.HTTP's foul Client.get lowered as `get/3`
             // and erlc rejected it (kexhq/kex#272).
             if (!fd->isFoul && !fd->clauses.empty()) {
@@ -671,8 +671,8 @@ auto lowerProgram(
                 }
             }
         };
-        // A make block in this module: its methods, and the module each
-        // target's methods live in, by the identity the checker gives it.
+        // A make block in this module: its functions, and the module each
+        // target's functions live in, by the identity the checker gives it.
         auto preModuleMake = [&](const ast::MakeDef& md) {
             makeModulePath = path;
             preMake(md);
@@ -753,7 +753,7 @@ auto lowerProgram(
         // A module's free function and its own make receiver function share
         // the module BEAM namespace. Give the free export a distinct symbol;
         // module-local imports below are built from this table.
-        for (const auto& [name, owners] : L.methodOwners) {
+        for (const auto& [name, owners] : L.makeFunctionOwners) {
             const auto key = path + "." + name;
             auto emitted = L.moduleFunctions.find(key);
             if (emitted == L.moduleFunctions.end()) {
@@ -859,18 +859,18 @@ auto lowerProgram(
             if (slash == std::string::npos) {
                 continue;
             }
-            const auto method = nameAndArity.substr(0, slash);
+            const auto function = nameAndArity.substr(0, slash);
             const auto arity = static_cast<size_t>(std::stoul(nameAndArity.substr(slash + 1)));
-            L.argumentOverloadedMethods.insert(localOverloadKey(method, typeName, arity));
+            L.argumentOverloadedFunctions.insert(localOverloadKey(function, typeName, arity));
             auto& recorded =
-                L.argumentOverloadSignatures[localOverloadKey(method, typeName, arity)];
+                L.argumentOverloadSignatures[localOverloadKey(function, typeName, arity)];
             for (const auto& [signature, dispatchTypes] : signatures) {
                 definedFns.insert(signature);
                 recorded.push_back({signature, dispatchTypes});
             }
         }
     }
-    // A method name the PRELUDE also answers for is a collision too, even
+    // A function name the PRELUDE also answers for is a collision too, even
     // when this module defines exactly one owner. Without this, a single
     // local owner bound the bare name directly and captured every receiver:
     // `make Box do let showValue` made `"${a}-${b}"` on two Strings emit
@@ -889,18 +889,18 @@ auto lowerProgram(
     // So is a function of a trait a module declares: with one owner here,
     // `make Integer, implement: Costed` bound `cost` to the Integer's body, and
     // a value of another module's type got its answer.
-    for (const auto& [name, owners] : L.methodOwners) {
+    for (const auto& [name, owners] : L.makeFunctionOwners) {
         if (owners.size() > 1 || L.fieldAccessors.count(name) ||
             sharedTraitFunctions.contains(name) ||
             (owners.size() == 1 && preludeAlsoOwns(name) && !L.knownTypes.count(owners.front()))) {
-            L.collidingMethods.insert(name); // order-free: a set membership
+            L.collidingFunctions.insert(name); // order-free: a set membership
         }
     }
     if (mod.name != names::kPreludeModule) {
-        for (const auto& [name, owners] : L.methodOwners) {
+        for (const auto& [name, owners] : L.makeFunctionOwners) {
             if (L.fnParamNames.count(name)) {
                 L.freeFunctionSymbols[name] = name + "$free";
-                L.collidingMethods.insert(name);
+                L.collidingFunctions.insert(name);
             }
         }
     }
@@ -909,17 +909,17 @@ auto lowerProgram(
             L.noteInseparableOverloads(**fd, L.prefixSymbol((*fd)->name));
         }
     }
-    // A `.method` may use the local-apply UFCS fallback iff it names a real
+    // A `.function` may use the local-apply UFCS fallback iff it names a real
     // local function or a record field accessor.
     L.knownFns = definedFns;
-    L.localMethods = definedFns;
-    // Assigned, not merged, so the module-owned receiver methods collected in
+    L.localFunctions = definedFns;
+    // Assigned, not merged, so the module-owned receiver functions collected in
     // preModuleFn are folded in here rather than being overwritten.
-    L.localMethods.insert(moduleReceiverMethods.begin(), moduleReceiverMethods.end());
-    // Record field accessors participate in localMethods only when an
+    L.localFunctions.insert(moduleReceiverFunctions.begin(), moduleReceiverFunctions.end());
+    // Record field accessors participate in localFunctions only when an
     // accessor is actually emitted for them — a field whose name collides
     // with an imported package-declared receiver function is skipped (see
-    // makeAccessors) so it must not appear as a local method either.
+    // makeAccessors) so it must not appear as a local function either.
     for (const auto& [field, entries] : L.fieldAccessors) {
         (void)entries;
         bool blocked = false;
@@ -927,8 +927,8 @@ auto lowerProgram(
         if (blocked) {
             continue;
         }
-        L.localMethods.insert(field);
-        L.localMethodArities.insert(field + "/1");
+        L.localFunctions.insert(field);
+        L.localFunctionArities.insert(field + "/1");
         // Remember that this `field/1` is the SYNTHESIZED accessor rather than
         // a function someone wrote — the condition is makeAccessors' own. No
         // capability context is ever appended to it (kexhq/kex#191), and that
@@ -1013,7 +1013,7 @@ auto lowerProgram(
                                 auto* vb =
                                     std::get_if<std::unique_ptr<ast::VisibilityBlock>>(&bi)) {
                                 // `private do ... end` / `public do ... end` — its
-                                // methods belong to the same type (visibility is
+                                // functions belong to the same type (visibility is
                                 // erased at the BEAM level).
                                 if (*vb) {
                                     for (const auto& vi : (*vb)->items) {
@@ -1027,7 +1027,7 @@ auto lowerProgram(
                             }
                             // TypeAnnotation items in a make block are erased.
                         }
-                        // Splice in trait default methods this type doesn't override.
+                        // Splice in trait default functions this type doesn't override.
                         for (const auto* fd : inheritedDefaults(*node)) {
                             pushFn(fd);
                         }
@@ -1115,8 +1115,8 @@ auto lowerProgram(
                         }
                     }
                 } else if constexpr (std::is_same_v<T, std::unique_ptr<ast::TraitDef>>) {
-                    // Erased: signatures produce nothing; default methods are
-                    // spliced into each implementing type's method group above.
+                    // Erased: signatures produce nothing; default functions are
+                    // spliced into each implementing type's function group above.
                 } else if constexpr (
                     std::is_same_v<T, std::unique_ptr<ast::TypeDef>> ||
                     std::is_same_v<T, std::unique_ptr<ast::TypeAnnotation>>) {
@@ -1174,7 +1174,7 @@ auto lowerProgram(
                                 }
                             } restoreServing{L, savedServing};
                             for (const auto& typeName : Lowering::makeTargetNameList(*L.hir, *mk)) {
-                                auto pushMethod = [&](const ast::FunctionDef* fd) {
+                                auto pushFunction = [&](const ast::FunctionDef* fd) {
                                     if (!fd) {
                                         return;
                                     }
@@ -1185,7 +1185,7 @@ auto lowerProgram(
                                 for (const auto& mi : mk->body) {
                                     if (auto* fd =
                                             std::get_if<std::unique_ptr<ast::FunctionDef>>(&mi)) {
-                                        pushMethod(fd->get());
+                                        pushFunction(fd->get());
                                     } else if (
                                         auto* vb =
                                             std::get_if<std::unique_ptr<ast::VisibilityBlock>>(
@@ -1194,14 +1194,14 @@ auto lowerProgram(
                                             for (const auto& vi : (*vb)->items) {
                                                 if (auto* fd = std::get_if<
                                                         std::unique_ptr<ast::FunctionDef>>(&vi)) {
-                                                    pushMethod(fd->get());
+                                                    pushFunction(fd->get());
                                                 }
                                             }
                                         }
                                     }
                                 }
                                 for (const auto* fd : inheritedDefaults(*mk)) {
-                                    pushMethod(fd);
+                                    pushFunction(fd);
                                 }
                             }
                         };
@@ -1407,7 +1407,7 @@ auto lowerProgram(
     }
 
     L.separateDictionaryArities(mod.functions);
-    // Operators do not have a MethodCall node from which lowering can consume
+    // Operators do not have a DotCall node from which lowering can consume
     // the semantic winner. Keep the readable exact implementations, and make
     // the bare operator a small receiver/RHS-type dispatcher.
     // Sorted for the same reason: `argumentOverloadSignatures` is an
@@ -1420,7 +1420,7 @@ auto lowerProgram(
     std::sort(overloadEntries.begin(), overloadEntries.end(), [](const auto* a, const auto* b) {
         return a->first < b->first;
     });
-    // The `name/Owner` argument dispatchers emitted below for named methods,
+    // The `name/Owner` argument dispatchers emitted below for named functions,
     // by name, owner and arity: the collision dispatcher may route to these.
     std::set<std::tuple<std::string, std::string, int>> namedArgumentDispatchers;
     // Each one's clauses without the test on the receiver: what it keeps when
@@ -1440,7 +1440,7 @@ auto lowerProgram(
             continue;
         }
         auto arity = std::stoi(key.substr(lastBreak + 1));
-        // A named method reached through its receiver dispatcher (`to/3`,
+        // A named function reached through its receiver dispatcher (`to/3`,
         // which another module calls) lands on `to/Measure`, and a split
         // owner has no function of that name: its clauses went to
         // `to/Measure,Any,Integer` and `to/Measure,Any,TimeUnit`. Give it
@@ -1490,7 +1490,7 @@ auto lowerProgram(
             // with `function_clause`, where the walker answered `None`. The
             // generic `to` of this arity becomes `to$generic` when the
             // collision dispatcher below takes its name.
-            if (name == "to" && L.lowersPrelude && L.collidingMethods.count("to") &&
+            if (name == "to" && L.lowersPrelude && L.collidingFunctions.count("to") &&
                 std::any_of(mod.functions.begin(), mod.functions.end(), [&](const FunDef& fn) {
                     return fn.name == "to" && fn.arity == dispatchArity;
                 })) {
@@ -1521,7 +1521,7 @@ auto lowerProgram(
                 std::any_of(mod.functions.begin(), mod.functions.end(), [&](const FunDef& fn) {
                     return fn.name == name && fn.arity == dispatchArity;
                 });
-            if (!L.collidingMethods.count(name) && !bareTaken) {
+            if (!L.collidingFunctions.count(name) && !bareTaken) {
                 mod.functions.push_back(L.makeArgumentDispatcher(name, dispatchArity, dispatched));
             }
             continue;
@@ -1562,12 +1562,13 @@ auto lowerProgram(
     }
     // Cross-type collision dispatchers (bare name → runtime-type dispatch).
     // Generated PER ARITY, including only the owner types that actually have a
-    // `name/Type` variant at that BEAM arity — a method can be overloaded by arity across
+    // `name/Type` variant at that BEAM arity — a function can be overloaded by arity across
     // types (e.g. `count/1` on List vs `count/2` on List+Map), and one dispatcher
     // per arity avoids referencing a variant that doesn't exist.
     // Sort the unordered set so generated Core is byte-for-byte reproducible
     // across standard-library implementations and architectures.
-    std::vector<std::string> collidingNames(L.collidingMethods.begin(), L.collidingMethods.end());
+    std::vector<std::string> collidingNames(
+        L.collidingFunctions.begin(), L.collidingFunctions.end());
     std::sort(collidingNames.begin(), collidingNames.end());
     for (const auto& name : collidingNames) {
         std::map<int, std::vector<std::string>> ownersByArity;
@@ -1597,11 +1598,11 @@ auto lowerProgram(
             }
             const auto suffix = fn.name.substr(prefix.size());
             const auto owner = suffix.substr(0, suffix.find(','));
-            // A named method's split owner has a `name/Owner` when the
+            // A named function's split owner has a `name/Owner` when the
             // argument dispatcher above was emitted for it, and stays an owner.
             const bool named =
                 std::isalnum(static_cast<unsigned char>(name.front())) || name.front() == '_';
-            if (L.argumentOverloadedMethods.count(localOverloadKey(name, owner, fn.arity)) &&
+            if (L.argumentOverloadedFunctions.count(localOverloadKey(name, owner, fn.arity)) &&
                 !(named && namedArgumentDispatchers.count({name, owner, fn.arity}))) {
                 continue;
             }
@@ -1645,19 +1646,19 @@ auto lowerProgram(
             // natively, avoiding Core Erlang guard short-circuit issues.
             // Merging clauses works when the owners' patterns are distinct
             // ADT variants — but not when the name is also a record FIELD.
-            // A method with an implicit `this` is an unguarded catch-all, so
+            // A function with an implicit `this` is an unguarded catch-all, so
             // merged clauses swallow every receiver and the field would never
-            // be read: `tagged.name` returned the METHOD's answer on BEAM
+            // be read: `tagged.name` returned the FUNCTION's answer on BEAM
             // while the walker read the field. Those go through the guarded
             // dispatcher below, which appends the field clauses.
             // A name the PRELUDE also answers for keeps the guarded
             // dispatcher: merging ADT clauses drops the receiver guards, and
-            // a make-block method's implicit `this` is an unguarded catch-all,
+            // a make-block function's implicit `this` is an unguarded catch-all,
             // so the merged function swallows every receiver — Strings
             // included — with no way left to reach `kex_prelude:name`.
             const bool preludeOwnsName = preludeAnswers(L, mod.name, name);
             // Merging is only wrong when one of the clauses is an UNGUARDED
-            // CATCH-ALL. A method written with an implicit `this` and no
+            // CATCH-ALL. A function written with an implicit `this` and no
             // pattern (`make Box do let showValue = "box"`) lowers to
             // `fun (This) -> ...`, which matches a String just as happily as a
             // Box — so the merged function swallows every receiver and the
@@ -1716,7 +1717,7 @@ auto lowerProgram(
                     const bool oneSignature =
                         f.name.rfind(prefix, 0) == 0 &&
                         f.name.find(',', prefix.size()) != std::string::npos &&
-                        L.argumentOverloadedMethods.count(localOverloadKey(
+                        L.argumentOverloadedFunctions.count(localOverloadKey(
                             name,
                             f.name.substr(
                                 prefix.size(), f.name.find(',', prefix.size()) - prefix.size()),
@@ -1749,7 +1750,7 @@ auto lowerProgram(
                         // The clauses now live in the merged function, but the
                         // mangled name is still what a trait dictionary binds
                         // (`makeTraitDictionaryFor` picks `name/Type` for any
-                        // colliding method). Erasing it left that reference
+                        // colliding function). Erasing it left that reference
                         // dangling, so passing such a type where a trait is
                         // expected failed in erlc with an undefined function.
                         // Keep the name as a forwarder into the merged one.
@@ -1839,7 +1840,7 @@ auto lowerProgram(
                 // and FileHandle's (pure) at once. Prefer the context-stripped
                 // arity, but fall back to the plain one when nothing answers
                 // there, or the fallback goes missing and an opaque receiver
-                // dies with "Undefined method" (kexhq/kex#143).
+                // dies with "Undefined function" (kexhq/kex#143).
                 int fallbackArity = contextualOwners ? arity - 1 : arity;
                 if (contextualOwners && L.externalModules) {
                     auto external = L.externalModules->receiverFunctions.find(name);
@@ -1919,7 +1920,7 @@ auto lowerProgram(
                         genericFallback = name;
                     }
                     // `to` was special-cased by name because the lookup above
-                    // only finds MODULE exports: a receiver method like
+                    // only finds MODULE exports: a receiver function like
                     // `showValue` or `empty?` is not in `exportToBeamFn`, so
                     // every one of them silently lost its fallback. Give them
                     // the same escape, keyed off the receiver-function table
@@ -1957,7 +1958,7 @@ auto lowerProgram(
                             function.name.compare(0, slash, name) != 0) {
                             continue;
                         }
-                        if (!L.traitMethods.count(function.name.substr(slash + 1))) {
+                        if (!L.traitFunctions.count(function.name.substr(slash + 1))) {
                             continue;
                         }
                         const auto total = [](const FunClause& clause) {
@@ -2255,7 +2256,7 @@ auto rewriteModuleCalls(
             // Already addressed to a module built HERE that turns out not
             // to define it. A trait dictionary aims at the concrete
             // type's owner module — right for a type that implements the
-            // method, wrong when the implementation is the trait default:
+            // function, wrong when the implementation is the trait default:
             // `Kex.Units.SI:showValue/1` against a module with no
             // `showValue` at all, i.e. `undef` for any program that says
             // `using Units.SI`.
@@ -2342,7 +2343,7 @@ auto lowerModules(
         // string on the walker.
         int arity = -1;
         // Claimed by a module's free function over its own type (the
-        // kexhq/kex#230 bare-name redirect) rather than by a `make` method.
+        // kexhq/kex#230 bare-name redirect) rather than by a `make` function.
         bool freeOverOwnType = false;
     };
     std::unordered_map<std::string, Definition> definitions;
@@ -2360,7 +2361,7 @@ auto lowerModules(
         // serves both.
         std::unordered_set<std::string> localRecordFields;
         // ...and every name a `make` block of this program defines as a
-        // METHOD. Same reason, one step further: `make Widget do let value()`
+        // FUNCTION. Same reason, one step further: `make Widget do let value()`
         // is the owner of `value` here, and routing the call to the prelude's
         // `Measure` accessor read element 2 of the widget instead — silently,
         // returning a plausible wrong number rather than crashing. The
@@ -2372,7 +2373,7 @@ auto lowerModules(
         // here, and routing a bare `value` to the prelude's Measure accessor
         // called `kex_prelude:value/0`, which does not exist — `undef` on
         // BEAM where the walker printed the constant (examples/closures.kex).
-        std::unordered_set<std::string> localMethodNames;
+        std::unordered_set<std::string> localFunctionNames;
         std::function<void(const ast::RecordDef&)> noteRecord = [&](const ast::RecordDef& rd) {
             for (const auto& field : rd.fields) {
                 localRecordFields.insert(field.name);
@@ -2382,14 +2383,14 @@ auto lowerModules(
             for (const auto& mi : mk.body) {
                 if (auto* fd = std::get_if<std::unique_ptr<ast::FunctionDef>>(&mi)) {
                     if (*fd) {
-                        localMethodNames.insert((*fd)->name);
+                        localFunctionNames.insert((*fd)->name);
                     }
                 } else if (auto* vb = std::get_if<std::unique_ptr<ast::VisibilityBlock>>(&mi)) {
                     if (*vb) {
                         for (const auto& vi : (*vb)->items) {
                             if (auto* vfd = std::get_if<std::unique_ptr<ast::FunctionDef>>(&vi)) {
                                 if (*vfd) {
-                                    localMethodNames.insert((*vfd)->name);
+                                    localFunctionNames.insert((*vfd)->name);
                                 }
                             }
                         }
@@ -2442,7 +2443,7 @@ auto lowerModules(
         for (const auto& item : prog.items) {
             if (auto* fd = std::get_if<std::unique_ptr<ast::FunctionDef>>(&item)) {
                 if (*fd) {
-                    localMethodNames.insert((*fd)->name);
+                    localFunctionNames.insert((*fd)->name);
                 }
             } else if (auto* mb = std::get_if<std::unique_ptr<ast::MainBlock>>(&item)) {
                 if (!*mb || !(*mb)->synthetic) {
@@ -2456,7 +2457,7 @@ auto lowerModules(
                     std::vector<std::string> names;
                     patternBoundNames(le->pattern, names);
                     for (auto& name : names) {
-                        localMethodNames.insert(std::move(name));
+                        localFunctionNames.insert(std::move(name));
                     }
                 }
             }
@@ -2467,9 +2468,9 @@ auto lowerModules(
                 continue;
             }
             for (const auto& field : record.fields) {
-                // A field accessor name can also be a real method (notably
+                // A field accessor name can also be a real function (notably
                 // Unit.kind/factor/symbol). Route only the unambiguous record
-                // fields here; make-method dispatch remains module-local.
+                // fields here; make-function dispatch remains module-local.
                 if (field != "unit" && field != "canonical" && field != "value" &&
                     field != "dimension") {
                     continue;
@@ -2477,7 +2478,7 @@ auto lowerModules(
                 if (localRecordFields.count(field)) {
                     continue;
                 }
-                if (localMethodNames.count(field)) {
+                if (localFunctionNames.count(field)) {
                     continue;
                 }
                 definitions.emplace(field, Definition{"", field, true, record.moduleAtom});
@@ -2514,9 +2515,9 @@ auto lowerModules(
             }
             definitions[mangleModuleMember(path, fn->name)] = {path, fn->name, exported};
             // A module-scoped free function over one of the module's OWN types
-            // is that type's receiver method, and a UFCS call reaches it under
+            // is that type's receiver function, and a UFCS call reaches it under
             // its bare name — so the bare name has to redirect here too, the
-            // way a make-block method's does just below. Without it
+            // way a make-block function's does just below. Without it
             // `listener.closed?` compiled to a local `closed?/2` that no
             // module defines (kexhq/kex#230).
             if (fn->clauses.empty() || fn->clauses[0].params.empty()) {
@@ -2542,11 +2543,11 @@ auto lowerModules(
             }
             std::set<std::string> declaredRecords;
             kex::collectDeclaredRecordNames(module.body, declaredRecords);
-            auto collectMethod = [&](const ast::FunctionDef* fd, const std::string& typeName) {
+            auto collectFunction = [&](const ast::FunctionDef* fd, const std::string& typeName) {
                 if (!fd) {
                     return;
                 }
-                // A make method's dispatcher outranks a free function's
+                // A make function's dispatcher outranks a free function's
                 // bare-name claim: it falls back to the prelude for other
                 // receivers, and a free function over its own type is
                 // reached by its qualified symbol when the receiver's type is
@@ -2560,8 +2561,8 @@ auto lowerModules(
                     (fd->name == "to" && path < existing->second.path)) {
                     definitions[fd->name] = {path, fd->name, true};
                 }
-                // A make method is emitted as `method/Type` when the same
-                // method name has implementations for multiple receiver
+                // A make function is emitted as `function/Type` when the same
+                // function name has implementations for multiple receiver
                 // types. Keep that generated name in its declaring module;
                 // otherwise module-local calls get mistaken for flat/global
                 // functions and point at `kex_<stem>` on BEAM.
@@ -2575,7 +2576,7 @@ auto lowerModules(
                 }
                 if (!typeName.empty()) {
                     auto exact = mangleReceiverSignature(
-                        fd->name, methodSignatureTypes(*context.hir, *fd, typeName));
+                        fd->name, functionSignatureTypes(*context.hir, *fd, typeName));
                     definitions[exact] = {path, exact, true};
                 }
                 if (mk->isServing && fd->isSlot) {
@@ -2585,13 +2586,13 @@ auto lowerModules(
             for (const auto& typeName : Lowering::makeTargetNameList(*context.hir, *mk)) {
                 for (const auto& mi : mk->body) {
                     if (auto* fd = std::get_if<std::unique_ptr<ast::FunctionDef>>(&mi)) {
-                        collectMethod(fd->get(), typeName);
+                        collectFunction(fd->get(), typeName);
                     } else if (auto* vb = std::get_if<std::unique_ptr<ast::VisibilityBlock>>(&mi)) {
                         if (*vb) {
                             for (const auto& vi : (*vb)->items) {
                                 if (auto* fd =
                                         std::get_if<std::unique_ptr<ast::FunctionDef>>(&vi)) {
-                                    collectMethod(fd->get(), typeName);
+                                    collectFunction(fd->get(), typeName);
                                 }
                             }
                         }
@@ -2787,7 +2788,7 @@ auto lowerModules(
             // redistribution above routes by bare name alone, and a name
             // this module's own free function owns (registered so a UFCS
             // call reaches it directly) can coincide with a same-named,
-            // same-arity receiver method or cross-module dispatcher that
+            // same-arity receiver function or cross-module dispatcher that
             // merely happens to also carry that bare name (kexhq/kex#360).
             // Left unmerged, both land in this module's Core Erlang output
             // as separate definitions and `erlc` rejects the module

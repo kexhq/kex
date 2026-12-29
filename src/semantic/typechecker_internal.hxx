@@ -2,7 +2,7 @@
 
 // File-local helpers shared by the TypeChecker's implementation translation
 // units. These were anonymous-namespace functions in typechecker.cxx; they
-// live here (in kex::semantic::detail) so a split of the checker's methods
+// live here (in kex::semantic::detail) so a split of the checker's functions
 // across several .cxx files does not copy them.
 
 #include "../ast/ast.hxx"
@@ -70,8 +70,8 @@ inline auto holdsFunction(const ast::Expr& e) -> bool {
     if (const auto* call = std::get_if<ast::FunctionCall>(&e.kind)) {
         return kex::startsUppercase(call->name) && std::ranges::any_of(call->args, holds);
     }
-    if (const auto* call = std::get_if<ast::MethodCall>(&e.kind)) {
-        return kex::startsUppercase(call->method) && std::ranges::any_of(call->args, holds);
+    if (const auto* call = std::get_if<ast::DotCall>(&e.kind)) {
+        return kex::startsUppercase(call->name) && std::ranges::any_of(call->args, holds);
     }
     return writtenFunction(e);
 }

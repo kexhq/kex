@@ -1,6 +1,6 @@
 # kex: check-only
 # A pattern without `@` before an `@` clause of as many parameters matches an
-# argument too, so the method it makes takes one more than the `@` clause:
+# argument too, so the function it makes takes one more than the `@` clause:
 # `"".capital` met only `@[x | rest]` and failed at run time (found by
 # `make fuzz-metamorphic`).
 type Slot = Full(String) | Empty

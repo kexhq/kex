@@ -9,14 +9,14 @@ auto targetKindName(TargetKind kind) -> std::string_view {
         case TargetKind::Constructor: return "constructor";
         case TargetKind::FieldRead: return "field";
         case TargetKind::ModuleReference: return "module";
-        case TargetKind::TraitMethod: return "trait";
+        case TargetKind::TraitFunction: return "trait";
         case TargetKind::ValueCall: return "value";
         case TargetKind::Dispatch: return "dispatch";
         case TargetKind::Conversion: return "conversion";
         case TargetKind::TypeReference: return "type";
         case TargetKind::Builtin: return "builtin";
         case TargetKind::Operator: return "operator";
-        case TargetKind::OwnMethod: return "own";
+        case TargetKind::MakeFunction: return "own";
         case TargetKind::ModuleFunction: return "module-function";
         case TargetKind::Hidden: return "hidden";
         case TargetKind::Foreign: return "foreign";

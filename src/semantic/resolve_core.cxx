@@ -42,13 +42,13 @@ auto mergeImportOrigin(
     }
     if (previous && previous->module != origin.module) {
         // Only two BARE names can collide. Either side being a receiver
-        // method settles it: the bare name belongs to whichever import
-        // actually claims it, and a second receiver method changes
+        // function settles it: the bare name belongs to whichever import
+        // actually claims it, and a second receiver function changes
         // nothing (kexhq/kex#272).
-        if (origin.receiverMethod) {
+        if (origin.receiverFunction) {
             // Leave the standing origin alone — a bare-name owner keeps
-            // the name, and another method has nothing to claim.
-        } else if (previous->receiverMethod) {
+            // the name, and another function has nothing to claim.
+        } else if (previous->receiverFunction) {
             *previous = {origin.module, origin.explicitImport, false};
         } else if (origin.explicitImport && !previous->explicitImport) {
             *previous = {origin.module, true, false};
@@ -160,13 +160,13 @@ auto writtenTargetHead(const TypePtr& type) -> std::optional<TargetHead> {
                 return std::nullopt;
             } else if constexpr (std::is_same_v<T, SizedFloatType>) {
                 // Every float is a `Float`, whatever width it was written
-                // with: `make Float` methods are `name/Float`.
+                // with: `make Float` functions are `name/Float`.
                 return TargetHead{kex::names::kFloatType};
             } else if constexpr (std::is_same_v<T, NamedType>) {
                 if (node.name.empty() || node.name == kex::names::kBlockType) {
                     return std::nullopt;
                 }
-                // `make Optional<X>` methods are `name/Optional`; Optional is
+                // `make Optional<X>` functions are `name/Optional`; Optional is
                 // built in, so no declaration need be found for it.
                 if (node.name == kex::names::kOptionalType) {
                     return TargetHead{kex::names::kOptionalType};
@@ -174,7 +174,7 @@ auto writtenTargetHead(const TypePtr& type) -> std::optional<TargetHead> {
                 return TargetHead{node.name, true};
             } else if constexpr (std::is_same_v<T, ConstrainedType>) {
                 // The numeric traits a `make` block can be written on:
-                // `make Number` methods are `name/Number`, `make Float`
+                // `make Number` functions are `name/Number`, `make Float`
                 // ones `name/Float`.
                 if (node.traitName == kex::names::kNumberTrait ||
                     node.traitName == kex::names::kFloatType) {
@@ -261,14 +261,14 @@ auto staticReceiverHead(
     const ImportedInterfaces& ifaces,
     AliasExpander expandAlias) -> std::optional<std::string> {
     // (0): a pure make-block winner with a receiver. Module
-    // functions (`isReceiverMethod == false`) keep the bare name —
+    // functions (`isReceiverFunction == false`) keep the bare name —
     // their `name/T` belongs to a same-headed make block, if one
     // exists at all — and remote slots lower to a server call, not
     // to this function. Foul winners keep the dispatcher: `callE`
     // appends the capability context by consulting a registry keyed
     // on the BARE name, so a mangled foul call would go out one
     // argument short of its definition.
-    if (!winner.isReceiverMethod || winner.remoteSlot || winner.signature.isFoul ||
+    if (!winner.isReceiverFunction || winner.remoteSlot || winner.signature.isFoul ||
         winner.signature.params.empty()) {
         return std::nullopt;
     }

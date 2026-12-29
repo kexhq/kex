@@ -1,7 +1,7 @@
 # A constructor pattern of a sum type declared in a MODULE types its payload
 # from the declaration, as it already did at the top level. The binding was
 # left untyped, so `entry.fields` on a record held in it resolved to the
-# prelude's `Type.fields` method rather than the record's own field, and
+# prelude's `Type.fields` function rather than the record's own field, and
 # `entry.name` to an unrelated global `name` function.
 module Model do
   record FieldEntry do

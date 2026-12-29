@@ -1,4 +1,4 @@
-// Expression lowering methods of Lowering, out of line (see lowering.hxx).
+// Expression lowering functions of Lowering, out of line (see lowering.hxx).
 #include "lowering.hxx"
 #include "clone.hxx"
 #include "../common/stack_guard.hxx"
@@ -327,7 +327,7 @@ auto Lowering::lowerNode(const ast::ExprPtr& e) -> ExprPtr {
                 // `module People` is its `Detail.Name`, whatever record
                 // `Directory.Name` the bare spelling also resolves to.
                 // The record the checker resolved the name to: a type named as a
-                // value, or as the receiver of its own `make` method
+                // value, or as the receiver of its own `make` function
                 // (`Box.named(label)`).
                 const auto value = hir->typeValueOf(*e);
                 // (Only a type this name spells: a constant `ORIGIN : Point` is not.)
@@ -416,7 +416,8 @@ auto Lowering::lowerNode(const ast::ExprPtr& e) -> ExprPtr {
                                             ? matchBool(lRef.get(), lower(n.right), litBool(false))
                                             : matchBool(lRef.get(), litBool(true), lower(n.right));
                     ExprPtr ownerGuard;
-                    if (auto owners = methodOwners.find(sym); owners != methodOwners.end()) {
+                    if (auto owners = makeFunctionOwners.find(sym);
+                        owners != makeFunctionOwners.end()) {
                         for (const auto& owner : owners->second) {
                             auto next = typeGuard(owner, lRef.get());
                             ownerGuard =
@@ -655,7 +656,7 @@ auto Lowering::lowerNode(const ast::ExprPtr& e) -> ExprPtr {
                     return wrapLets(binds, builtinOp(std::move(l), std::move(r)));
                 }
                 // Dispatched: the left value's type is known only when it runs,
-                // so what follows tests it, as a method call's Dispatch does.
+                // so what follows tests it, as a dot call's Dispatch does.
                 //
                 // The test that `left OP right` reaches a local overload of
                 // `opSym`: the receiver is a type that declares one AND the
@@ -664,16 +665,16 @@ auto Lowering::lowerNode(const ast::ExprPtr& e) -> ExprPtr {
                 auto overloadGuard = [&](const std::string& opSym, const auto& lRef,
                                          const auto& rRef) {
                     ExprPtr guard;
-                    const auto methods = makeMethods.find(opSym);
-                    if (methods == makeMethods.end()) {
+                    const auto functions = makeFunctions.find(opSym);
+                    if (functions == makeFunctions.end()) {
                         return guard;
                     }
-                    for (const auto& method : methods->second) {
-                        if (!method.def || method.owner.empty()) {
+                    for (const auto& function : functions->second) {
+                        if (!function.def || function.owner.empty()) {
                             continue;
                         }
-                        for (const auto& clause : method.def->clauses) {
-                            auto test = typeGuard(method.owner, lRef.get());
+                        for (const auto& clause : function.def->clauses) {
+                            auto test = typeGuard(function.owner, lRef.get());
                             if (!clause.params.empty()) {
                                 if (const auto* declared =
                                         dispatchParamType(clause.params.back())) {
@@ -790,7 +791,8 @@ auto Lowering::lowerNode(const ast::ExprPtr& e) -> ExprPtr {
                                                                       std::move(guard)))
                                                 : std::move(guard);
                     };
-                    if (auto owners = methodOwners.find(sym); owners != methodOwners.end()) {
+                    if (auto owners = makeFunctionOwners.find(sym);
+                        owners != makeFunctionOwners.end()) {
                         for (const auto& owner : owners->second) {
                             addNumericOwner(owner);
                         }
@@ -827,7 +829,7 @@ auto Lowering::lowerNode(const ast::ExprPtr& e) -> ExprPtr {
                     // (`make Queue do let ==(other: Queue<A>)`) left every
                     // OTHER tuple with no owner to fall back to — the
                     // dispatcher only knows Queue, so `Optional<Integer>`'s `==`
-                    // died `Undefined method: == for Optional<Integer>` for a
+                    // died `Undefined function: == for Optional<Integer>` for a
                     // comparison the language answers fine on its own
                     // (kexhq/kex#235). Other operators keep the old path: they
                     // have no such structural default, so the wider tuple
@@ -842,8 +844,8 @@ auto Lowering::lowerNode(const ast::ExprPtr& e) -> ExprPtr {
                         ExprPtr ownerGuard = overloadGuard(sym, lRef, rRef);
                         // No local make block declares it: the owners an
                         // imported interface names, by receiver alone.
-                        if (auto owners = methodOwners.find(sym);
-                            !ownerGuard && owners != methodOwners.end()) {
+                        if (auto owners = makeFunctionOwners.find(sym);
+                            !ownerGuard && owners != makeFunctionOwners.end()) {
                             for (const auto& owner : owners->second) {
                                 auto next = typeGuard(owner, lRef.get());
                                 ownerGuard = ownerGuard ? intrin(
@@ -867,7 +869,7 @@ auto Lowering::lowerNode(const ast::ExprPtr& e) -> ExprPtr {
                     // sent every `Char` operand to the user operator, whose
                     // dispatcher only knows the types that actually define one
                     // (Measure, Duration) and answers anything else with
-                    // "Undefined method: + for Char". `x.upperCase + rest`
+                    // "Undefined function: + for Char". `x.upperCase + rest`
                     // (spec/my_capitalize.kex) died there while the walker
                     // concatenated, and `kex_intrinsic_number:add/2` had
                     // handled every Char/String pairing all along — nothing
@@ -1257,7 +1259,7 @@ auto Lowering::lowerNode(const ast::ExprPtr& e) -> ExprPtr {
                     return wrapLets(binds, runtimeError("undefined function: " + n.tag));
                 }
                 return wrapLets(binds, std::move(call));
-            } else if constexpr (std::is_same_v<T, ast::MethodCall>) {
+            } else if constexpr (std::is_same_v<T, ast::DotCall>) {
                 // `T.combine(a, b)` through `T is Monoid` is `a.combine(b)`: the
                 // checker decided `__letterSelf.combine(__letterArg1)` (kexhq/kex#907).
                 // The arguments are evaluated in order, then that call is lowered
@@ -1266,7 +1268,7 @@ auto Lowering::lowerNode(const ast::ExprPtr& e) -> ExprPtr {
                     return call;
                 }
                 if (isRuntimeCall(hir->targetOf(n))) {
-                    return wrapRuntimeResult(*e, lowerMethodCall(n));
+                    return wrapRuntimeResult(*e, lowerDotCall(n));
                 }
                 // A function `make Type<X>` declares, through X's name
                 // (`Point.origin`): called on the type value X, not the namespace.
@@ -1277,7 +1279,7 @@ auto Lowering::lowerNode(const ast::ExprPtr& e) -> ExprPtr {
                     }
                     return lowerValueReceiverCall(n);
                 }
-                return lowerMethodCall(n);
+                return lowerDotCall(n);
             } else if constexpr (std::is_same_v<T, ast::UsingExpr>) {
                 // A bare `using M, as: Alias` statement (no `do`) reaches
                 // here with an EMPTY `n.body` — the parser only fills it for
@@ -1464,7 +1466,7 @@ auto Lowering::lowerNode(const ast::ExprPtr& e) -> ExprPtr {
         noteProvenArgument(*call, *r);
     }
     if (std::holds_alternative<ast::FunctionCall>(e->kind) ||
-        std::holds_alternative<ast::MethodCall>(e->kind) ||
+        std::holds_alternative<ast::DotCall>(e->kind) ||
         std::holds_alternative<ast::TaggedLiteral>(e->kind)) {
         r = locateLibraryCall(std::move(r), &e->location);
     }
@@ -1485,13 +1487,13 @@ auto Lowering::curryOp(const std::string& name) -> std::optional<Op> {
 }
 
 // `name` used as a bare function value, with no arity known statically.
-// Routing through the UFCS method path means a builtin (`digit?`), a
+// Routing through the UFCS function path means a builtin (`digit?`), a
 // module-local function (`stringify`) and a local binding holding a fun
 // all resolve with no special-casing here.
 auto Lowering::lowerNameAsUfcsFun(const std::string& name, const std::vector<ast::ExprPtr>& args)
     -> ExprPtr {
     // A LOCAL binding holding a fun IS the fun — pass it through, since
-    // the UFCS path would instead look for a method `.name`.
+    // the UFCS path would instead look for a function `.name`.
     if (args.empty() && subst.count(name)) {
         return var(currentName(name));
     }
@@ -1499,9 +1501,9 @@ auto Lowering::lowerNameAsUfcsFun(const std::string& name, const std::vector<ast
     std::string sx = fresh("Sx");
     auto recvAst = std::make_unique<ast::Expr>();
     recvAst->kind = ast::Identifier{sx};
-    ast::MethodCall mc;
+    ast::DotCall mc;
     mc.receiver = std::move(recvAst);
-    mc.method = name;
+    mc.name = name;
     // Borrow the caller's arg exprs for the synthetic call and restore
     // them after — the AST node is shared and re-lowered (multi-clause
     // functions), so it must be left intact.
@@ -1509,7 +1511,7 @@ auto Lowering::lowerNameAsUfcsFun(const std::string& name, const std::vector<ast
     mc.args = std::move(lentArgs);
     auto snap = subst;
     subst[sx] = sx;
-    auto body = lowerMethodCall(mc);
+    auto body = lowerDotCall(mc);
     subst = snap;
     lentArgs = std::move(mc.args);
     Lambda lam;
@@ -1542,7 +1544,7 @@ auto Lowering::lowerCurry(const ast::Expr& e, const ast::CurryExpr& n) -> ExprPt
     }
     const bool capturesLocal = n.mayNameLocal() && subst.count(n.name) > 0;
 
-    // The checker decided the call the capture stands for: a method capture
+    // The checker decided the call the capture stands for: a function capture
     // (`~digit?` as `__capture.digit?`, kexhq/kex#667; with more parameters
     // `__capture.combine(__capture1)`), or a requirement with no receiver
     // (`~Optional.wrap` as `Optional.wrap(__capture1)`, kexhq/kex#909). Lower
@@ -1550,7 +1552,7 @@ auto Lowering::lowerCurry(const ast::Expr& e, const ast::CurryExpr& n) -> ExprPt
     // rather than one made up here that nothing decided.
     if (!n.isOperator && n.argGroups.empty() && !capturesLocal) {
         if (const auto* decidedCall = hir->captureCallOf(e)) {
-            const auto& decided = std::get<ast::MethodCall>(decidedCall->kind);
+            const auto& decided = std::get<ast::DotCall>(decidedCall->kind);
             auto saved = subst;
             Lambda lam;
             const auto bind = [&](const ast::Expr& written) {
@@ -1570,7 +1572,7 @@ auto Lowering::lowerCurry(const ast::Expr& e, const ast::CurryExpr& n) -> ExprPt
             // itself decided as `a.combine(b)` (kexhq/kex#902).
             auto body = lowerLetterReceiverCall(*decidedCall, decided);
             if (!body) {
-                body = lowerMethodCall(decided);
+                body = lowerDotCall(decided);
             }
             subst = std::move(saved);
             lam.body = std::move(body);
@@ -1628,7 +1630,7 @@ auto Lowering::lowerCurry(const ast::Expr& e, const ast::CurryExpr& n) -> ExprPt
     // as a whole call of a local `startsWith?`.
     if (!n.isOperator && !n.argGroups.empty() && arity < 0 && !qualifiedKnown && !capturesLocal) {
         if (const auto* decidedCall = hir->captureCallOf(e)) {
-            const auto& decided = std::get<ast::MethodCall>(decidedCall->kind);
+            const auto& decided = std::get<ast::DotCall>(decidedCall->kind);
             auto saved = subst;
             Lambda lam;
             std::size_t position = 0;
@@ -1648,7 +1650,7 @@ auto Lowering::lowerCurry(const ast::Expr& e, const ast::CurryExpr& n) -> ExprPt
             for (const auto& argument : decided.args) {
                 bind(*argument);
             }
-            auto body = lowerMethodCall(decided);
+            auto body = lowerDotCall(decided);
             subst = std::move(saved);
             if (lam.params.empty()) {
                 return wrapLets(binds, std::move(body));
@@ -1680,7 +1682,7 @@ auto Lowering::lowerCurry(const ast::Expr& e, const ast::CurryExpr& n) -> ExprPt
         }
         int ar = static_cast<int>(args.size());
         if (!owningModule.empty()) {
-            // Same two lookups the namespace MethodCall path uses: a
+            // Same two lookups the namespace DotCall path uses: a
             // function of a module in this compilation unit, else an
             // export of a separately compiled one.
             if (auto it = moduleFunctions.find(qualKey); it != moduleFunctions.end()) {
@@ -1774,7 +1776,7 @@ auto Lowering::lowerCurry(const ast::Expr& e, const ast::CurryExpr& n) -> ExprPt
 // are evaluated in order, then that call is lowered with its names standing
 // for them. Null when the checker decided no such call for `e`. A plain call
 // `f(x, a)` the checker decided as `x.f(a)` is lowered the same way.
-auto Lowering::lowerLetterReceiverCall(const ast::Expr& e, const ast::MethodCall& n) -> ExprPtr {
+auto Lowering::lowerLetterReceiverCall(const ast::Expr& e, const ast::DotCall& n) -> ExprPtr {
     return lowerLetterReceiverCall(e, n.args, n.block);
 }
 
@@ -1786,7 +1788,7 @@ auto Lowering::lowerLetterReceiverCall(
     if (!decidedCall) {
         return nullptr;
     }
-    const auto& decided = std::get<ast::MethodCall>(decidedCall->kind);
+    const auto& decided = std::get<ast::DotCall>(decidedCall->kind);
     std::vector<Binding> binds;
     std::vector<std::string> vars;
     for (const auto& arg : args) {
@@ -1802,7 +1804,7 @@ auto Lowering::lowerLetterReceiverCall(
     for (std::size_t i = 0; i < decided.args.size(); ++i) {
         subst[std::get<ast::Identifier>(decided.args[i]->kind).name] = vars[i + 1];
     }
-    auto call = lowerMethodCall(decided);
+    auto call = lowerDotCall(decided);
     subst = std::move(saved);
     return wrapLets(binds, std::move(call));
 }
@@ -1901,12 +1903,12 @@ auto Lowering::passOmittedArguments(std::vector<ExprPtr>& args, const semantic::
 // to(String, in: …)`. A call reaches only one of them, so each forwards
 // what it does not take to the next module after this one, in
 // module-path order, and the last to the prelude; a call enters at the
-// first of them (`makeMethodFor`, and `lowerModules`' bare-name
+// first of them (`makeFunctionFor`, and `lowerModules`' bare-name
 // routing). Empty when there is no next one.
 auto Lowering::nextExtendingModule(
-    const std::string& method, const std::string& typeName, int arity) const -> std::string {
-    auto found = makeMethods.find(method);
-    if (found == makeMethods.end()) {
+    const std::string& function, const std::string& typeName, int arity) const -> std::string {
+    auto found = makeFunctions.find(function);
+    if (found == makeFunctions.end()) {
         return {};
     }
     const auto owner = ownerNameOf(typeName);
@@ -1924,47 +1926,47 @@ auto Lowering::nextExtendingModule(
     return next;
 }
 
-// The make-block method whose clause the checker selected for a receiver
+// The make-block function whose clause the checker selected for a receiver
 // call, or nullptr. A trait default is one clause spliced into every type
-// that inherits it; of those copies, the call's owner (`OwnMethod`) is the
+// that inherits it; of those copies, the call's owner (`MakeFunction`) is the
 // one it binds.
-auto Lowering::selectedMakeMethod(const ast::MethodCall& n) const -> const MakeMethod* {
+auto Lowering::selectedMakeFunction(const ast::DotCall& n) const -> const MakeFunction* {
     const auto* signature = hir->selectedSignatureOf(n);
     if (!signature || !signature->clause) {
         return nullptr;
     }
-    const auto found = makeMethods.find(n.method);
-    if (found == makeMethods.end()) {
+    const auto found = makeFunctions.find(n.name);
+    if (found == makeFunctions.end()) {
         return nullptr;
     }
     const auto& target = hir->targetOf(n);
     const auto owner =
-        target.kind == hir::TargetKind::OwnMethod ? ownerNameOf(target.owner) : std::string{};
-    const MakeMethod* chosen = nullptr;
-    for (const auto& method : found->second) {
-        if (std::ranges::none_of(method.def->clauses, [&](const auto& clause) {
+        target.kind == hir::TargetKind::MakeFunction ? ownerNameOf(target.owner) : std::string{};
+    const MakeFunction* chosen = nullptr;
+    for (const auto& function : found->second) {
+        if (std::ranges::none_of(function.def->clauses, [&](const auto& clause) {
                 return &clause == signature->clause;
             })) {
             continue;
         }
-        if (method.owner == owner) {
-            return &method;
+        if (function.owner == owner) {
+            return &function;
         }
         if (!chosen) {
-            chosen = &method;
+            chosen = &function;
         }
     }
     return chosen;
 }
 
-// The make-block method a receiver call binds when it does not spell out
+// The make-block function a receiver call binds when it does not spell out
 // every parameter in order (labels may name any subset, and defaulted
 // parameters may be left out): the one whose clause the checker selected.
 // Of several modules' extensions of that type at that arity, the call
 // enters by the first in module-path order that takes its labels, which
 // forwards to the rest (see `nextExtendingModule`).
-auto Lowering::makeMethodFor(const ast::MethodCall& n) const -> const MakeMethod* {
-    const auto* chosen = selectedMakeMethod(n);
+auto Lowering::makeFunctionFor(const ast::DotCall& n) const -> const MakeFunction* {
+    const auto* chosen = selectedMakeFunction(n);
     const ast::FunctionClause* selectedClause =
         chosen ? hir->selectedSignatureOf(n)->clause : nullptr;
     // A function with its own `:>` declaration is selected by that
@@ -1973,23 +1975,23 @@ auto Lowering::makeMethodFor(const ast::MethodCall& n) const -> const MakeMethod
     // `tagged :> String -> Atom -> String` fills `dir: Atom = :asc`.
     if (!chosen) {
         const auto* signature = hir->selectedSignatureOf(n);
-        const auto found = makeMethods.find(n.method);
+        const auto found = makeFunctions.find(n.name);
         const auto owner = receiverOwner(n);
-        if (!signature || signature->clause || owner.empty() || found == makeMethods.end()) {
+        if (!signature || signature->clause || owner.empty() || found == makeFunctions.end()) {
             return nullptr;
         }
-        for (const auto& method : found->second) {
-            if (method.owner != owner || !method.def) {
+        for (const auto& function : found->second) {
+            if (function.owner != owner || !function.def) {
                 continue;
             }
-            for (const auto& clause : method.def->clauses) {
+            for (const auto& clause : function.def->clauses) {
                 if (ast::makeFunctionArity(clause) != signature->params.size()) {
                     continue;
                 }
-                if (chosen && chosen != &method) {
+                if (chosen && chosen != &function) {
                     return nullptr;
                 }
-                chosen = &method;
+                chosen = &function;
                 selectedClause = selectedClause ? selectedClause : &clause;
             }
         }
@@ -2003,18 +2005,18 @@ auto Lowering::makeMethodFor(const ast::MethodCall& n) const -> const MakeMethod
     if (n.namedArgs.empty() && positional + 1 >= ast::makeFunctionArity(selected)) {
         return nullptr;
     }
-    const auto found = makeMethods.find(n.method);
+    const auto found = makeFunctions.find(n.name);
     std::vector<std::string> labels;
     for (const auto& [label, _] : n.namedArgs) {
         labels.push_back(label);
     }
     const auto owner = chosen->owner;
-    const MakeMethod* entry = chosen;
-    for (const auto& method : found->second) {
-        if (method.modulePath < entry->modulePath && method.owner == owner &&
-            method.def->clauses[0].params.size() == selected.params.size() &&
-            namedArgumentsFit(method.def->clauses[0], labels, positional)) {
-            entry = &method;
+    const MakeFunction* entry = chosen;
+    for (const auto& function : found->second) {
+        if (function.modulePath < entry->modulePath && function.owner == owner &&
+            function.def->clauses[0].params.size() == selected.params.size() &&
+            namedArgumentsFit(function.def->clauses[0], labels, positional)) {
+            entry = &function;
         }
     }
     return entry;
@@ -2025,7 +2027,7 @@ auto Lowering::makeMethodFor(const ast::MethodCall& n) const -> const MakeMethod
 // up at all, so a function or another type's make function that shares it
 // cannot take the call (kexhq/kex#448, kexhq/kex#476, kexhq/kex#1326). Null
 // for anything else, including a call the checker bound to a make function.
-auto Lowering::decidedFieldPosition(const ast::MethodCall& n) -> std::optional<int> {
+auto Lowering::decidedFieldPosition(const ast::DotCall& n) -> std::optional<int> {
     if (!n.receiver || n.mutating || !n.namedArgs.empty()) {
         return std::nullopt;
     }
@@ -2055,7 +2057,7 @@ auto Lowering::decidedFieldPosition(const ast::MethodCall& n) -> std::optional<i
         return std::nullopt;
     }
     const auto& fields = record->second.fields;
-    const auto found = std::find(fields.begin(), fields.end(), n.method);
+    const auto found = std::find(fields.begin(), fields.end(), n.name);
     if (found == fields.end()) {
         return std::nullopt;
     }
@@ -2064,7 +2066,7 @@ auto Lowering::decidedFieldPosition(const ast::MethodCall& n) -> std::optional<i
 
 // `value.field` the checker decided is a read of a record's field: read the
 // slot. Returns nullptr for anything else.
-auto Lowering::staticFieldRead(const ast::MethodCall& n) -> ExprPtr {
+auto Lowering::staticFieldRead(const ast::DotCall& n) -> ExprPtr {
     if (n.parenthesized || !n.args.empty() || n.block) {
         return nullptr;
     }
@@ -2075,13 +2077,13 @@ auto Lowering::staticFieldRead(const ast::MethodCall& n) -> ExprPtr {
     const auto& recordName = hir->targetOf(n).owner;
     const auto dot = recordName.rfind('.');
     const auto bare = dot == std::string::npos ? recordName : recordName.substr(dot + 1);
-    if (ownsMethod(recordName, n.method) || ownsMethod(bare, n.method)) {
+    if (ownsFunction(recordName, n.name) || ownsFunction(bare, n.name)) {
         return nullptr;
     }
     std::vector<Binding> binds;
     auto receiver = atomize(n.receiver, binds);
     auto read = fieldGet(std::move(receiver), *position);
-    std::get<FieldGet>(read->node).type = typeOfField(recordName, n.method);
+    std::get<FieldGet>(read->node).type = typeOfField(recordName, n.name);
     return wrapLets(binds, std::move(read));
 }
 
@@ -2090,7 +2092,7 @@ auto Lowering::staticFieldRead(const ast::MethodCall& n) -> ExprPtr {
 // already let a function of the record's own `make` block take the name
 // before the field, so no function is consulted here. Returns nullptr for
 // anything else.
-auto Lowering::staticFieldCall(const ast::MethodCall& n) -> ExprPtr {
+auto Lowering::staticFieldCall(const ast::DotCall& n) -> ExprPtr {
     if (n.args.empty() && !n.block) {
         return nullptr;
     }
@@ -2118,16 +2120,16 @@ auto Lowering::staticFieldCall(const ast::MethodCall& n) -> ExprPtr {
 // record anywhere gaining `empty` turned every `Headers.empty` — a module
 // constant — into a call to a local `empty/1` nobody defined
 // (kexhq/kex#476). A name no `make` block claims keeps the old reading.
-auto Lowering::typeOwnsStaticFunction(const std::string& type, const std::string& method) const
+auto Lowering::typeOwnsStaticFunction(const std::string& type, const std::string& function) const
     -> bool {
-    if (!knownTypes.count(type) || !localMethods.count(method)) {
+    if (!knownTypes.count(type) || !localFunctions.count(function)) {
         return false;
     }
-    if (knownFns.count(mangleQualifiedMember(type, method))) {
+    if (knownFns.count(mangleQualifiedMember(type, function))) {
         return true;
     }
-    auto owners = methodOwners.find(method);
-    if (owners == methodOwners.end()) {
+    auto owners = makeFunctionOwners.find(function);
+    if (owners == makeFunctionOwners.end()) {
         return true;
     }
     const auto canonical = ownerNameOf(type);
@@ -2136,7 +2138,7 @@ auto Lowering::typeOwnsStaticFunction(const std::string& type, const std::string
     });
 }
 
-// The owner a type's `make` methods are filed under, for a type as the
+// The owner a type's `make` functions are filed under, for a type as the
 // checker names it: its identity (`Units.SI.SIPrefix`, `Box` for
 // `Box<Integer>`), List's for `[String]`, Map's for `{K: V}`. The checker's
 // type used to be compared to owner names as is, so `[String]` matched no
@@ -2155,26 +2157,26 @@ auto Lowering::ownerNameOf(const std::string& type) const -> std::string {
 
 // The receiver type the checker settled on for this call, "" when it did
 // not: the resolved target's own first, then the receiver's static type.
-auto Lowering::receiverOwner(const ast::MethodCall& n) const -> std::string {
+auto Lowering::receiverOwner(const ast::DotCall& n) const -> std::string {
     if (const auto* resolved = hir->resolvedTargetOf(n);
         resolved && !resolved->localDispatchTypes.empty()) {
         return ownerNameOf(resolved->localDispatchTypes.front());
     }
     // A call the checker left to this unit's own `make` blocks
     // (ownerOfCall's ReceiverType): the type it decided answers it.
-    if (const auto& target = hir->targetOf(n); target.kind == hir::TargetKind::OwnMethod) {
+    if (const auto& target = hir->targetOf(n); target.kind == hir::TargetKind::MakeFunction) {
         return ownerNameOf(target.owner);
     }
     return "";
 }
 
-// A receiver call's explicit arguments in `method`'s parameter order:
+// A receiver call's explicit arguments in `function`'s parameter order:
 // labels by name, positional arguments (then the block) in the slots left,
 // and every slot still empty from its declared default.
-auto Lowering::placeMethodArguments(
-    const ast::MethodCall& n, const MakeMethod& method, std::vector<Binding>& binds)
+auto Lowering::placeFunctionArguments(
+    const ast::DotCall& n, const MakeFunction& function, std::vector<Binding>& binds)
     -> std::vector<ExprPtr> {
-    const auto& clause = method.def->clauses[0];
+    const auto& clause = function.def->clauses[0];
     const auto pnames = clauseNames(&clause, {});
     std::vector<std::string> labels;
     for (const auto& [label, _] : n.namedArgs) {
@@ -2200,7 +2202,7 @@ auto Lowering::placeMethodArguments(
         }
     }
     fillDefaultSlots(
-        method.modulePath.empty() ? n.method : method.modulePath + "." + n.method, slots, &clause);
+        function.modulePath.empty() ? n.name : function.modulePath + "." + n.name, slots, &clause);
     return slots;
 }
 
@@ -2245,18 +2247,18 @@ auto Lowering::lowerDecidedOperator(const ast::BinaryOp& n, const hir::Target& d
     if (!decision.module.empty()) {
         call->node = Call{decision.module, implementation, 2, std::move(args), false};
     } else if (madeApart) {
-        const auto owner = externalMethodOwners.find(local);
+        const auto owner = externalFunctionOwners.find(local);
         call->node = Call{
-            owner != externalMethodOwners.end() ? owner->second : names::kPreludeModule,
+            owner != externalFunctionOwners.end() ? owner->second : names::kPreludeModule,
             implementation, 2, std::move(args), false};
     } else {
-        const auto owners = methodOwners.find(implementation);
-        const bool erased = owners != methodOwners.end() &&
+        const auto owners = makeFunctionOwners.find(implementation);
+        const bool erased = owners != makeFunctionOwners.end() &&
                             std::ranges::find(owners->second, local) != owners->second.end() &&
                             distinctTypes.count(local);
         call->node = Call{
             std::string{},
-            erased && collidingMethods.count(implementation)
+            erased && collidingFunctions.count(implementation)
                 ? mangleReceiverImplementation(implementation, local)
                 : implementation,
             2, std::move(args), false};
@@ -2272,14 +2274,14 @@ auto Lowering::lowerDecidedOperator(const ast::BinaryOp& n, const hir::Target& d
 
 namespace kex::ir {
 
-// The receiver type's own implementation of `n.method`, as the checker
-// decided it (OwnMethod, ModuleFunction), where the run-time dispatch cannot
+// The receiver type's own implementation of `n.name`, as the checker
+// decided it (MakeFunction, ModuleFunction), where the run-time dispatch cannot
 // reach it. A distinct type's value is its erased backing value, so a guard
 // never recognizes it (`"${x + y}"` on a Tuplex printed the bare pair); a
 // module's free function over the module's OWN type shares a bare name
 // another module may own (kexhq/kex#230: `conn.close` for a `TCP.Conn` went
 // to a Client's `close`). Lowering only names what the checker chose.
-auto Lowering::ownImplementationOf(const ast::MethodCall& n) const -> OwnImplementation {
+auto Lowering::ownImplementationOf(const ast::DotCall& n) const -> OwnImplementation {
     if (!n.receiver || !n.namedArgs.empty() || n.block) {
         return {};
     }
@@ -2291,15 +2293,16 @@ auto Lowering::ownImplementationOf(const ast::MethodCall& n) const -> OwnImpleme
         }
         return {OwnImplementation::Reason::ModuleFunction, symbol->second};
     }
-    if (target.kind != hir::TargetKind::OwnMethod) {
+    if (target.kind != hir::TargetKind::MakeFunction) {
         return {};
     }
     // Only an erased distinct value needs its implementation by name, and
     // only a name several types implement is emitted per type.
-    const auto& m = n.method;
+    const auto& m = n.name;
     const auto owner = ownerNameOf(target.owner);
-    const auto owners = methodOwners.find(m);
-    if (!collidingMethods.count(m) || owners == methodOwners.end() || !distinctTypes.count(owner) ||
+    const auto owners = makeFunctionOwners.find(m);
+    if (!collidingFunctions.count(m) || owners == makeFunctionOwners.end() ||
+        !distinctTypes.count(owner) ||
         std::ranges::find(owners->second, owner) == owners->second.end()) {
         return {};
     }

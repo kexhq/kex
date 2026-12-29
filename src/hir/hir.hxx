@@ -46,7 +46,7 @@ struct Target {
     semantic::BuiltinOperands operands = semantic::BuiltinOperands::Checked;
     // An Operator that negates the implementation it names (`!=` as `==`).
     bool negated = false;
-    // An OwnMethod written with no receiver inside its type's `make` block:
+    // An MakeFunction written with no receiver inside its type's `make` block:
     // `this` is the receiver.
     bool onThis = false;
     // A `serving` slot answering `T or! E`, whose answer is flattened into
@@ -68,7 +68,7 @@ struct Target {
 // from an analysis, or owned by a Program loaded from a cache (persist.hxx).
 struct Answers {
     std::unordered_map<const ast::Expr*, semantic::TypePtr> types;
-    std::unordered_map<const ast::MethodCall*, semantic::StaticTypeAnswer> typeOfAnswers;
+    std::unordered_map<const ast::DotCall*, semantic::StaticTypeAnswer> typeOfAnswers;
     std::unordered_map<const ast::Expr*, semantic::Signature> selected;
     semantic::ShownThrough shownThroughDistinct;
     // The trait defaults each `make` block inherits (inheritedDefaultsOf).
@@ -105,15 +105,15 @@ public:
 
     // What `call` is; a Target of kind Undecided when nothing decided it.
     auto targetOf(const ast::Expr& call) const -> const Target&;
-    auto targetOf(const ast::MethodCall& call) const -> const Target&;
+    auto targetOf(const ast::DotCall& call) const -> const Target&;
     auto targetOf(const ast::FunctionCall& call) const -> const Target&;
     auto targetOf(const ast::BinaryOp& op) const -> const Target&;
     auto targetOf(const ast::UnaryOp& op) const -> const Target&;
     // Whether a block has no effect a fused loop could reorder (the analysis'
     // pureBlocks); false for a program loaded rather than analysed here.
     auto pureBlock(const ast::Lambda& block) const -> bool;
-    // The nominal type a method call was decided on, without type arguments:
-    // an OwnMethod's owner, else the receiver of the signature the checker
+    // The nominal type a dot call was decided on, without type arguments:
+    // an MakeFunction's owner, else the receiver of the signature the checker
     // selected (`Process.Shared` for `site.get`) when the call's receiver is
     // of that type; "" otherwise.
     auto receiverTypeOf(const ast::Expr& call) const -> std::string;
@@ -123,21 +123,21 @@ public:
     // `Type` record both backends build for it, or nullopt.
     auto typeValueOf(const ast::Expr& expr) const -> std::optional<semantic::StructuredType>;
     // The checker's compile-time answer to `Type.of(x)` at `call`, or null.
-    auto typeOfAnswer(const ast::MethodCall& call) const -> const semantic::StaticTypeAnswer*;
+    auto typeOfAnswer(const ast::DotCall& call) const -> const semantic::StaticTypeAnswer*;
     // What `X.module` describes (#857), and the function `info.supports?(:f)`
     // names (#856): null for any other call, and in a program read back from
     // a cache, whose prelude writes neither.
-    auto moduleInfoOf(const ast::MethodCall& call) const -> const semantic::ModuleInfo*;
-    auto supportsNameOf(const ast::MethodCall& call) const -> const std::string*;
+    auto moduleInfoOf(const ast::DotCall& call) const -> const semantic::ModuleInfo*;
+    auto supportsNameOf(const ast::DotCall& call) const -> const std::string*;
     // The signature the checker selected for `call`, or null.
     auto selectedSignatureOf(const ast::Expr& call) const -> const semantic::Signature*;
     // The same, for the call node inside the expression (what lowering holds).
     auto selectedSignatureOf(const ast::FunctionCall& call) const -> const semantic::Signature*;
-    auto selectedSignatureOf(const ast::MethodCall& call) const -> const semantic::Signature*;
+    auto selectedSignatureOf(const ast::DotCall& call) const -> const semantic::Signature*;
     // The parameter types of the overload the checker selected for `call`,
     // spelled as a make block names its implementation of it (`String,Integer`
     // in `take/FakeTake,String,Integer`); empty when none was selected.
-    auto selectedParameterSpellingOf(const ast::MethodCall& call) const -> std::string;
+    auto selectedParameterSpellingOf(const ast::DotCall& call) const -> std::string;
     // The distinct type whose `showValue` shows `call`'s argument at parameter
     // `index` (TypeChecker::shownThroughDistinct), or null.
     auto shownThroughOf(const ast::Expr& call, std::size_t index) const -> const std::string*;
@@ -148,8 +148,8 @@ public:
     // The imported function the checker resolved `call` to, with its placed
     // arguments, defaults and trait dictionaries; null for any other call,
     // and for a loaded program.
-    auto resolvedTargetOf(const ast::MethodCall& call) const -> const semantic::ResolvedCallTarget*;
-    // The call a bare method capture stands for, as the checker decided it
+    auto resolvedTargetOf(const ast::DotCall& call) const -> const semantic::ResolvedCallTarget*;
+    // The call a bare function capture stands for, as the checker decided it
     // (`~digit?` is `__capture.digit?`), or null.
     auto captureCallOf(const ast::Expr& capture) const -> const ast::Expr*;
     // The call `T.combine(a, b)` through a type variable stands for, as the
@@ -177,7 +177,7 @@ public:
     // checker resolved it there; "" for any other spelling, and for a loaded
     // program.
     auto traitWrittenAs(const std::string& scope, const std::string& written) const -> std::string;
-    // The declaration a `make` method is for (`Culture.Culture` for a method
+    // The declaration a `make` function is for (`Culture.Culture` for a function
     // of `make Culture`), and the record a named record pattern names, as the
     // checker resolved them; "" otherwise, and for a loaded program.
     // The function a bare call names (`Units.SI.displaySymbol`, `fetch`), as
@@ -202,7 +202,7 @@ public:
     // call of one passes, and the letter a call goes through.
     auto typeParametersOf(const ast::FunctionDef& def) const -> std::vector<std::string>;
     auto typeArgumentsOf(const ast::Expr& call) const -> const std::vector<semantic::TypeArgument>*;
-    auto typeArgumentsOf(const ast::MethodCall& call) const
+    auto typeArgumentsOf(const ast::DotCall& call) const
         -> const std::vector<semantic::TypeArgument>*;
     auto typeVariableReceiverOf(const ast::Expr& call) const -> std::string;
     // The record `expr` builds (a construction), as the checker found it —
@@ -224,10 +224,10 @@ public:
     auto annotationSpelling(const ast::TypeExpr& type) const -> std::string;
     auto typeTestOf(const std::string& scope, const std::string& written) const
         -> semantic::TypeTest;
-    // The trait a method's `make` block is for (`make Shape do`), whose
-    // dictionary the method takes for its receiver; "" for any other method,
+    // The trait a function's `make` block is for (`make Shape do`), whose
+    // dictionary the function takes for its receiver; "" for any other function,
     // and for a loaded program.
-    auto makeTargetTraitOf(const ast::FunctionDef& method) const -> std::string;
+    auto makeTargetTraitOf(const ast::FunctionDef& function) const -> std::string;
     // For `pattern`, a parameter written as a bare type name that takes that
     // type as a value (`let to(String)`), the name of the `Type` record it
     // matches: the type's identity, `Rational.Rational` for `Rational` in
@@ -293,7 +293,7 @@ private:
     const decltype(Answers::clauseTypes)* m_clauseTypes = nullptr;
     std::unique_ptr<Answers> m_owned;
     std::vector<CallSite> m_sites;
-    // Keyed by the call node (the Expr, and the MethodCall / BinaryOp inside
+    // Keyed by the call node (the Expr, and the DotCall / BinaryOp inside
     // it), so a pass holding either finds the same target.
     std::unordered_map<const void*, Target> m_targets;
     // The selected signatures by call node.
@@ -332,7 +332,7 @@ public:
     // What any expression is decided as (a bare nullary constructor's
     // module, say), where the call forms below do not cover it.
     auto targetOf(const ast::Expr& expr) const -> const Target&;
-    auto targetOf(const ast::MethodCall& call) const -> const Target&;
+    auto targetOf(const ast::DotCall& call) const -> const Target&;
     auto targetOf(const ast::FunctionCall& call) const -> const Target&;
     auto targetOf(const ast::BinaryOp& op) const -> const Target&;
     auto targetOf(const ast::UnaryOp& op) const -> const Target&;
@@ -349,10 +349,10 @@ public:
     auto calledTypeValue(const ast::Expr& receiver) const -> bool;
     auto typeArgumentsOf(const ast::Expr& call) const -> const std::vector<semantic::TypeArgument>*;
     auto typeVariableReceiverOf(const ast::Expr& call) const -> std::string;
-    auto typeOfAnswer(const ast::MethodCall& call) const -> const semantic::StaticTypeAnswer*;
-    auto moduleInfoOf(const ast::MethodCall& call) const -> const semantic::ModuleInfo*;
-    auto supportsNameOf(const ast::MethodCall& call) const -> const std::string*;
-    // The call a method or requirement capture stands for, as the checker
+    auto typeOfAnswer(const ast::DotCall& call) const -> const semantic::StaticTypeAnswer*;
+    auto moduleInfoOf(const ast::DotCall& call) const -> const semantic::ModuleInfo*;
+    auto supportsNameOf(const ast::DotCall& call) const -> const std::string*;
+    // The call a function or requirement capture stands for, as the checker
     // decided it (Program::captureCallOf).
     auto captureCallOf(const ast::Expr& capture) const -> const ast::Expr*;
     auto letterReceiverCallOf(const ast::Expr& call) const -> const ast::Expr*;

@@ -92,9 +92,9 @@ auto retagged(ast::ExprPtr literal, std::string_view identity, const SourceLocat
     auto head = make(location);
     head->kind = ast::UpperIdentifier{name.parts.back()};
     type->kind = std::move(name);
-    ast::MethodCall call;
+    ast::DotCall call;
     call.receiver = std::move(literal);
-    call.method = "as";
+    call.name = "as";
     call.args.push_back(std::move(head));
     call.targetType = std::move(type);
     call.parenthesized = true;
@@ -206,9 +206,9 @@ auto valueToLiteral(
                 for (const auto& conversion : node.retags) {
                     auto target = make(location);
                     target->kind = ast::UpperIdentifier{conversion};
-                    ast::MethodCall call;
+                    ast::DotCall call;
                     call.receiver = std::move(copy);
-                    call.method = "as";
+                    call.name = "as";
                     call.args.push_back(std::move(target));
                     call.parenthesized = true;
                     copy = make(location);
@@ -414,9 +414,9 @@ auto valueToLiteral(
                         if (!path) {
                             step->kind = ast::UpperIdentifier{std::move(part)};
                         } else {
-                            ast::MethodCall call;
+                            ast::DotCall call;
                             call.receiver = std::move(path);
-                            call.method = std::move(part);
+                            call.name = std::move(part);
                             step->kind = std::move(call);
                         }
                         path = std::move(step);
@@ -425,9 +425,9 @@ auto valueToLiteral(
                         }
                         start = dot + 1;
                     }
-                    ast::MethodCall constructor;
+                    ast::DotCall constructor;
                     constructor.receiver = std::move(path);
-                    constructor.method = node.tag;
+                    constructor.name = node.tag;
                     constructor.parenthesized = !node.args.empty();
                     constructor.reifiedConstructor = true;
                     for (const auto& arg : node.args) {

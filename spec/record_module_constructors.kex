@@ -1,6 +1,6 @@
 # Constructors/constants for a record live in a MODULE of the same name:
 # `Temperature.Fahrenheit(...)` is an ordinary qualified call, and instance
-# methods still come from `make`.
+# functions still come from `make`.
 # The namespacing half (bare `Fahrenheit` is not in scope) is asserted in
 # spec/error_record_module_bare_ctor.kex.
 record Temperature do

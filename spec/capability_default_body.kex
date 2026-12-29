@@ -3,7 +3,7 @@
 #
 # `DateTime` is both a module and a record, so a call to `DateTime.now` was
 # eligible for the "a local type shadows a resolved target" rule — and that
-# rule only asked whether SOME local method of that name existed, not whether
+# rule only asked whether SOME local function of that name existed, not whether
 # it belonged to this receiver. Declaring `make FrozenClock, implement: Clock`
 # puts `now` in that set, so `DateTime.now` inside the capability's own body
 # lowered to `apply 'now'/1`: it called itself, and the program hung on BEAM

@@ -262,7 +262,7 @@ struct Substituter {
     // the sandbox has run and can report it.
     ReifyContext reify;
     // Constants owned by modules, used to replace `A.X` as a whole. Bare-name
-    // substitution alone cannot see that `X` is encoded as a MethodCall name.
+    // substitution alone cannot see that `X` is encoded as a DotCall name.
     const ScopedConstants* scoped = nullptr;
     // A second reason to pre-split an interpolated string, beyond "it mentions
     // a constant". Chain collapse needs one: a chain written straight inside
@@ -317,9 +317,9 @@ struct Substituter {
             auto next = std::make_unique<ast::Expr>();
             next->location = slot->location;
             if (path) {
-                ast::MethodCall member;
+                ast::DotCall member;
                 member.receiver = std::move(path);
-                member.method = part;
+                member.name = part;
                 next->kind = std::move(member);
             } else {
                 next->kind = ast::UpperIdentifier{part};
@@ -360,7 +360,7 @@ struct Substituter {
             out = upper->name;
             return true;
         }
-        const auto* call = std::get_if<ast::MethodCall>(&expr.kind);
+        const auto* call = std::get_if<ast::DotCall>(&expr.kind);
         if (!call || !call->receiver || !call->args.empty() || !call->namedArgs.empty() ||
             call->block || call->parenthesized) {
             return false;
@@ -368,7 +368,7 @@ struct Substituter {
         if (!qualifierPath(*call->receiver, out)) {
             return false;
         }
-        out += "." + call->method;
+        out += "." + call->name;
         return true;
     }
 
@@ -380,13 +380,13 @@ struct Substituter {
             return;
         }
         if (scoped) {
-            if (const auto* call = std::get_if<ast::MethodCall>(&slot->kind);
+            if (const auto* call = std::get_if<ast::DotCall>(&slot->kind);
                 call && call->receiver && call->args.empty() && call->namedArgs.empty() &&
                 !call->block) {
                 std::string owner;
                 if (qualifierPath(*call->receiver, owner)) {
                     if (const auto named = scopeNamed(owner); named != scoped->end()) {
-                        auto found = named->second.find(call->method);
+                        auto found = named->second.find(call->name);
                         if (found != named->second.end()) {
                             std::string why;
                             auto literal =
@@ -395,7 +395,7 @@ struct Substituter {
                                 slot = std::move(literal);
                                 return;
                             }
-                            remaining.push_back(qualifiedName(named->first, call->method));
+                            remaining.push_back(qualifiedName(named->first, call->name));
                             return;
                         }
                     }
@@ -573,7 +573,7 @@ struct Substituter {
                         // Not one written out in full, for the file's own
                         // constants to replace.
                         if (node.value.get() != written &&
-                            !std::holds_alternative<ast::MethodCall>(node.value->kind)) {
+                            !std::holds_alternative<ast::DotCall>(node.value->kind)) {
                             node.isExpanded = true;
                             replaced = literalPattern(*node.value, slot->location);
                         }
@@ -781,7 +781,7 @@ struct Substituter {
                         onGenerated(node);
                     }
                     substitute(node.name);
-                } else if constexpr (std::is_same_v<T, ast::MethodCall>) {
+                } else if constexpr (std::is_same_v<T, ast::DotCall>) {
                     const auto* owner =
                         node.receiver ? std::get_if<ast::UpperIdentifier>(&node.receiver->kind)
                                       : nullptr;
@@ -941,11 +941,11 @@ struct Substituter {
     }
 };
 
-// Turn the driver loops in a generated `make`'s body into the methods they
+// Turn the driver loops in a generated `make`'s body into the functions they
 // declared. The evaluator already ran them (in the scope that had this make's
 // own loop variable bound) and recorded the results on `decl.nested`; this
 // splices those in and drops the loops, so what reaches a backend is an
-// ordinary `make` full of ordinary methods.
+// ordinary `make` full of ordinary functions.
 //
 // Each nested declaration carries its OWN captured bindings — the inner loop's
 // variable — which the outer make's bindings do not include, so the
@@ -956,7 +956,7 @@ auto spliceTypes(
     std::vector<semantic::Diagnostic>& diagnostics,
     bool& ok) -> void;
 
-auto spliceNestedMethods(
+auto spliceNestedFunctions(
     ast::MakeDef& make,
     const interpreter::Evaluator::GeneratedDeclaration& decl,
     std::vector<semantic::Diagnostic>& diagnostics,
@@ -972,28 +972,28 @@ auto spliceNestedMethods(
     for (const auto& nested : decl.nested) {
         const auto* fnTemplate = std::get_if<std::shared_ptr<ast::FunctionDef>>(&nested.function);
         if (!fnTemplate || !*fnTemplate) {
-            // Not a missing feature: a `make` body holds methods, and
+            // Not a missing feature: a `make` body holds functions, and
             // `make Foo do type Q = Int end` is "Unexpected token in make
             // body" in ordinary source too. Generation is held to the same
             // grammar as what you could write by hand.
-            addError(diagnostics, nested.location, diag::Code::MakeBodyGeneratesNonMethod);
+            addError(diagnostics, nested.location, diag::Code::MakeBodyGeneratesNonFunction);
             ok = false;
             continue;
         }
         if (nested.name.empty()) {
-            addError(diagnostics, nested.location, diag::Code::GeneratedMethodEmptyName);
+            addError(diagnostics, nested.location, diag::Code::GeneratedFunctionEmptyName);
             ok = false;
             continue;
         }
-        auto method = ast::clone(**fnTemplate);
-        method->name = nested.name;
-        method->location = nested.location;
-        spliceTypes(*method, nested.typeSplices, diagnostics, ok);
+        auto function = ast::clone(**fnTemplate);
+        function->name = nested.name;
+        function->location = nested.location;
+        spliceTypes(*function, nested.typeSplices, diagnostics, ok);
         Constants captured;
         for (const auto& [bound, value] : nested.bindings) {
             captured.emplace(bound, value);
         }
-        for (const auto& clause : method->clauses) {
+        for (const auto& clause : function->clauses) {
             for (const auto& param : clause.params) {
                 if (param.name) {
                     captured.erase(*param.name);
@@ -1001,8 +1001,8 @@ auto spliceNestedMethods(
             }
         }
         Substituter inner{captured, diagnostics, {}, {}, {}, {}, {}};
-        inner.functionBody(*method);
-        make.body.push_back(std::move(method));
+        inner.functionBody(*function);
+        make.body.push_back(std::move(function));
     }
 }
 
@@ -1094,11 +1094,11 @@ auto spliceTypes(
     });
 }
 
-// Hygiene substitution over every method of a generated `make`.
+// Hygiene substitution over every function of a generated `make`.
 //
-// Each method's own parameters must WIN over a captured loop variable of the
-// same name, and the map is shared across methods, so the erasures have to be
-// undone between them — hence the per-method copy rather than one mutated map.
+// Each function's own parameters must WIN over a captured loop variable of the
+// same name, and the map is shared across functions, so the erasures have to be
+// undone between them — hence the per-function copy rather than one mutated map.
 auto substituteMakeBodies(ast::MakeDef& make, Substituter& base, const Constants& captured)
     -> void {
     auto forFunction = [&](ast::FunctionDef& fn) {
@@ -1214,7 +1214,7 @@ auto walkScopeBodies(Items& items, Visit&& visit, const InMake& inMake = {}) -> 
 // ---------------------------------------------------------------------------
 // Chain collapse
 //
-// A method declared inside a `compiled do` block, called as the TERMINAL of a
+// A function declared inside a `compiled do` block, called as the TERMINAL of a
 // chain whose every argument is already known at compile time, is evaluated
 // during compilation and the result reified in place. That is what turns a
 // builder like `SQL.select(:all).from(:users).emit()` from a sequence of
@@ -1233,7 +1233,7 @@ auto walkScopeBodies(Items& items, Visit&& visit, const InMake& inMake = {}) -> 
 // ---------------------------------------------------------------------------
 
 // Names declared inside a `compiled do` block that a use site can call: the
-// block's own functions plus the methods of any `make` it holds. A chain is a
+// block's own functions plus the functions of any `make` it holds. A chain is a
 // candidate only if its outermost call names one of these, so ordinary runtime
 // code is never evaluated at compile time.
 struct CompiledNames {
@@ -1241,16 +1241,16 @@ struct CompiledNames {
     std::unordered_set<std::string> functions;
     // Functions declared directly in a module's compiled block (`Css::px`).
     std::unordered_set<std::string> qualified;
-    // Receiver methods declared by a make inside a compiled block. Their
+    // Receiver functions declared by a make inside a compiled block. Their
     // owner is determined by the runtime receiver, not a namespace qualifier.
-    std::unordered_set<std::string> methods;
+    std::unordered_set<std::string> makeFunctions;
 
     auto empty() const -> bool {
-        return functions.empty() && qualified.empty() && methods.empty();
+        return functions.empty() && qualified.empty() && makeFunctions.empty();
     }
 };
 
-auto collectMakeMethods(const ast::MakeDef& make, CompiledNames& into) -> void {
+auto collectMakeFunctions(const ast::MakeDef& make, CompiledNames& into) -> void {
     auto collect = [&](auto&& self, const auto& items) -> void {
         for (const auto& entry : items) {
             std::visit(
@@ -1260,7 +1260,7 @@ auto collectMakeMethods(const ast::MakeDef& make, CompiledNames& into) -> void {
                         return;
                     }
                     if constexpr (std::is_same_v<Ptr, ast::FunctionDef>) {
-                        into.methods.insert(node->name);
+                        into.makeFunctions.insert(node->name);
                     } else if constexpr (std::is_same_v<Ptr, ast::VisibilityBlock>) {
                         self(self, node->items);
                     }
@@ -1286,7 +1286,7 @@ auto collectDeclaredNames(
             }
         } else if (const auto* make = std::get_if<std::unique_ptr<ast::MakeDef>>(&entry)) {
             if (*make) {
-                collectMakeMethods(**make, into);
+                collectMakeFunctions(**make, into);
             }
         }
     }
@@ -1323,11 +1323,11 @@ auto compiledNames(const ast::Program& program) -> CompiledNames {
 // `compiled do` loop variable, or a dispatch parameter) is substituted.
 //
 // The parser writes each hole as `value.showValue` (parser.cxx's
-// kShowMethod); a String shows as its own text, so that call is looked
+// kShowFunction); a String shows as its own text, so that call is looked
 // through.
 auto holeValue(const ast::Expr& hole) -> const ast::Expr* {
-    const auto* call = std::get_if<ast::MethodCall>(&hole.kind);
-    if (call && call->method == "showValue" && call->receiver && call->args.empty() &&
+    const auto* call = std::get_if<ast::DotCall>(&hole.kind);
+    if (call && call->name == "showValue" && call->receiver && call->args.empty() &&
         call->namedArgs.empty() && !call->block) {
         return call->receiver.get();
     }
@@ -1398,8 +1398,8 @@ struct EmbedFolder {
         if (!slot) {
             return false;
         }
-        const auto* call = std::get_if<ast::MethodCall>(&slot->kind);
-        if (!call || call->method != names::kEmbedFunction || !call->receiver ||
+        const auto* call = std::get_if<ast::DotCall>(&slot->kind);
+        if (!call || call->name != names::kEmbedFunction || !call->receiver ||
             !isKexReceiver(*call->receiver)) {
             return false;
         }
@@ -1429,7 +1429,7 @@ struct EmbedFolder {
     }
 };
 
-// Runs EmbedFolder over the whole program — every function, `make` method
+// Runs EmbedFolder over the whole program — every function, `make` function
 // and `main` body, inside a `compiled do` block or not. Deliberately NOT
 // gated behind whether the program has any `compiled` block at all: embed
 // folding is unconditional, unlike everything below it in this file.
@@ -1498,8 +1498,8 @@ auto findDispatchEmbed(
         if (found || !slot) {
             return found.has_value();
         }
-        auto* call = std::get_if<ast::MethodCall>(&slot->kind);
-        if (!call || call->method != names::kEmbedFunction || !call->receiver ||
+        auto* call = std::get_if<ast::DotCall>(&slot->kind);
+        if (!call || call->name != names::kEmbedFunction || !call->receiver ||
             !EmbedFolder::isKexReceiver(*call->receiver) || call->args.size() != 1 ||
             !call->args[0]) {
             return false;
@@ -2040,9 +2040,9 @@ auto scanTemplateSourceUncached(
     receiver.kind = ast::UpperIdentifier{"Template"};
     ast::Expr callExpr;
     {
-        ast::MethodCall call;
+        ast::DotCall call;
         call.receiver = std::make_unique<ast::Expr>(std::move(receiver));
-        call.method = "scan";
+        call.name = "scan";
         call.args.push_back(std::make_unique<ast::Expr>(std::move(sourceLit)));
         call.parenthesized = true;
         callExpr.kind = std::move(call);
@@ -2352,9 +2352,9 @@ struct Lowerer {
     auto showWrap(ast::ExprPtr expr) const -> ast::ExprPtr {
         auto call = std::make_unique<ast::Expr>();
         call->location = blame;
-        ast::MethodCall mc;
+        ast::DotCall mc;
         mc.receiver = std::move(expr);
-        mc.method = "showValue";
+        mc.name = "showValue";
         call->kind = std::move(mc);
         return call;
     }
@@ -2365,9 +2365,9 @@ struct Lowerer {
         receiver->kind = ast::UpperIdentifier{"Template"};
         auto call = std::make_unique<ast::Expr>();
         call->location = blame;
-        ast::MethodCall mc;
+        ast::DotCall mc;
         mc.receiver = std::move(receiver);
-        mc.method = "escapeHtml";
+        mc.name = "escapeHtml";
         mc.parenthesized = true;
         mc.args.push_back(std::move(expr));
         call->kind = std::move(mc);
@@ -2620,7 +2620,7 @@ struct Lowerer {
 
                     bool attached = false;
                     if (prefix) {
-                        if (auto* mc = std::get_if<ast::MethodCall>(&prefix->kind)) {
+                        if (auto* mc = std::get_if<ast::DotCall>(&prefix->kind)) {
                             mc->block = std::move(lambdaExpr);
                             attached = true;
                         } else if (auto* fc = std::get_if<ast::FunctionCall>(&prefix->kind)) {
@@ -2639,9 +2639,9 @@ struct Lowerer {
 
                     auto join = std::make_unique<ast::Expr>();
                     join->location = blame;
-                    ast::MethodCall joinCall;
+                    ast::DotCall joinCall;
                     joinCall.receiver = std::move(prefix);
-                    joinCall.method = "join";
+                    joinCall.name = "join";
                     joinCall.parenthesized = true;
                     joinCall.args.push_back(stringLiteral(""));
                     join->kind = std::move(joinCall);
@@ -2820,14 +2820,14 @@ struct TemplateCallFolder {
         if (!slot) {
             return false;
         }
-        auto* call = std::get_if<ast::MethodCall>(&slot->kind);
+        auto* call = std::get_if<ast::DotCall>(&slot->kind);
         if (!call || !call->receiver || !isTemplateReceiver(*call->receiver)) {
             return false;
         }
         bool htmlMode;
-        if (call->method == "text") {
+        if (call->name == "text") {
             htmlMode = false;
-        } else if (call->method == "html") {
+        } else if (call->name == "html") {
             htmlMode = true;
         } else {
             return false;
@@ -2835,7 +2835,7 @@ struct TemplateCallFolder {
 
         if (call->args.size() != 1 || !call->namedArgs.empty() || call->block) {
             addError(
-                diagnostics, slot->location, diag::Code::TemplateArity, {{"method", call->method}});
+                diagnostics, slot->location, diag::Code::TemplateArity, {{"function", call->name}});
             ok = false;
             return true;
         }
@@ -2843,7 +2843,7 @@ struct TemplateCallFolder {
         if (!known) {
             addError(
                 diagnostics, slot->location, diag::Code::TemplateSourceNotKnown,
-                {{"method", call->method}});
+                {{"function", call->name}});
             ok = false;
             return true;
         }
@@ -2861,7 +2861,7 @@ struct TemplateCallFolder {
 };
 
 // Runs TemplateCallFolder over the whole program, exactly like foldEmbeds:
-// every function/`make` method/`main` body, `compiled do` or not,
+// every function/`make` function/`main` body, `compiled do` or not,
 // unconditional on the program having any `compiled` block at all.
 // Every file is expanded on its own — a dependency module before it is merged
 // into the entry program (see resolveBeamDeps) — so a counter alone would name
@@ -2961,7 +2961,7 @@ struct ChainCollapser {
             out = upper->name;
             return true;
         }
-        const auto* call = std::get_if<ast::MethodCall>(&expr.kind);
+        const auto* call = std::get_if<ast::DotCall>(&expr.kind);
         if (!call || !call->receiver || !call->args.empty() || !call->namedArgs.empty() ||
             call->block || call->parenthesized) {
             return false;
@@ -2969,7 +2969,7 @@ struct ChainCollapser {
         if (!qualifierPath(*call->receiver, out)) {
             return false;
         }
-        out += "." + call->method;
+        out += "." + call->name;
         return true;
     }
 
@@ -3076,15 +3076,15 @@ struct ChainCollapser {
                 } else if constexpr (std::is_same_v<T, ast::UnaryOp>) {
                     return node.operand && isStatic(*node.operand);
                 } else if constexpr (
-                    std::is_same_v<T, ast::MethodCall> || std::is_same_v<T, ast::FunctionCall>) {
+                    std::is_same_v<T, ast::DotCall> || std::is_same_v<T, ast::FunctionCall>) {
                     // `id.as(String)` only retags, statically: what it holds
                     // is what `id` holds, so it is known when `id` is. The
                     // argument names a type, not a runtime value.
-                    if constexpr (std::is_same_v<T, ast::MethodCall>) {
+                    if constexpr (std::is_same_v<T, ast::DotCall>) {
                         if (node.reifiedConstructor) {
                             return allStatic(node.args);
                         }
-                        if (node.method == "as" && node.receiver && node.args.size() == 1 &&
+                        if (node.name == "as" && node.receiver && node.args.size() == 1 &&
                             node.namedArgs.empty() && !node.block && node.args[0] &&
                             std::holds_alternative<ast::UpperIdentifier>(node.args[0]->kind)) {
                             return isStatic(*node.receiver);
@@ -3101,15 +3101,15 @@ struct ChainCollapser {
     }
 
     auto isCollapsible(const ast::Expr& expr) const -> bool {
-        if (const auto* call = std::get_if<ast::MethodCall>(&expr.kind)) {
+        if (const auto* call = std::get_if<ast::DotCall>(&expr.kind)) {
             if (call->block || !call->receiver) {
                 return false;
             }
             std::string owner;
             const bool qualified = qualifierPath(*call->receiver, owner);
             const bool isCompiled =
-                qualified ? compiled.qualified.count(qualifiedName(owner, call->method)) > 0
-                          : compiled.methods.count(call->method) > 0;
+                qualified ? compiled.qualified.count(qualifiedName(owner, call->name)) > 0
+                          : compiled.makeFunctions.count(call->name) > 0;
             if (!isCompiled) {
                 return false;
             }
@@ -3349,7 +3349,7 @@ auto compiledNamesInFile(const std::string& path) -> const CompiledNames& {
 // collapses here too, not only in the file that declares it. A module's
 // `Mod::fn` is known by its full name, by `Alias::fn` under `as: Alias`, and
 // as a bare `fn` where `using Mod` brings it in unqualified — every name, or
-// those `only:` names, less the `except:` ones. Methods of a compiled `make`
+// those `only:` names, less the `except:` ones. Functions of a compiled `make`
 // are found by their receiver, wherever it was made, so they come as they are.
 //
 // Only recognition is widened. The sandbox already loads a used module from
@@ -3393,7 +3393,7 @@ auto addImportedCompiledNames(
                 into.functions.insert(bare);
             }
         }
-        into.methods.insert(theirs.methods.begin(), theirs.methods.end());
+        into.makeFunctions.insert(theirs.makeFunctions.begin(), theirs.makeFunctions.end());
     };
 
     auto scan = [&](auto&& self, const auto& items, const std::string& scope) -> void {
@@ -3421,7 +3421,7 @@ auto addImportedCompiledNames(
     std::unordered_map<std::string, std::optional<module::Resolution>> owners;
     Substituter finder{none, unused, {}, {}, {}};
     finder.onSlot = [&](ast::ExprPtr& slot) {
-        const auto* call = std::get_if<ast::MethodCall>(&slot->kind);
+        const auto* call = std::get_if<ast::DotCall>(&slot->kind);
         std::string owner;
         if (call && call->receiver && finder.qualifierPath(*call->receiver, owner)) {
             auto [cached, fresh] = owners.try_emplace(owner);
@@ -3429,9 +3429,9 @@ auto addImportedCompiledNames(
                 cached->second = resolver.resolve(owner, "");
             }
             if (const auto& resolved = cached->second) {
-                const auto identity = qualifiedName(resolved->moduleName, call->method);
+                const auto identity = qualifiedName(resolved->moduleName, call->name);
                 if (constructorsInFile(resolved->path).count(identity)) {
-                    into.qualified.insert(qualifiedName(owner, call->method));
+                    into.qualified.insert(qualifiedName(owner, call->name));
                 }
             }
         }
@@ -4098,12 +4098,12 @@ auto canonicalFiles(const std::set<std::string>& files) -> std::set<std::string>
 
 // Is this a call a compiled builder answers?
 auto callsBuilder(const ast::Expr& expr, const CompiledNames& compiled) -> bool {
-    if (const auto* call = std::get_if<ast::MethodCall>(&expr.kind)) {
+    if (const auto* call = std::get_if<ast::DotCall>(&expr.kind)) {
         std::string owner;
         if (call->receiver && ChainCollapser::qualifierPath(*call->receiver, owner)) {
-            return compiled.qualified.count(qualifiedName(owner, call->method)) > 0;
+            return compiled.qualified.count(qualifiedName(owner, call->name)) > 0;
         }
-        return compiled.methods.count(call->method) > 0;
+        return compiled.makeFunctions.count(call->name) > 0;
     }
     if (const auto* call = std::get_if<ast::FunctionCall>(&expr.kind)) {
         const auto dot = call->name.rfind('.');
@@ -4206,8 +4206,7 @@ auto spreadMapBindings(std::vector<ast::ExprPtr>& body, const CompiledNames& com
                             rebound = true;
                         }
                     } else if constexpr (
-                        std::is_same_v<T, ast::MethodCall> ||
-                        std::is_same_v<T, ast::FunctionCall>) {
+                        std::is_same_v<T, ast::DotCall> || std::is_same_v<T, ast::FunctionCall>) {
                         if (callsBuilder(*slot, compiled)) {
                             for (auto& arg : node.args) {
                                 if (arg && isNamed(*arg, name)) {
@@ -4395,7 +4394,7 @@ auto collapseChains(ast::Program& program, const ExpandOptions& options) -> void
                     return true;
                 }
             }
-            for (const auto& name : compiled.methods) {
+            for (const auto& name : compiled.makeFunctions) {
                 if (text.find(name) != std::string::npos) {
                     return true;
                 }
@@ -5272,7 +5271,7 @@ auto importConstants(
         Substituter finder{none, unused, {}, {}, {}};
         std::string currentScope;
         finder.onSlot = [&](ast::ExprPtr& slot) {
-            const auto* call = std::get_if<ast::MethodCall>(&slot->kind);
+            const auto* call = std::get_if<ast::DotCall>(&slot->kind);
             std::string owner;
             if (call && call->receiver && call->args.empty() && call->namedArgs.empty() &&
                 !call->block && finder.qualifierPath(*call->receiver, owner)) {
@@ -5623,7 +5622,7 @@ auto expand(
     }
 
     // Which scope does each generation template belong to? A `let %name(...)`
-    // inside `module M do compiled do ... end end` must produce a method OF M,
+    // inside `module M do compiled do ... end end` must produce a function OF M,
     // not a top-level function. The template pointer identifies its block, so
     // map it to the owning module before anything runs. Null means top level.
     std::unordered_map<const void*, ast::ModuleDef*> templateOwner;
@@ -5955,17 +5954,17 @@ auto expand(
             copy->target = std::make_unique<ast::TypeExpr>();
             copy->target->location = decl.location;
             copy->target->kind = ast::TypeName{{decl.name}};
-            // Same hygiene as a generated function, applied to every method:
+            // Same hygiene as a generated function, applied to every function:
             // the loop variables the bodies closed over do not exist at
-            // runtime, so they are baked in as literals. Each method's own
+            // runtime, so they are baked in as literals. Each function's own
             // parameters shadow them.
             Constants captured;
             for (const auto& [bound, value] : decl.bindings) {
                 captured.emplace(bound, value);
             }
-            // Replace the driver loops with the methods they declared, then
-            // apply hygiene to every method the block now has.
-            spliceNestedMethods(*copy, decl, diagnostics, ok);
+            // Replace the driver loops with the functions they declared, then
+            // apply hygiene to every function the block now has.
+            spliceNestedFunctions(*copy, decl, diagnostics, ok);
             Substituter scope{captured, diagnostics, {}, {}, {}, {}, {}, {&layouts}};
             substituteMakeBodies(*copy, scope, captured);
             if (into) {
@@ -6057,7 +6056,7 @@ auto expand(
     // After substitution, so the constants are already literals and "mentions a
     // lower-case name" is an exact test for "depends on something that only
     // exists at runtime" — but BEFORE the hoist below, which removes the
-    // `compiled` blocks that tell collapse which methods are its own. Getting
+    // `compiled` blocks that tell collapse which functions are its own. Getting
     // that order wrong disables the feature silently: `compiledNames` returns
     // an empty set and every chain is left alone.
     if (ok) {

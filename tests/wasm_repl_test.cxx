@@ -188,7 +188,7 @@ int main() {
 
         // An input runs on the checker's decisions, as in main.cxx's REPL: a
         // `Process.Shared` is an erased String at run time, and without them
-        // `site.put` went to String ("Undefined method: put for String").
+        // `site.put` went to String ("Undefined function: put for String").
         it("runs an input on the checker's decisions", []() {
             auto* session = kex_repl_create();
             eval(

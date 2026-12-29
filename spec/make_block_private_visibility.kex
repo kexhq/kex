@@ -2,7 +2,7 @@
 # (docs/modules.md). Nothing enforced it: the module-level `private do ... end`
 # stamped its symbols unexported, the identical branch inside a `make` block
 # collected the functions and dropped the visibility — and both backends erase
-# visibility entirely, so a private method was an ordinary function to them.
+# visibility entirely, so a private function was an ordinary one to them.
 # It travelled with the type into every importer, which is the OTHER half of
 # the inversion the report describes (kexhq/kex#281).
 module Shelf do
@@ -26,7 +26,7 @@ end
 module Reader do
   using Shelf
 
-  # A public method of another module's type is reachable.
+  # A public function of another module's type is reachable.
   let show(b: Shelf.Book) = b.display
 
   # ...and so is one declared outside any visibility block.

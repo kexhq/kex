@@ -1026,7 +1026,7 @@ foul callFormCase(seed: Integer, files: [String]) -> MutationCase? do
 end
 
 let callFormSites(source: String) -> [(String, String)] do
-  let texts = syntaxTexts(source, ["MethodCall"]).filter { |text| unique?(source, text) }
+  let texts = syntaxTexts(source, ["DotCall"]).filter { |text| unique?(source, text) }
   texts.into do |text|
     callAsFunction(source, text).map { |rewritten| (text, rewritten) }
   end
@@ -1082,7 +1082,7 @@ end
 
 let literalKinds -> [String] = ["IntLiteral", "StringLiteral"]
 
-let callKinds -> [String] = ["FunctionCall", "MethodCall"]
+let callKinds -> [String] = ["FunctionCall", "DotCall"]
 
 let mutations -> [Mutation] = [
   Mutation { name: "wrap in Just", kinds: literalKinds, rewrite: ~wrappedInJust },

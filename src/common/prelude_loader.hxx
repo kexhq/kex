@@ -99,7 +99,7 @@ inline auto standardLibraryModuleRoots() -> std::vector<std::string> {
 
 // `roots` without the standard library's: the project's own module roots.
 // A stdlib module is consulted through its compiled interface; merging its
-// SOURCE as well adds a second, unannotated candidate for every method it
+// SOURCE as well adds a second, unannotated candidate for every function it
 // defines (spec/typestate_survives_standin.kex). Merging is for the
 // project's modules, which have no interface yet.
 inline auto withoutStandardLibraryRoots(std::vector<std::string> roots)

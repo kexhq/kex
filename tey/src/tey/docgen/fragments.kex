@@ -156,7 +156,7 @@ module Tey.Docgen.Fragments do
       RecordDecl(entry) => Tey.Docgen.Html.receiverOrder(Tey.Docgen.Html.makesFor(entities, entry.name), entry.name).into { |m| functionToc(m.functions, m.target) }
       MakeDecl(entry) => functionToc(entry.functions, entry.target)
       TraitDecl(entry) => do
-        let (required, provided) = Tey.Docgen.Relations.traitMethods(model, entry)
+        let (required, provided) = Tey.Docgen.Relations.traitFunctions(model, entry)
         functionToc(required + provided, entry.qualifiedName)
       end
       ModuleDecl(entry) => do

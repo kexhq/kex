@@ -206,7 +206,7 @@ auto Parser::rejectReservedName(diag::Code code) -> void {
 // way through to a bare "Expected pattern" that named neither the keyword nor
 // the real problem. A keyword followed by `=` or `(` is unambiguously a
 // declaration NAME position — no pattern starts that way — so report it the
-// same way a `make` block's method already does.
+// same way a `make` block's function already does.
 auto Parser::rejectReservedBindingName() -> void {
     const auto name = peekNext().type;
     if (!isKeywordToken(name)) {
@@ -961,7 +961,7 @@ auto Parser::parseTraitDef() -> std::unique_ptr<ast::TraitDef> {
 
     while (!check(TokenType::End) && !atEnd()) {
         if (check(TokenType::Foul) && peekNext().type == TokenType::LowerIdent) {
-            // Peek ahead: `foul name :` → foul required method sig
+            // Peek ahead: `foul name :` → foul required function sig
             //             `foul name(` or `foul name do` → foul default impl
             size_t saved = m_pos;
             advance(); // consume foul
@@ -982,7 +982,7 @@ auto Parser::parseTraitDef() -> std::unique_ptr<ast::TraitDef> {
             check(TokenType::LowerIdent) || isOverloadableOperator(peek().type) ||
             (isKeywordToken(peek().type) && (peekNext().type == TokenType::Colon ||
                                              peekNext().type == TokenType::TypeAnnotation))) {
-            // Required method signature: `methodName : type`, or an operator's,
+            // Required function signature: `functionName : type`, or an operator's,
             // `+ :> This -> This`, as a make block declares one. A keyword may
             // name one, as in a make block (Applicable's `mapWith`).
             def->body.push_back(parseTypeAnnotation());
@@ -1014,9 +1014,9 @@ auto Parser::parseMakeDef() -> std::unique_ptr<ast::MakeDef> {
     // reserved; `&` joins traits on one variable.
     parseTypeBounds(def->typeParamBounds, def->typeParamBoundLocations);
     def->target = parseTypeExpr();
-    // `make T do ... end` attaches methods to a type parameter, which names no
+    // `make T do ... end` attaches functions to a type parameter, which names no
     // type at all. Caught here rather than left to the checker, where it
-    // surfaces as methods that silently belong to nothing.
+    // surfaces as functions that silently belong to nothing.
     if (def->target) {
         if (auto* named = std::get_if<ast::TypeName>(&def->target->kind);
             named && named->parts.size() == 1) {
@@ -1168,7 +1168,7 @@ auto Parser::parseMakeBody(ast::MakeDef& into, bool allowDrivers) -> void {
                 (peekNext().type == TokenType::Colon ||
                  peekNext().type == TokenType::TypeAnnotation)) {
                 // `+ :> Set<A> -> Set<A>` — an operator overload's contract, written
-                // the same way an ordinary method's is. The `:`/`:>` lookahead keeps
+                // the same way an ordinary function's is. The `:`/`:>` lookahead keeps
                 // this from swallowing a driver body's own use of a leading operator.
                 def->body.push_back(parseTypeAnnotation());
             } else if (allowDrivers) {
@@ -1178,14 +1178,14 @@ auto Parser::parseMakeBody(ast::MakeDef& into, bool allowDrivers) -> void {
                 // reports "Unexpected token in make body" as before.
                 def->body.push_back(parseExpr());
             } else {
-                rejectReservedName(diag::Code::ReservedWordAsMethodName);
+                rejectReservedName(diag::Code::ReservedWordAsMakeFunctionName);
                 error(
                     diag::Code::UnexpectedTokenInMakeBody,
                     {{"token", std::string(tokenTypeName(peek().type))}});
             }
         } catch (const ParseError&) {
             // Diagnostic already recorded. Recover inside the make body: unwinding
-            // to the top level makes every remaining method read as a stray token,
+            // to the top level makes every remaining function read as a stray token,
             // so one bad declaration reported a screenful of unrelated errors.
             const int before = m_pos;
             syncToStatement();
@@ -1549,7 +1549,7 @@ auto Parser::parseParam() -> ast::Param {
 
 // The operator set `let`/`foul` function definitions accept as a name
 // (see parseFunctionDef) — kept in sync so an operator overload's contract
-// can be declared the same way an ordinary method's is (grammar.ebnf's
+// can be declared the same way an ordinary function's is (grammar.ebnf's
 // `binary_op TYPE_ANNOTATION type_expr` / `binary_op COLON type_expr`).
 auto Parser::isOverloadableOperator(TokenType type) -> bool {
     switch (type) {
@@ -1902,7 +1902,7 @@ auto Parser::parseExpr() -> ast::ExprPtr {
         // So is a mutating call, which rebinds its receiver: `xs.push!(n) if
         // n > 1` in a block failed on the BEAM, whose lowering rebinds only a
         // `!` call in statement position.
-        const auto* call = std::get_if<ast::MethodCall>(&expr->kind);
+        const auto* call = std::get_if<ast::DotCall>(&expr->kind);
         if (std::holds_alternative<ast::AssignExpr>(expr->kind) || (call && call->mutating)) {
             auto guarded = std::make_unique<ast::Expr>();
             guarded->location = expr->location;
@@ -2040,8 +2040,7 @@ auto Parser::parseAssignment() -> ast::ExprPtr {
             for (const auto& field : path) {
                 auto access = std::make_unique<ast::Expr>();
                 access->location = loc;
-                access->kind =
-                    ast::MethodCall{std::move(target), field, {}, {}, std::nullopt, false};
+                access->kind = ast::DotCall{std::move(target), field, {}, {}, std::nullopt, false};
                 target = std::move(access);
             }
             auto combined = std::make_unique<ast::Expr>();
@@ -2247,8 +2246,8 @@ auto Parser::parsePostfix() -> ast::ExprPtr {
 }
 
 // A module path is a bare `Module` or a dotted chain of capitalised segments
-// (`A.B.C`), which the postfix parser represents as nested `MethodCall`s with
-// upper-case method names, no arguments, and no block. Used to decide whether
+// (`A.B.C`), which the postfix parser represents as nested `DotCall`s with
+// upper-case function names, no arguments, and no block. Used to decide whether
 // `X.tag`body`` is a module-qualified tagged literal rather than member access.
 static auto isModulePathExpr(const ast::Expr* e) -> bool {
     if (!e) {
@@ -2257,9 +2256,9 @@ static auto isModulePathExpr(const ast::Expr* e) -> bool {
     if (std::holds_alternative<ast::UpperIdentifier>(e->kind)) {
         return true;
     }
-    if (auto* mc = std::get_if<ast::MethodCall>(&e->kind)) {
+    if (auto* mc = std::get_if<ast::DotCall>(&e->kind)) {
         if (!mc->args.empty() || !mc->namedArgs.empty() || mc->block || mc->mutating ||
-            mc->method.empty() || !(mc->method[0] >= 'A' && mc->method[0] <= 'Z')) {
+            mc->name.empty() || !(mc->name[0] >= 'A' && mc->name[0] <= 'Z')) {
             return false;
         }
         return isModulePathExpr(mc->receiver.get());
@@ -2283,7 +2282,7 @@ auto Parser::parsePostfixTail(ast::ExprPtr expr) -> ast::ExprPtr {
         }
     };
     while (true) {
-        // Skip newlines if followed by . (method chaining across lines)
+        // Skip newlines if followed by . (function chaining across lines)
         if (check(TokenType::Newline)) {
             auto savedPos = m_pos;
             skipNewlines();
@@ -2292,7 +2291,7 @@ auto Parser::parsePostfixTail(ast::ExprPtr expr) -> ast::ExprPtr {
             }
         }
 
-        // Method call: expr.method or expr.method(args) or expr.method!
+        // Dot call: expr.name or expr.function(args) or expr.name!
         // Also handles module access: Mod.Sub.func
         if (match(TokenType::Dot)) {
             // .try — postfix unwrap
@@ -2307,28 +2306,28 @@ auto Parser::parsePostfixTail(ast::ExprPtr expr) -> ast::ExprPtr {
                 continue;
             }
 
-            // Any keyword names a method here: nothing else can follow `.`, so
+            // Any keyword names a function here: nothing else can follow `.`, so
             // `insert.record(row)` is unambiguous (kexhq/kex#508).
             if (!check(TokenType::LowerIdent) && !check(TokenType::UpperIdent) &&
                 !isKeywordToken(peek().type)) {
-                error(diag::Code::ExpectedMethodOrModuleNameAfterDot);
+                error(diag::Code::ExpectedFunctionOrModuleNameAfterDot);
             }
-            auto methodTok = advance();
-            auto method = methodTok.value;
+            auto functionTok = advance();
+            auto function = functionTok.value;
 
             // Module-qualified tagged literal: `Number.format`#.00`` is the call
             // `Number.format(parts, values)`, so the tag resolves in that module
             // like any other `Number.x`, and its validator is that module's
             // `validateFormat` (`Number`'s lives in TaggedValidation; see
             // tag_validator.cxx). Requires adjacency (no space before the
-            // backtick) and a module-path receiver, so ordinary `mod.method`
+            // backtick) and a module-path receiver, so ordinary `mod.name`
             // access is untouched.
-            if (methodTok.type == TokenType::LowerIdent &&
+            if (functionTok.type == TokenType::LowerIdent &&
                 (check(TokenType::RawString) || check(TokenType::InterpolatedRawString)) &&
-                methodTok.endOffset == peek().startOffset && isModulePathExpr(expr.get())) {
+                functionTok.endOffset == peek().startOffset && isModulePathExpr(expr.get())) {
                 auto body = advance();
                 auto literal = std::make_shared<ast::TaggedLiteral>();
-                literal->tag = method;
+                literal->tag = function;
                 literal->interpolating = body.type == TokenType::InterpolatedRawString;
                 literal->bodyStartOffset = body.startOffset;
                 literal->bodyEndOffset = body.endOffset;
@@ -2353,9 +2352,9 @@ auto Parser::parsePostfixTail(ast::ExprPtr expr) -> ast::ExprPtr {
                     text->kind = ast::StringLiteral{part, false, {}, {}};
                     parts.push_back(std::move(text));
                 }
-                ast::MethodCall call;
+                ast::DotCall call;
                 call.receiver = std::move(expr);
-                call.method = method;
+                call.name = function;
                 call.args.push_back(listOf(std::move(parts), false));
                 call.args.push_back(listOf(std::move(values), true));
                 call.parenthesized = true;
@@ -2392,7 +2391,7 @@ auto Parser::parsePostfixTail(ast::ExprPtr expr) -> ast::ExprPtr {
                             advance(); // :
                             namedArgs.push_back({name, parseExpr()});
                         } else if (
-                            (method == "to" || method == "as") && args.empty() &&
+                            (function == "to" || function == "as") && args.empty() &&
                             !toArgumentIsValue() &&
                             (check(TokenType::UpperIdent) ||
                              (check(TokenType::LBracket) &&
@@ -2437,7 +2436,7 @@ auto Parser::parsePostfixTail(ast::ExprPtr expr) -> ast::ExprPtr {
                 }
                 expect(TokenType::RParen, diag::Code::ExpectedRParenAfterArguments);
             } else if (
-                methodTok.type == TokenType::LowerIdent && !m_noDoBlocks && isAtExprStart() &&
+                functionTok.type == TokenType::LowerIdent && !m_noDoBlocks && isAtExprStart() &&
                 !check(TokenType::Do) && !check(TokenType::LBrace) && hasDoBeforeNewline()) {
                 // Qualified call with bare arguments (no parens): `Mod.name a, k: v
                 // do...end`. Same rule as the unqualified form in parsePrimary — only
@@ -2464,7 +2463,7 @@ auto Parser::parsePostfixTail(ast::ExprPtr expr) -> ast::ExprPtr {
             }
 
             if (!hasParens && args.empty() && namedArgs.empty()) {
-                refuseBareArguments(method);
+                refuseBareArguments(function);
             }
 
             // Block argument
@@ -2476,10 +2475,10 @@ auto Parser::parsePostfixTail(ast::ExprPtr expr) -> ast::ExprPtr {
 
             holds(args);
             call->kind =
-                ast::MethodCall{std::move(expr),  method,   std::move(args), std::move(namedArgs),
-                                std::move(block), mutating, hasParens};
-            std::get<ast::MethodCall>(call->kind).targetType = std::move(targetType);
-            std::get<ast::MethodCall>(call->kind).methodLocation = methodTok.location;
+                ast::DotCall{std::move(expr),  function, std::move(args), std::move(namedArgs),
+                             std::move(block), mutating, hasParens};
+            std::get<ast::DotCall>(call->kind).targetType = std::move(targetType);
+            std::get<ast::DotCall>(call->kind).nameLocation = functionTok.location;
             expr = linked(std::move(call));
             continue;
         }
@@ -2492,18 +2491,18 @@ auto Parser::parsePostfixTail(ast::ExprPtr expr) -> ast::ExprPtr {
             auto call = std::make_unique<ast::Expr>();
             call->location = currentLocation();
             call->location.startOffset = expr->location.startOffset;
-            // Desugar to method call: expr.get(key)
+            // Desugar to dot call: expr.get(key)
             std::vector<ast::ExprPtr> args;
             args.push_back(std::move(key));
             holds(args);
             call->kind =
-                ast::MethodCall{std::move(expr), "get", std::move(args), {}, std::nullopt, false};
+                ast::DotCall{std::move(expr), "get", std::move(args), {}, std::nullopt, false};
             expr = linked(std::move(call));
             continue;
         }
 
         // Direct call on an arbitrary expression's result: expr(args). Only a
-        // NAME can head a FunctionCall (`f(x)`) or a receiver.method a MethodCall
+        // NAME can head a FunctionCall (`f(x)`) or a receiver.name a DotCall
         // — neither has a slot for "the callee is this whole expression" — so
         // `g(~id)(10)` desugars to a hidden local bound to the callee, called by
         // that name, reusing the call-a-local-function-value path that already
@@ -2596,7 +2595,7 @@ auto Parser::parsePostfixTail(ast::ExprPtr expr) -> ast::ExprPtr {
 // (`regex$` escapes per character, a `sql$` tag would bind parameters), so
 // rendering them to text here would destroy what the tag ABI exists for.
 namespace {
-constexpr const char* kShowMethod = "showValue";
+constexpr const char* kShowFunction = "showValue";
 
 // A hole that is the only thing on its line stands for a block, not for a
 // word: whatever it holds should land at the hole's own column. Only line
@@ -2644,11 +2643,11 @@ auto alignBlockHoles(
 
         auto call = std::make_unique<ast::Expr>();
         call->location = at;
-        ast::MethodCall method;
-        method.receiver = std::move(values[index]);
-        method.method = "indentRest";
-        method.args.push_back(std::move(prefix));
-        call->kind = std::move(method);
+        ast::DotCall function;
+        function.receiver = std::move(values[index]);
+        function.name = "indentRest";
+        function.args.push_back(std::move(prefix));
+        call->kind = std::move(function);
         values[index] = std::move(call);
     }
 }
@@ -2660,10 +2659,10 @@ auto wrapInShowCalls(std::vector<ast::ExprPtr>& values, const SourceLocation& at
         }
         auto call = std::make_unique<ast::Expr>();
         call->location = at;
-        ast::MethodCall method;
-        method.receiver = std::move(value);
-        method.method = kShowMethod;
-        call->kind = std::move(method);
+        ast::DotCall function;
+        function.receiver = std::move(value);
+        function.name = kShowFunction;
+        call->kind = std::move(function);
         value = std::move(call);
     }
 }
@@ -2913,7 +2912,7 @@ auto Parser::parsePrimary() -> ast::ExprPtr {
         return expr;
     }
 
-    // @field / @method(args) — shorthand for this.field / this.method(args),
+    // @field / @function(args) — shorthand for this.field / this.function(args),
     // for use inside make/record functions.
     if (check(TokenType::At) &&
         (peekNext().type == TokenType::LowerIdent || peekNext().type == TokenType::Timeout ||
@@ -2947,13 +2946,13 @@ auto Parser::parsePrimary() -> ast::ExprPtr {
             expect(TokenType::RParen, diag::Code::ExpectedRParenAfterArguments);
         }
 
-        expr->kind = ast::MethodCall{std::move(thisExpr),  name,         std::move(args),
-                                     std::move(namedArgs), std::nullopt, false};
-        std::get<ast::MethodCall>(expr->kind).methodLocation = nameLocation;
+        expr->kind = ast::DotCall{std::move(thisExpr),  name,         std::move(args),
+                                  std::move(namedArgs), std::nullopt, false};
+        std::get<ast::DotCall>(expr->kind).nameLocation = nameLocation;
         return expr;
     }
 
-    // Receiver shorthand: &.method
+    // Receiver shorthand: &.function
     if (check(TokenType::Amp)) {
         return parseShorthandLambda();
     }
@@ -4292,7 +4291,7 @@ auto Parser::parseLambda() -> ast::ExprPtr {
 }
 
 // Every binary operator that can be named as a value — `~(op)` curries any of
-// these, and `&.op` takes one as a method name.
+// these, and `&.op` takes one as a function name.
 static auto isOperatorToken(TokenType t) -> bool {
     switch (t) {
         case TokenType::Plus:
@@ -4323,16 +4322,16 @@ auto Parser::parseShorthandLambda() -> ast::ExprPtr {
         if (check(TokenType::LowerIdent)) {
             name = advance().value;
         } else if (isOperatorToken(peek().type)) {
-            // `&.` names a method; operators are captured with `~(op)`, which
+            // `&.` names a function; operators are captured with `~(op)`, which
             // covers both spellings: `&.+ 1` → `~(+)(1)`, `&.+` → `~(+)`.
             auto opName = std::string(tokenTypeName(peek().type));
             error(diag::Code::OperatorAfterAmpDot, {{"op", opName}});
         } else {
-            error(diag::Code::ExpectedMethodNameAfterAmpDot);
+            error(diag::Code::ExpectedFunctionNameAfterAmpDot);
         }
         std::vector<ast::ExprPtr> args;
 
-        auto kind = ast::ShorthandLambda::Kind::Method;
+        auto kind = ast::ShorthandLambda::Kind::Function;
         if (match(TokenType::LParen)) {
             if (!check(TokenType::RParen)) {
                 do {
@@ -4340,13 +4339,13 @@ auto Parser::parseShorthandLambda() -> ast::ExprPtr {
                 } while (match(TokenType::Comma));
             }
             expect(TokenType::RParen, diag::Code::ExpectedToken, {{"expected", "')'"}});
-            kind = ast::ShorthandLambda::Kind::MethodWithArgs;
+            kind = ast::ShorthandLambda::Kind::FunctionWithArgs;
         } else if (isAtExprStart()) {
             // Operator with inline arg: &.+ 1 or &.+ "hello"
             args.push_back(parsePrimary());
-            kind = ast::ShorthandLambda::Kind::MethodWithArgs;
+            kind = ast::ShorthandLambda::Kind::FunctionWithArgs;
         }
-        // What it means: `{ |__shorthand| __shorthand.method(args) }`, and a
+        // What it means: `{ |__shorthand| __shorthand.function(args) }`, and a
         // continuation belongs inside it: `&.to(String).or("")` is
         // `{ |__shorthand| __shorthand.to(String).or("") }`.
         constexpr const char* paramName = "__shorthand";
@@ -4355,9 +4354,9 @@ auto Parser::parseShorthandLambda() -> ast::ExprPtr {
         receiver->kind = ast::Identifier{paramName};
         auto firstCall = std::make_unique<ast::Expr>();
         firstCall->location = expr->location;
-        ast::MethodCall call;
+        ast::DotCall call;
         call.receiver = std::move(receiver);
-        call.method = name;
+        call.name = name;
         call.args = std::move(args);
         firstCall->kind = std::move(call);
         const bool chained = check(TokenType::Dot);
@@ -4378,7 +4377,7 @@ auto Parser::parseShorthandLambda() -> ast::ExprPtr {
         return expr;
     }
 
-    // `&` is receiver shorthand only — `&.method`. Capturing a named function
+    // `&` is receiver shorthand only — `&.function`. Capturing a named function
     // or an operator is spelled with `~`, which also curries.
     if (check(TokenType::LowerIdent)) {
         error(diag::Code::AmpFunctionCapture, {{"name", std::string(peek().value)}});
@@ -4813,9 +4812,9 @@ auto Parser::parsePatternPrimary() -> ast::PatternPtr {
             for (std::size_t i = 1; i <= path.size(); ++i) {
                 auto member = std::make_unique<ast::Expr>();
                 member->location = loc;
-                ast::MethodCall read;
+                ast::DotCall read;
                 read.receiver = std::move(value);
-                read.method = i < path.size() ? path[i] : name;
+                read.name = i < path.size() ? path[i] : name;
                 member->kind = std::move(read);
                 value = std::move(member);
             }
@@ -5242,7 +5241,7 @@ auto Parser::parseCurryExpr() -> ast::ExprPtr {
 
     if (check(TokenType::UpperIdent) && peekNext().type == TokenType::Dot) {
         // ~Mod.fn — a module-qualified capture. Nested namespaces (~A.B.fn)
-        // join with '.', matching how MethodCall receivers are named.
+        // join with '.', matching how DotCall receivers are named.
         module = advance().value;
         while (match(TokenType::Dot)) {
             if (check(TokenType::UpperIdent)) {
@@ -5292,9 +5291,9 @@ auto Parser::parseCurryExpr() -> ast::ExprPtr {
             } else {
                 auto access = std::make_unique<ast::Expr>();
                 access->location = segmentLocation;
-                ast::MethodCall call;
+                ast::DotCall call;
                 call.receiver = std::move(receiver);
-                call.method = std::move(name);
+                call.name = std::move(name);
                 access->kind = std::move(call);
                 receiver = std::move(access);
             }

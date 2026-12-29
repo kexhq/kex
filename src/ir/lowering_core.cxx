@@ -1,4 +1,4 @@
-// core methods of Lowering, out of line (see lowering.hxx).
+// core functions of Lowering, out of line (see lowering.hxx).
 #include "lowering.hxx"
 #include "../ast/function_groups.hxx"
 #include "../common/name_case.hxx"
@@ -18,7 +18,7 @@ namespace kex::ir {
 // layout for.
 auto Lowering::traitIdentityOf(const std::string& written) const -> std::string {
     auto trait = hir->traitWrittenAs(currentModulePath, written);
-    return traitMethods.count(trait) ? trait : std::string{};
+    return traitFunctions.count(trait) ? trait : std::string{};
 }
 
 // The identities the checker gives the types a module declares, by the names
@@ -33,18 +33,18 @@ auto ownTypeIdentities(
     return identities;
 }
 
-auto methodSignatureTypes(
-    const hir::Program& hir, const ast::FunctionDef& method, const std::string& receiver)
+auto functionSignatureTypes(
+    const hir::Program& hir, const ast::FunctionDef& function, const std::string& receiver)
     -> std::vector<std::string> {
     std::vector<std::string> types{receiver};
-    if (method.clauses.empty()) {
+    if (function.clauses.empty()) {
         return types;
     }
     // A receiver matched in place (`let or(@None, default: X)`) is the
     // receiver, already first: listed again, it made the signature one longer
-    // than the method's arity, and its argument dispatcher skipped every
+    // than the function's arity, and its argument dispatcher skipped every
     // overload, so the merged function took their clauses unguarded.
-    const auto& clause = method.clauses.front();
+    const auto& clause = function.clauses.front();
     const std::size_t first = ast::takesReceiverPattern(clause) ? 1 : 0;
     for (std::size_t i = first; i < clause.params.size(); ++i) {
         const auto& param = clause.params[i];
@@ -197,7 +197,7 @@ auto Lowering::locateCapture(ExprPtr lowered, const SourceLocation* at) -> ExprP
 // target is a capability.
 auto Lowering::capabilityDispatchLowered(
     const std::string& capability,
-    const std::string& method,
+    const std::string& function,
     std::vector<ExprPtr> loweredArgs,
     std::vector<Binding>& binds,
     const std::function<ExprPtr(std::vector<ExprPtr>)>& directCall,
@@ -251,13 +251,13 @@ auto Lowering::capabilityDispatchLowered(
     passedList->node = MakeList{std::move(passed), std::nullopt};
     std::vector<ExprPtr> dispatchArgs;
     dispatchArgs.push_back(var(impl));
-    dispatchArgs.push_back(lit(LitKind::String, method));
+    dispatchArgs.push_back(lit(LitKind::String, function));
     dispatchArgs.push_back(std::move(passedList));
     if (!overloadKey.empty()) {
         dispatchArgs.push_back(lit(LitKind::String, overloadKey));
     }
     const int dispatchArity = static_cast<int>(dispatchArgs.size());
-    replaced.body = callE("kex_io", "dispatch_method", dispatchArity, std::move(dispatchArgs));
+    replaced.body = callE("kex_io", "dispatch_function", dispatchArity, std::move(dispatchArgs));
     m.clauses.push_back(std::move(replaced));
 
     auto chosen = std::make_unique<Expr>();
@@ -271,7 +271,7 @@ auto Lowering::isCapabilityModule(const std::string& name) const -> bool {
            (externalModules && externalModules->capabilityModules.count(name) > 0);
 }
 
-// Is `method` part of `capability`'s substitutable INTERFACE? Only its
+// Is `function` part of `capability`'s substitutable INTERFACE? Only its
 // `foul` members are — a pure member performs no effect, so there is
 // nothing to replace, and routing it through the substitution dispatch
 // actively breaks it: that dispatch passes the source arguments only, so
@@ -279,7 +279,7 @@ auto Lowering::isCapabilityModule(const std::string& name) const -> bool {
 // needs and rendered structurally instead of calling the user's
 // `inspectValue` (kexhq/kex#143).
 auto Lowering::capabilityInterfaceHas(
-    const std::string& capability, const std::string& method) const -> bool {
+    const std::string& capability, const std::string& function) const -> bool {
     // `foulExports` records exactly the foul exports, one entry per
     // overload as `Module.member/arity` — which is the interface.
     if (externalModules && externalModules->capabilityModules.count(capability)) {
@@ -287,9 +287,9 @@ auto Lowering::capabilityInterfaceHas(
         // of the module beside it (`Vault.stored`) is a plain call.
         if (auto members = externalModules->capabilityMembers.find(capability);
             members != externalModules->capabilityMembers.end()) {
-            return members->second.count(method) > 0;
+            return members->second.count(function) > 0;
         }
-        const auto prefix = capability + "." + method + "/";
+        const auto prefix = capability + "." + function + "/";
         return std::any_of(
             externalModules->foulExports.begin(), externalModules->foulExports.end(),
             [&](const std::string& entry) { return entry.rfind(prefix, 0) == 0; });
@@ -301,9 +301,9 @@ auto Lowering::capabilityInterfaceHas(
     // `undef` (the replacement does not define them).
     if (capabilityModules.count(capability)) {
         if (auto members = capabilityMembers.find(capability); members != capabilityMembers.end()) {
-            return members->second.count(method) > 0;
+            return members->second.count(function) > 0;
         }
-        return foulFns.count(method) > 0;
+        return foulFns.count(function) > 0;
     }
     return true;
 }
@@ -419,10 +419,11 @@ auto Lowering::localCallExpr(const std::string& name, std::vector<ExprPtr> args)
     return e;
 }
 
-// Does `typeName`'s make block define `method` in this compilation unit?
-auto Lowering::ownsMethod(const std::string& typeName, const std::string& method) const -> bool {
-    auto owners = methodOwners.find(method);
-    if (owners == methodOwners.end()) {
+// Does `typeName`'s make block define `function` in this compilation unit?
+auto Lowering::ownsFunction(const std::string& typeName, const std::string& function) const
+    -> bool {
+    auto owners = makeFunctionOwners.find(function);
+    if (owners == makeFunctionOwners.end()) {
         return false;
     }
     return std::find(owners->second.begin(), owners->second.end(), typeName) !=
@@ -437,17 +438,17 @@ auto Lowering::localCall(const std::string& name, std::vector<ExprPtr> args) -> 
     return Call{"", name, arity, std::move(args), false};
 }
 
-// "Undefined method: m for T" with the receiver's runtime type, matching
+// "Undefined function: m for T" with the receiver's runtime type, matching
 // the walker exactly. The type has to be read at runtime (the reason this
 // call is unresolved is that lowering does not know it), so the message is
 // built as an iolist the same way the receiver dispatcher builds its own.
 // `hint` follows the receiver's type name in the message.
-auto Lowering::undefinedMethod(const std::string& method, ExprPtr receiver, const std::string& hint)
-    -> ExprPtr {
+auto Lowering::undefinedFunction(
+    const std::string& function, ExprPtr receiver, const std::string& hint) -> ExprPtr {
     const auto loc = faultPrefix();
     std::vector<ExprPtr> parts;
     parts.push_back(
-        lit(LitKind::String, loc + "runtime error: undefined function: " + method + " for "));
+        lit(LitKind::String, loc + "runtime error: undefined function: " + function + " for "));
     parts.push_back(callE("kex_io", "value_type_name", 1, one(std::move(receiver))));
     if (!hint.empty()) {
         parts.push_back(lit(LitKind::String, hint));
@@ -465,7 +466,7 @@ auto Lowering::undefinedMethod(const std::string& method, ExprPtr receiver, cons
 // walker's dispatch fallback does the same (kexhq/kex#176). The field is
 // read by name at runtime because lowering does not know the receiver's
 // type.
-auto Lowering::undefinedMethodOrField(const ast::MethodCall& n, ExprPtr receiver) -> ExprPtr {
+auto Lowering::undefinedFunctionOrField(const ast::DotCall& n, ExprPtr receiver) -> ExprPtr {
     const auto loc = faultPrefix();
     std::vector<Binding> binds;
     std::vector<ExprPtr> callArgs;
@@ -479,8 +480,8 @@ auto Lowering::undefinedMethodOrField(const ast::MethodCall& n, ExprPtr receiver
         callArgs.push_back(atomize(*n.block, binds));
     }
     return wrapLets(
-        binds, callByRuntimeType(
-                   std::move(receiver), n.method, std::move(callArgs), loc, currentContext()));
+        binds,
+        callByRuntimeType(std::move(receiver), n.name, std::move(callArgs), loc, currentContext()));
 }
 
 auto Lowering::callByRuntimeType(

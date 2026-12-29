@@ -45,7 +45,7 @@ main do
   # or trait signature whose default information is unavailable.
   IO.printLine(allDefaulted())
 
-  # ...and the same on a make method, where the receiver adds one to the arity.
+  # ...and the same on a make function, where the receiver adds one to the arity.
   IO.printLine(Box {}.tagged("name"))
   IO.printLine(Box {}.tagged("name", :desc))
 end

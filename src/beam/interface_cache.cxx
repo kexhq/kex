@@ -505,7 +505,7 @@ auto functionToTerm(const kex::semantic::ImportedFunction& fn) -> TermPtr {
          Term::binary(fn.backendModule), Term::integer(fn.backendArity),
          Term::list(std::move(names)), Term::list(std::move(defaults)),
          signatureToTerm(fn.signature), Term::binary(fn.sourceModule),
-         Term::boolean(fn.isReceiverMethod), Term::boolean(fn.visibleByReceiver),
+         Term::boolean(fn.isReceiverFunction), Term::boolean(fn.visibleByReceiver),
          Term::boolean(fn.isConstructor), Term::boolean(fn.remoteSlot),
          Term::binary(fn.constructorOwner), Term::binary(fn.implementationHead),
          Term::boolean(fn.foreignTarget), Term::boolean(fn.aliasReceiver),
@@ -540,7 +540,7 @@ auto functionFromSax(SaxReader& sax) -> kex::semantic::ImportedFunction {
     sax.endList();
     fn.signature = signatureFromSax(sax);
     fn.sourceModule = sax.readBinary();
-    fn.isReceiverMethod = sax.readBool();
+    fn.isReceiverFunction = sax.readBool();
     fn.visibleByReceiver = sax.readBool();
     fn.isConstructor = sax.readBool();
     fn.remoteSlot = sax.readBool();
@@ -561,11 +561,11 @@ auto functionFromSax(SaxReader& sax) -> kex::semantic::ImportedFunction {
 
 auto traitToTerm(const kex::semantic::TraitDef& trait) -> TermPtr {
     std::vector<TermPtr> required;
-    for (const auto& sig : trait.requiredMethods) {
+    for (const auto& sig : trait.requiredFunctions) {
         required.push_back(signatureToTerm(sig));
     }
     std::vector<TermPtr> defaults;
-    for (const auto& name : trait.defaultMethods) {
+    for (const auto& name : trait.defaultFunctions) {
         defaults.push_back(Term::binary(name));
     }
     std::vector<TermPtr> bodies;
@@ -603,15 +603,15 @@ auto traitFromSax(SaxReader& sax) -> kex::semantic::TraitDef {
     kex::semantic::TraitDef trait;
     trait.name = sax.readBinary();
     const auto requiredCount = sax.beginList();
-    trait.requiredMethods.reserve(requiredCount);
+    trait.requiredFunctions.reserve(requiredCount);
     for (size_t i = 0; i < requiredCount; ++i) {
-        trait.requiredMethods.push_back(signatureFromSax(sax));
+        trait.requiredFunctions.push_back(signatureFromSax(sax));
     }
     sax.endList();
     const auto defaultCount = sax.beginList();
-    trait.defaultMethods.reserve(defaultCount);
+    trait.defaultFunctions.reserve(defaultCount);
     for (size_t i = 0; i < defaultCount; ++i) {
-        trait.defaultMethods.push_back(sax.readBinary());
+        trait.defaultFunctions.push_back(sax.readBinary());
     }
     sax.endList();
     const auto bodyCount = sax.beginList();

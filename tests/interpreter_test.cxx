@@ -368,14 +368,14 @@ int main() {
         it("resolves a filtered forward re-export as a nested namespace", []() {
             auto result =
                 run("module App do\n"
-                    "  export Http.Methods, as: Methods, only: [get]\n"
+                    "  export Http.Functions, as: Functions, only: [get]\n"
                     "end\n"
-                    "module Http.Methods do\n"
+                    "module Http.Functions do\n"
                     "  let get() = 42\n"
                     "  let post() = 99\n"
                     "end\n"
                     "main do\n"
-                    "  App.Methods.get()\n"
+                    "  App.Functions.get()\n"
                     "end\n");
             assertEqual(std::get<IntValue>(result->data).value, int64_t(42));
         });
@@ -473,7 +473,7 @@ int main() {
             assertTrue(rejected);
         });
 
-        it("does not count a make-block method as an ambiguous import", []() {
+        it("does not count a make-block function as an ambiguous import", []() {
             // `Bag.get` is reached through a typed receiver — `bag.get(k)`
             // dispatches on Bag — so it has no bare-name spelling for `Dsl`'s
             // free `get` to be ambiguous with. Counting it as an ordinary
@@ -790,7 +790,7 @@ int main() {
                     .value);
         });
 
-        it("dispatches shorthand method callbacks through source-owned receiver methods", []() {
+        it("dispatches shorthand function callbacks through source-owned receiver functions", []() {
             auto result =
                 run("main do\n"
                     "  var values = [1, 2, 3, 4]\n"
@@ -1174,7 +1174,7 @@ int main() {
             assertEqual(range.end, int64_t(10));
         });
 
-        it("routes bare UFCS through source-owned receiver methods", []() {
+        it("routes bare UFCS through source-owned receiver functions", []() {
             auto result =
                 run("main do\n"
                     "  let doubled = map([1, 2, 3]) { |n| n * 2 }\n"
@@ -2300,7 +2300,7 @@ int main() {
             assertEqual(std::get<IntValue>(list.elements[1]->data).value, int64_t(40));
         });
 
-        it("supports method chains inside shorthand lambdas", []() {
+        it("supports function chains inside shorthand lambdas", []() {
             auto result =
                 run("main do\n"
                     "  (1..3).items.map(&.to(String).or(\"\"))\n"
@@ -2368,7 +2368,7 @@ int main() {
     });
 
     describe("Interpreter — Traits and Comparable", []() {
-        it("trait default method is callable", []() {
+        it("trait default function is callable", []() {
             auto result =
                 run("trait Describable do\n"
                     "  describe : () -> String\n"
@@ -2396,7 +2396,7 @@ int main() {
             assertEqual(std::get<IntValue>(result->data).value, int64_t(63));
         });
 
-        it("repeats Monoid values through the default method", []() {
+        it("repeats Monoid values through the default function", []() {
             auto text = run("main do \"ha\".repeat(3) end\n");
             assertEqual(std::get<StringValue>(text->data).value, std::string("hahaha"));
 

@@ -1,4 +1,4 @@
-// Call lowering methods of Lowering, out of line (see lowering.hxx).
+// Call lowering functions of Lowering, out of line (see lowering.hxx).
 #include "lowering.hxx"
 #include "../common/name_case.hxx"
 #include "../common/named_arguments.hxx"
@@ -373,12 +373,12 @@ auto Lowering::lowerFunctionCall(const ast::Expr& e, const ast::FunctionCall& n)
     // The module function the checker bound the name to (a `using` import
     // of this lexical scope, or the module's own) outranks the flat knownFns
     // set. That set spans the whole merged program and carries every
-    // module's `make` methods under their bare names, so `post` in main
+    // module's `make` functions under their bare names, so `post` in main
     // after `using Rodolfo` lowered to a nonexistent local `post/2` (or,
     // when a colliding function happens to exist at the same arity, to
     // that function) although the tree-walker honours the import. The
     // receiver path already lets the source import win over identically
-    // named prelude methods; see lowerMethodCall.
+    // named prelude functions; see lowerDotCall.
     // An overload no value can tell from its siblings, which the checker
     // selected: its own function (kexhq/kex#1409). Through the whole
     // function, the first such overload answered every call.
@@ -392,10 +392,10 @@ auto Lowering::lowerFunctionCall(const ast::Expr& e, const ast::FunctionCall& n)
     } else if (ownModuleFunction != moduleFunctions.end()) {
         ex->node = localCall(ownModuleFunction->second, std::move(args));
     }
-    // A bare call inside a `make` block naming one of its own methods.
+    // A bare call inside a `make` block naming one of its own functions.
     // The receiver is implicit at the call site exactly as it is in the
     // definition, so `decorate(@name)` means `this.decorate(name)` — which
-    // is what lets a method call a sibling, or itself recursively, without
+    // is what lets a dot call a sibling, or itself recursively, without
     // spelling `this.` (rodolfo docs/kex-issues.md #13, kexhq/kex#281).
     //
     // The checker decides it (TypeChecker::ownFunctionOnThis): by name and
@@ -443,18 +443,18 @@ auto Lowering::makeTraitDictionary(const std::string& trait, const ast::Expr& va
 
 // The dictionary itself, for an already-resolved receiver type. An empty
 // `concreteType` means "not known here" and yields the provider's generic
-// dispatcher for every method, which routes on the runtime tag.
+// dispatcher for every function, which routes on the runtime tag.
 auto Lowering::makeTraitDictionaryFor(const std::string& trait, const std::string& concreteType)
     -> ExprPtr {
-    auto contract = traitMethods.find(trait);
-    if (contract == traitMethods.end()) {
+    auto contract = traitFunctions.find(trait);
+    if (contract == traitFunctions.end()) {
         throw LowerError(diag::Code::UnknownTraitDictionary, {{"trait", trait}});
     }
     std::vector<ExprPtr> slots;
     std::vector<Binding> dictionaryBindings;
-    for (const auto& method : contract->second) {
+    for (const auto& required : contract->second) {
         std::string module;
-        std::string function = method.name;
+        std::string function = required.name;
         // Whether the provider was chosen from the external receiver
         // functions and takes no capability context: then its function is
         // exactly `module:function/arity`.
@@ -462,26 +462,26 @@ auto Lowering::makeTraitDictionaryFor(const std::string& trait, const std::strin
         // Another unit may implement the trait for a type this one never
         // sees: which function answers is found from the value.
         bool byRuntimeType = false;
-        const auto owners = methodOwners.find(method.name);
+        const auto owners = makeFunctionOwners.find(required.name);
         const bool localOwnsType =
-            owners != methodOwners.end() &&
+            owners != makeFunctionOwners.end() &&
             std::find(owners->second.begin(), owners->second.end(), concreteType) !=
                 owners->second.end();
         const bool localDispatcher =
-            owners != methodOwners.end() && !owners->second.empty() &&
-            localMethodArities.count(method.name + "/" + std::to_string(method.arity)) > 0;
+            owners != makeFunctionOwners.end() && !owners->second.empty() &&
+            localFunctionArities.count(required.name + "/" + std::to_string(required.arity)) > 0;
         if (concreteType.empty() && localDispatcher) {
             // Type not known here, and a make block in this module
-            // implements the method: its dispatcher routes on the runtime
+            // implements the function: its dispatcher routes on the runtime
             // tag and falls back to the provider's, so it answers for every
             // value. The provider's alone never reaches this module's
             // types: `IO.printLine(total(a, b))` printed a bare record on
             // BEAM, where the walker used the record's `showValue`.
         } else if (
             localOwnsType &&
-            localMethodArities.count(method.name + "/" + std::to_string(method.arity))) {
-            if (collidingMethods.count(method.name) && !concreteType.empty()) {
-                function = mangleReceiverImplementation(method.name, concreteType);
+            localFunctionArities.count(required.name + "/" + std::to_string(required.arity))) {
+            if (collidingFunctions.count(required.name) && !concreteType.empty()) {
+                function = mangleReceiverImplementation(required.name, concreteType);
             }
         } else if (auto ownerModule = localTypeModules.find(concreteType);
                    ownerModule != localTypeModules.end()) {
@@ -489,14 +489,14 @@ auto Lowering::makeTraitDictionaryFor(const std::string& trait, const std::strin
             // external KexI registry yet, so target its companion's
             // runtime dispatcher directly.
             module = names::moduleAtom(ownerModule->second);
-            function = method.name;
+            function = required.name;
         } else if (externalModules) {
-            auto candidates = externalModules->receiverFunctions.find(method.name);
+            auto candidates = externalModules->receiverFunctions.find(required.name);
             if (candidates != externalModules->receiverFunctions.end()) {
                 auto selected = std::find_if(
                     candidates->second.begin(), candidates->second.end(),
                     [&](const auto& candidate) {
-                        return candidate.beamArity == method.arity && !concreteType.empty() &&
+                        return candidate.beamArity == required.arity && !concreteType.empty() &&
                                candidate.receiverType == concreteType;
                     });
                 // No implementation for THIS receiver type: take the
@@ -517,8 +517,8 @@ auto Lowering::makeTraitDictionaryFor(const std::string& trait, const std::strin
                     // them), and taking it made showing any value load
                     // `Kex.Period` to call `'Kex.Period':showValue`.
                     const auto isDispatcher = [&](const auto& candidate) {
-                        return candidate.beamArity == method.arity &&
-                               candidate.beamFunction == method.name;
+                        return candidate.beamArity == required.arity &&
+                               candidate.beamFunction == required.name;
                     };
                     auto dispatcher = std::find_if(
                         candidates->second.begin(), candidates->second.end(),
@@ -536,7 +536,7 @@ auto Lowering::makeTraitDictionaryFor(const std::string& trait, const std::strin
                         selected = std::find_if(
                             candidates->second.begin(), candidates->second.end(),
                             [&](const auto& candidate) {
-                                return candidate.beamArity == method.arity;
+                                return candidate.beamArity == required.arity;
                             });
                         // One type's implementation is no answer for a type
                         // not known here.
@@ -549,14 +549,14 @@ auto Lowering::makeTraitDictionaryFor(const std::string& trait, const std::strin
                 if (selected != candidates->second.end()) {
                     module = selected->moduleAtom;
                     function = selected->beamFunction;
-                    plainProvider = !selected->isFoul && selected->beamArity == method.arity;
+                    plainProvider = !selected->isFoul && selected->beamArity == required.arity;
                 }
             }
         }
         // A trait declared and implemented in THIS file has no external
         // provider to name, so the generic dictionary (empty
         // `concreteType`) has to point at the local function — which is
-        // this module's own dispatcher for the method, exactly the generic
+        // this module's own dispatcher for the function, exactly the generic
         // answer wanted. Without it no generic dictionary could be built
         // for a local trait at all, so `makeDictionaryWrapper` skipped the
         // source-arity wrapper and `~printShape` referenced a
@@ -564,15 +564,15 @@ auto Lowering::makeTraitDictionaryFor(const std::string& trait, const std::strin
         // module (examples/trait-constraint.kex).
         const bool localAnswers =
             localOwnsType ||
-            localMethodArities.count(method.name + "/" + std::to_string(method.arity)) > 0;
+            localFunctionArities.count(required.name + "/" + std::to_string(required.arity)) > 0;
         if (module.empty() && !localAnswers && concreteType.empty() && !lowersPrelude) {
             byRuntimeType = true;
         } else if (module.empty() && !localAnswers) {
             throw LowerError(
                 diag::Code::NoTraitImplementation,
-                {{"trait", trait}, {"method", method.name}, {"type", concreteType}});
+                {{"trait", trait}, {"function", required.name}, {"type", concreteType}});
         }
-        // A method of another module is a reference to its function, not a
+        // A function of another module is a reference to its function, not a
         // fun forwarding to it: `erlang:make_fun` with constant arguments is
         // a literal to erlc, so a dictionary of them is one constant tuple
         // instead of a fun and a tuple built at every call (kexhq/kex#663).
@@ -586,14 +586,14 @@ auto Lowering::makeTraitDictionaryFor(const std::string& trait, const std::strin
             std::vector<ExprPtr> reference;
             reference.push_back(lit(LitKind::Atom, module));
             reference.push_back(lit(LitKind::Atom, function));
-            reference.push_back(litInt(method.arity));
+            reference.push_back(litInt(required.arity));
             slots.push_back(atomize_ir(
                 callE("erlang", "make_fun", 3, std::move(reference)), dictionaryBindings));
             continue;
         }
         Lambda lambda;
         std::vector<ExprPtr> callArgs;
-        for (int i = 0; i < method.arity; ++i) {
+        for (int i = 0; i < required.arity; ++i) {
             auto param = fresh("DictArg");
             lambda.params.push_back(param);
             callArgs.push_back(var(param));
@@ -607,11 +607,11 @@ auto Lowering::makeTraitDictionaryFor(const std::string& trait, const std::strin
             auto receiver = std::move(callArgs.front());
             callArgs.erase(callArgs.begin());
             lambda.body = callByRuntimeType(
-                std::move(receiver), method.name, std::move(callArgs), "", currentContext());
+                std::move(receiver), required.name, std::move(callArgs), "", currentContext());
         } else {
             lambda.body = module.empty()
                               ? localCallExpr(function, std::move(callArgs))
-                              : callE(module, function, method.arity, std::move(callArgs));
+                              : callE(module, function, required.arity, std::move(callArgs));
         }
         auto slot = std::make_unique<Expr>();
         slot->node = std::move(lambda);
@@ -699,40 +699,39 @@ auto Lowering::makeDictionaryWrapper(const FunDef& def) -> std::optional<FunDef>
 }
 
 // A module path `A.B.C` (nested modules, encoded by the parser as a chain
-// of MethodCall nodes with no args) flattened to the qualified name
+// of DotCall nodes with no args) flattened to the qualified name
 // ["A","B","C"], or empty if the receiver isn't a pure uppercase path.
 auto Lowering::modulePath(const ast::Expr& e, std::vector<std::string>& out) -> bool {
     if (auto* uid = std::get_if<ast::UpperIdentifier>(&e.kind)) {
         out.push_back(uid->name);
         return true;
     }
-    if (auto* mc = std::get_if<ast::MethodCall>(&e.kind)) {
+    if (auto* mc = std::get_if<ast::DotCall>(&e.kind)) {
         if (!mc->args.empty() || !mc->namedArgs.empty() || mc->block) {
             return false;
         }
-        if (!mc->method.empty() && kex::startsUppercase(mc->method)) {
+        if (!mc->name.empty() && kex::startsUppercase(mc->name)) {
             if (!modulePath(*mc->receiver, out)) {
                 return false;
             }
-            out.push_back(mc->method);
+            out.push_back(mc->name);
             return true;
         }
     }
     return false;
 }
 
-auto Lowering::lowerMethodCall(const ast::MethodCall& n) -> ExprPtr {
+auto Lowering::lowerDotCall(const ast::DotCall& n) -> ExprPtr {
     if (const auto* types = hir->typeArgumentsOf(n); types && m_passingTypesFor != &n) {
         const auto* outer = std::exchange(m_passingTypesFor, &n);
-        auto lowered = lowerMethodCall(n);
+        auto lowered = lowerDotCall(n);
         m_passingTypesFor = outer;
         appendTypeArguments(lowered, *types);
         return lowered;
     }
     // `X.module.supported?` folds there (#856), before any field read.
-    if (const auto* literal =
-            n.receiver ? std::get_if<ast::MethodCall>(&n.receiver->kind) : nullptr;
-        literal && literal->method == names::kModuleMember && n.method == "supported?" &&
+    if (const auto* literal = n.receiver ? std::get_if<ast::DotCall>(&n.receiver->kind) : nullptr;
+        literal && literal->name == names::kModuleMember && n.name == "supported?" &&
         n.args.empty() && !n.block) {
         if (auto folded = foldModuleCall(n)) {
             return folded;
@@ -742,20 +741,20 @@ auto Lowering::lowerMethodCall(const ast::MethodCall& n) -> ExprPtr {
     // bare `User` is (kexhq/kex#509): what `select(as: App.Models.User)`
     // passes and `Type.of` reads. Sum types are registered by bare name.
     if (n.receiver && n.args.empty() && n.namedArgs.empty() && !n.block && !n.mutating &&
-        !n.method.empty() && kex::startsUppercase(n.method)) {
+        !n.name.empty() && kex::startsUppercase(n.name)) {
         std::vector<std::string> path;
         if (modulePath(*n.receiver, path)) {
             std::string qualified;
             for (const auto& segment : path) {
                 qualified += segment + ".";
             }
-            qualified += n.method;
+            qualified += n.name;
             // A record's token is its qualified tag, as for the bare name
             // (`Complex.Complex.fromNumber(3)` passes 'Complex.Complex',
             // kexhq/kex#1492).
-            if (records.count(qualified) || adtLayouts.count(n.method)) {
+            if (records.count(qualified) || adtLayouts.count(n.name)) {
                 auto ex = std::make_unique<Expr>();
-                ex->node = Construct{records.count(qualified) ? qualified : n.method, {}};
+                ex->node = Construct{records.count(qualified) ? qualified : n.name, {}};
                 return ex;
             }
         }
@@ -764,12 +763,12 @@ auto Lowering::lowerMethodCall(const ast::MethodCall& n) -> ExprPtr {
     // receiver type was not known to the checker. Keep UFCS as the lazy
     // fallback for values that do not declare this field (#476).
     if (!n.receiver || n.parenthesized || n.mutating || !n.args.empty() || !n.namedArgs.empty() ||
-        n.block || !fieldAccessors.count(n.method)) {
-        return lowerMethodCallImpl(n);
+        n.block || !fieldAccessors.count(n.name)) {
+        return lowerDotCallImpl(n);
     }
     std::vector<std::string> path;
     if (modulePath(*n.receiver, path)) {
-        return lowerMethodCallImpl(n);
+        return lowerDotCallImpl(n);
     }
     if (auto field = staticFieldRead(n)) {
         return field;
@@ -779,11 +778,11 @@ auto Lowering::lowerMethodCall(const ast::MethodCall& n) -> ExprPtr {
     // `second`): no field read. An erased receiver keeps the test.
     if (const auto* resolved = hir->resolvedTargetOf(n);
         resolved && !resolved->staticReceiverHead.empty()) {
-        return lowerMethodCallImpl(n);
+        return lowerDotCallImpl(n);
     }
     // So is a `This` in a trait's default copied into `make T`, where T has
     // no such field (implementorTraitCall).
-    if (const auto& slots = fieldAccessors.at(n.method);
+    if (const auto& slots = fieldAccessors.at(n.name);
         std::none_of(slots.begin(), slots.end(), [&](const auto& slot) {
             return slot.record == currentMakeType;
         })) {
@@ -795,12 +794,12 @@ auto Lowering::lowerMethodCall(const ast::MethodCall& n) -> ExprPtr {
     auto receiver = lower(n.receiver);
     const auto name = fresh("FieldReceiver");
     loweredReceivers[n.receiver.get()] = name;
-    auto fallback = lowerMethodCallImpl(n);
+    auto fallback = lowerDotCallImpl(n);
     loweredReceivers.erase(n.receiver.get());
 
     Match match;
     match.subjects.push_back(var(name));
-    for (const auto& slot : fieldAccessors.at(n.method)) {
+    for (const auto& slot : fieldAccessors.at(n.name)) {
         MatchClause clause;
         auto value = std::make_unique<Pattern>();
         value->kind = PatKind::Var;

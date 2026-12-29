@@ -205,10 +205,10 @@ public:
         -> ValuePtr;
     auto callServer(
         ProcessId server,
-        std::string method,
+        std::string function,
         std::vector<ValuePtr> args,
         std::optional<int64_t> timeoutMs) -> std::optional<ValuePtr>;
-    auto castServer(ProcessId server, std::string method, std::vector<ValuePtr> args) -> bool;
+    auto castServer(ProcessId server, std::string function, std::vector<ValuePtr> args) -> bool;
 
     // A plain cooperative sleep — registers a timeout for the currently-
     // running process and yields until it fires. Used by the supervisor

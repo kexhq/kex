@@ -1,6 +1,6 @@
 # kex: check-only
-# A method a trait default provides is still checked for its argument count
-# when the receiver's type has typed methods of that name.
+# A function a trait default provides is still checked for its argument count
+# when the receiver's type has typed functions of that name.
 #
 # Measure is Showable, whose default `to(String)` has no signature of its own
 # for Measure, so `1500.gram.to()` was sent to run-time dispatch unchecked:

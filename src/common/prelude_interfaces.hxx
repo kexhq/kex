@@ -354,17 +354,17 @@ inline auto collectImplementedTraitNames(const Item& item, std::unordered_set<st
     }
 }
 
-// BEAM lowering splices a trait's default methods into any type that claims
+// BEAM lowering splices a trait's default functions into any type that claims
 // it (`make T, implement: Trait`) by finding the trait's `trait ... do ...
 // end` AST locally in the program being compiled (lower.cxx's
 // `inheritedDefaults`). A prelude-tier type gets this for free: the claim and
 // the trait declaration live in the same compiled prelude program. An
 // OPT-IN, SOURCE-LOADED module (`using Data.Set`) is compiled as its own
 // unit against the prelude's precompiled SIGNATURES only (`ExternalModules`
-// carries name/arity, never a default method's body) — so a type claiming a
+// carries name/arity, never a default function's body) — so a type claiming a
 // prelude trait purely through inherited defaults, with no local override,
 // had no source to splice `any?`/`all?`/etc. from, and died `Undefined
-// method` on BEAM only (the tree-walk interpreter re-parses the prelude
+// function` on BEAM only (the tree-walk interpreter re-parses the prelude
 // wholesale and never hits this gap) (kexhq/kex#235).
 //
 // Fixed generically, not by special-casing Enumerable/Enumerable: whenever the
@@ -498,7 +498,7 @@ inline auto backfillExternalTraitDefaults(
 
 // A trait as the checker needs it, but for the signatures it REQUIRES, which
 // the caller types (importTrait): its name, its parameters' kinds, and the names
-// of the methods it supplies a default body for. Without those, a type
+// of the functions it supplies a default body for. Without those, a type
 // that claims the trait (`make Range, implement: Enumerable`) looks like it has
 // no `each` at all, because an inherited default is registered nowhere else.
 inline auto importedTraitFromSource(const ast::TraitDef& trait) -> kex::semantic::TraitDef {
@@ -511,7 +511,7 @@ inline auto importedTraitFromSource(const ast::TraitDef& trait) -> kex::semantic
     for (const auto& member : trait.body) {
         if (const auto* fn = std::get_if<std::unique_ptr<ast::FunctionDef>>(&member)) {
             if (*fn) {
-                result.defaultMethods.push_back((*fn)->name);
+                result.defaultFunctions.push_back((*fn)->name);
                 result.defaultBodies.push_back((*fn)->name);
                 if ((*fn)->isFoul) {
                     result.foulDefaults.push_back((*fn)->name);
@@ -861,7 +861,7 @@ inline auto sourceSemanticInterfaces(
         ifaces.modules[mod].exports[sig.name].push_back(ifn);
     };
     // `make Range do let sum = ... end` carries no annotation, so nothing
-    // above records a signature — yet the method plainly exists on Range. A
+    // above records a signature — yet the function plainly exists on Range. A
     // shape-only signature (receiver known, parameters and result unknown)
     // says exactly that much and no more: `?` matches anything, so this can
     // never turn into a false mismatch of its own, while its absence made
@@ -913,7 +913,7 @@ inline auto sourceSemanticInterfaces(
             ifn.backendFunction = sig.name;
             ifn.backendArity = static_cast<int>(sig.params.size()) + (sig.isFoul ? 1 : 0);
         }
-        ifn.isReceiverMethod = true;
+        ifn.isReceiverFunction = true;
         ifn.aliasReceiver = aliasReceiver;
         ifn.foreignTarget = foreignTarget;
         ifaces.modules[mod].exports[sig.name].push_back(ifn);
@@ -965,7 +965,7 @@ inline auto sourceSemanticInterfaces(
             // module's body (`module Data`), not inside the nested
             // `module Set do ... end` that provides the qualified static
             // namespace — so a bare `owner` ("Data") would attribute EVERY
-            // record's receiver methods under one shared file-level module,
+            // record's receiver functions under one shared file-level module,
             // colliding `Set`'s and `UnorderedSet`'s `count`/`map`/etc. and
             // making both invisible to a `using Data.Set` that names neither
             // "Data" nor the record's own bare name. When the record itself
@@ -1039,7 +1039,7 @@ inline auto sourceSemanticInterfaces(
                         // receivers, and a second, vaguer provider of the same
                         // name reads as an ambiguous import (`peek` from both
                         // kex_prelude and Kex.Parsing).
-                        // Shape-only on purpose, even when the method looks
+                        // Shape-only on purpose, even when the function looks
                         // annotated: a `make` body also holds type-DIRECTED
                         // dispatch (`let to(String) -> String` in units.kex,
                         // where `String` is a type-valued argument, not a
@@ -1419,7 +1419,7 @@ inline auto sourceSemanticInterfaces(
                     }
                     sig.result = applied(sig.result);
                 }
-                imported.requiredMethods.push_back(std::move(sig));
+                imported.requiredFunctions.push_back(std::move(sig));
             }
             return imported;
         };
@@ -1991,7 +1991,7 @@ inline auto mergeSemanticInterfaces(
         // A type's `make` function and another module's function of the
         // same shape are two (`Team.create(by)` and `Teams.create(team, by)`).
         return existing.sourceName == function.sourceName &&
-               existing.isReceiverMethod == function.isReceiverMethod &&
+               existing.isReceiverFunction == function.isReceiverFunction &&
                sameSignature(existing.signature, function.signature);
     };
     for (const auto& [name, functions] : extra.receiverFunctions) {
@@ -2024,13 +2024,13 @@ inline auto mergeSemanticInterfaces(
                 destination.push_back(function);
             } else if (!function.backendModule.empty()) {
                 const auto at = static_cast<size_t>(duplicate - current.begin());
-                // An opt-in provider must not hide the prelude's method on
+                // An opt-in provider must not hide the prelude's function on
                 // a shared receiver type (for example Measure.kind).
                 const auto provider = base.modules.find(duplicate->sourceModule);
-                const bool ownsAutomaticMethod = !duplicate->backendModule.empty() &&
-                                                 provider != base.modules.end() &&
-                                                 provider->second.automaticImport;
-                if (!ownsAutomaticMethod || duplicate->sourceModule == function.sourceModule) {
+                const bool ownsAutomaticFunction = !duplicate->backendModule.empty() &&
+                                                   provider != base.modules.end() &&
+                                                   provider->second.automaticImport;
+                if (!ownsAutomaticFunction || duplicate->sourceModule == function.sourceModule) {
                     destination.mut()[at] = function;
                 } else if (duplicate->defaultSources.empty() && !function.defaultSources.empty()) {
                     destination.mut()[at].defaultSources = function.defaultSources;

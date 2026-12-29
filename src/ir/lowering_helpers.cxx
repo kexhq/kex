@@ -1,4 +1,4 @@
-// IR construction helpers methods of Lowering, out of line (see lowering.hxx).
+// IR construction helpers functions of Lowering, out of line (see lowering.hxx).
 #include "lowering.hxx"
 #include "passes/bool_conditions.hxx"
 
@@ -266,7 +266,7 @@ auto Lowering::registryOf(
     // extends or only builds values of is answered for under `built`, which
     // the runtime keeps only where the declaring module has said nothing. The
     // two may spell the type's name apart, and which loaded last decided
-    // which a value showed. Methods are owned by the modules that declare or
+    // which a value showed. Functions are owned by the modules that declare or
     // extend a type.
     const auto declaresRecord = [&](const std::string& name) {
         return !externalRecordNames.count(name) || localRecordNames.count(name);
@@ -374,14 +374,14 @@ auto Lowering::registryOf(
         t->node = MakeTuple{two(std::move(key), std::move(metadata))};
         (declaresVariant(shape.first) ? varPairs : builtVarPairs).push_back(std::move(t));
     }
-    // Which module implements the methods of the records and ADTs defined
+    // Which module implements the functions of the records and ADTs defined
     // here. A capability's override branch cannot name a local function —
     // the value replacing it is implemented in another unit — so it
     // dispatches through this registry instead (kexhq/kex#181). The
     // natural-order comparison behind `sort`/`min`/`max` reads the same
     // registry to reach a type's own `compare` (kexhq/kex#283).
     //
-    // A type whose methods live in ANOTHER module of this build must name
+    // A type whose functions live in ANOTHER module of this build must name
     // that module: claiming it here sent the dispatch to a function this
     // one never defined, and a capability replaced by a stand-in from an
     // opt-in module died `undef` (kexhq/kex#143). `localTypeModules` holds
@@ -404,7 +404,8 @@ auto Lowering::registryOf(
         }
         auto declaring = localTypeModules.find(name);
         if (declaring == localTypeModules.end()) {
-            if (auto owner = externalMethodOwners.find(name); owner != externalMethodOwners.end()) {
+            if (auto owner = externalFunctionOwners.find(name);
+                owner != externalFunctionOwners.end()) {
                 return owner->second;
             }
         }
@@ -424,14 +425,14 @@ auto Lowering::registryOf(
             // copy of its accessors.
             if (!registersRecord(name) ||
                 (g_keepDeclaringModulesApart && externalRecordNames.count(name) &&
-                 !localTypeModules.count(name) && !externalMethodOwners.count(name))) {
+                 !localTypeModules.count(name) && !externalFunctionOwners.count(name))) {
                 continue;
             }
             auto t = std::make_unique<Expr>();
             t->node = MakeTuple{two(atomLit(name), atomLit(ownerModuleFor(name)))};
             (ownsRecord(name) ? ownerPairs : builtOwnerPairs).push_back(std::move(t));
         }
-        // An ADT's methods hang off the TYPE, but a value carries the
+        // An ADT's functions hang off the TYPE, but a value carries the
         // VARIANT's tag — a nullary one is a bare atom, with no tuple to
         // read a type off. Registering each tag against its type's module
         // is what lets a runtime dispatch find `compare` for a `Priority`.
@@ -447,8 +448,8 @@ auto Lowering::registryOf(
             t->node = MakeTuple{two(atomLit(tag), atomLit(ownerModuleFor(type)))};
             (ownsVariant(tag, type) ? ownerPairs : builtOwnerPairs).push_back(std::move(t));
         }
-        addTable(tables, "kex_method_owners", std::move(ownerPairs));
-        addTable(builtTables, "kex_method_owners", std::move(builtOwnerPairs));
+        addTable(tables, "kex_function_owners", std::move(ownerPairs));
+        addTable(builtTables, "kex_function_owners", std::move(builtOwnerPairs));
     }
     if (!recordLayouts.empty() || !adtLayouts.empty()) {
         auto binaryLit = [&](const std::string& text) { return lit(LitKind::String, text); };

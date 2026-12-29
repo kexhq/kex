@@ -144,7 +144,7 @@ struct Document {
     std::unordered_map<uint64_t, std::pair<std::string, std::string>> replyContracts;
     // Calls the checker decided are a type's own `make` function (`box.render`),
     // at the function name: that type, as the checker names it.
-    std::unordered_map<uint64_t, std::string> ownMethodCalls;
+    std::unordered_map<uint64_t, std::string> ownDotCalls;
     // The first name of a module path (`URL` in `URL.parse` under `using
     // URI`), at that name: the module the checker resolved it to.
     std::unordered_map<uint64_t, std::string> moduleReferences;
@@ -272,7 +272,7 @@ auto mergeProjectModules(
     // The document is already here. A module it uses that uses IT back —
     // `Rodolfo.Markup` naming `Rodolfo` from inside `rodolfo.kex` — would
     // otherwise merge a second copy of the document's own declarations, and
-    // every method in it was then "defined twice for receiver".
+    // every function in it was then "defined twice for receiver".
     std::unordered_set<std::string> loaded{identity(documentPath)};
     std::vector<ast::Program*> pending;
     // For each retained module, the module name it was reached by and the place
@@ -565,7 +565,7 @@ auto specCompanions(const std::string& filepath) -> std::vector<std::string> {
 // the module it declares ("" when it declares none). A template is checked
 // as part of that file: `params: [badge: Badge]` means the `Badge` declared
 // beside the `Template.html(Kex.embed(...))`, and on its own it means
-// nothing, so every field read through it was an undefined method.
+// nothing, so every field read through it was an undefined function.
 //
 // Only the template's own directory and its ancestors, up to the package,
 // are searched: an embed path that climbs out with `..` is not found.
@@ -717,7 +717,7 @@ auto translateKetLocation(const Document& document, SourceLocation location)
     // the diagnostic, rather than by `startOffset`: a checker diagnostic's
     // offset is often where its EXPRESSION starts, and for a `<%= %>` hole
     // that is the `(` wrapped around it, which no template byte is behind.
-    // Every undefined method and type error in such a hole was dropped.
+    // Every undefined function and type error in such a hole was dropped.
     auto synOffset = location.startOffset;
     if (location.line >= 1 && location.column >= 1) {
         size_t lineStart = 0;
@@ -1381,16 +1381,16 @@ auto identifierLengthAt(const std::string& source, const SourceLocation& locatio
 }
 
 auto callNameLocation(
-    const std::string& source, const ast::Expr& expression, const std::string& name, bool method)
+    const std::string& source, const ast::Expr& expression, const std::string& name, bool function)
     -> std::optional<SourceLocation> {
     if (expression.location.line < 1 || name.empty()) {
         return std::nullopt;
     }
-    // A method call knows where its name is written: two calls of one name on
+    // A dot call knows where its name is written: two calls of one name on
     // one line (`xs.tie { |x| ys.tie { ... } }`) are told apart by it.
-    if (const auto* call = std::get_if<ast::MethodCall>(&expression.kind);
-        method && call && call->method == name && call->methodLocation.line > 0) {
-        return call->methodLocation;
+    if (const auto* call = std::get_if<ast::DotCall>(&expression.kind);
+        function && call && call->name == name && call->nameLocation.line > 0) {
+        return call->nameLocation;
     }
     size_t lineStart = 0;
     for (int line = 1; line < expression.location.line; ++line) {
@@ -1402,7 +1402,7 @@ auto callNameLocation(
     }
     const auto newline = source.find('\n', lineStart);
     const auto lineEnd = newline == std::string::npos ? source.size() : newline;
-    // Method-call locations may cover the whole receiver chain rather than
+    // Dot call locations may cover the whole receiver chain rather than
     // the final member token. Search the complete source line and use the
     // member boundary below to locate the actual hovered name.
     auto cursor = lineStart;
@@ -1415,8 +1415,9 @@ auto callNameLocation(
         const bool rightBoundary =
             cursor + name.size() >= lineEnd ||
             !identifier(static_cast<unsigned char>(source[cursor + name.size()]));
-        const bool methodBoundary = !method || (cursor > lineStart && source[cursor - 1] == '.');
-        if (leftBoundary && rightBoundary && methodBoundary) {
+        const bool functionBoundary =
+            !function || (cursor > lineStart && source[cursor - 1] == '.');
+        if (leftBoundary && rightBoundary && functionBoundary) {
             return SourceLocation{
                 expression.location.file, expression.location.line,
                 static_cast<int>(cursor - lineStart + 1)};
@@ -2560,7 +2561,7 @@ auto isMapKeyPosition(
     if (after >= source.size() || source[after] != ':') {
         return false;
     }
-    // Not `::`, and not the `:>` of a method declaration.
+    // Not `::`, and not the `:>` of a function declaration.
     if (after + 1 < source.size() && (source[after + 1] == ':' || source[after + 1] == '>')) {
         return false;
     }
@@ -2653,7 +2654,7 @@ auto declaredFieldType(
     if (after >= source.size() || source[after] != ':') {
         return {};
     }
-    // `push :> X -> [X]` DECLARES a method, not a field: taking the text after
+    // `push :> X -> [X]` DECLARES a function, not a field: taking the text after
     // the colon there produced the nonsense `push : > X -> [X]`.
     if (after + 1 < source.size() && (source[after + 1] == ':' || source[after + 1] == '>')) {
         return {};
@@ -2794,7 +2795,7 @@ auto receiverQualifier(
 
     const auto text = document.text.substr(receiver.start, receiver.dot - receiver.start);
     // A literal receiver needs no analysis to type: `36.hours` is an Integer
-    // with a method on it, and the time files are full of them. They were the bulk of
+    // with a function on it, and the time files are full of them. They were the bulk of
     // the misses that fell through to re-analysis.
     if (!text.empty()) {
         if (text.front() == '"') {
@@ -2978,7 +2979,7 @@ void recordNavigation(
         document.scopeModules.clear();
         document.scopePositions.clear();
         document.replyContracts.clear();
-        document.ownMethodCalls.clear();
+        document.ownDotCalls.clear();
         document.moduleReferences.clear();
     }
     for (const auto& [use, bound] : analyzer.checker().localDefinitions()) {
@@ -3020,13 +3021,13 @@ void recordNavigation(
                     static_cast<unsigned int>(expression->location.column)),
                 decided.owner);
         }
-        const auto* call = expression ? std::get_if<ast::MethodCall>(&expression->kind) : nullptr;
-        if (!call || call->methodLocation.line == 0 || expression->location.file != document.path) {
+        const auto* call = expression ? std::get_if<ast::DotCall>(&expression->kind) : nullptr;
+        if (!call || call->nameLocation.line == 0 || expression->location.file != document.path) {
             continue;
         }
         const auto at = Document::receiverKey(
-            static_cast<unsigned int>(call->methodLocation.line),
-            static_cast<unsigned int>(call->methodLocation.column));
+            static_cast<unsigned int>(call->nameLocation.line),
+            static_cast<unsigned int>(call->nameLocation.column));
         if (decided.kind == semantic::CallKind::ModuleReference) {
             // `HTTP` of `Net.HTTP.get(url)`.
             document.moduleReferences.insert_or_assign(at, decided.owner);
@@ -3037,29 +3038,29 @@ void recordNavigation(
                 // `@name`, shown as it is written.
                 const bool isAtField =
                     call->receiver && std::holds_alternative<ast::ThisExpr>(call->receiver->kind) &&
-                    call->methodLocation.column == expression->location.column + 1;
+                    call->nameLocation.column == expression->location.column + 1;
                 document.fieldReadTypes.insert_or_assign(
-                    at, (isAtField ? "@" : "") + call->method + " : " +
+                    at, (isAtField ? "@" : "") + call->name + " : " +
                             semantic::typeToString(read->second));
             }
-        } else if (decided.kind == semantic::CallKind::OwnMethod) {
-            document.ownMethodCalls.insert_or_assign(at, decided.owner);
+        } else if (decided.kind == semantic::CallKind::MakeFunction) {
+            document.ownDotCalls.insert_or_assign(at, decided.owner);
         }
     }
     // A read refused because the receiver is optional: still that field.
     for (const auto& [expression, field] : analyzer.checker().optionalFields()) {
-        const auto* call = expression ? std::get_if<ast::MethodCall>(&expression->kind) : nullptr;
-        if (!call || call->methodLocation.line == 0 || expression->location.file != document.path) {
+        const auto* call = expression ? std::get_if<ast::DotCall>(&expression->kind) : nullptr;
+        if (!call || call->nameLocation.line == 0 || expression->location.file != document.path) {
             continue;
         }
         const auto at = Document::receiverKey(
-            static_cast<unsigned int>(call->methodLocation.line),
-            static_cast<unsigned int>(call->methodLocation.column));
+            static_cast<unsigned int>(call->nameLocation.line),
+            static_cast<unsigned int>(call->nameLocation.column));
         document.fieldReads.insert_or_assign(at, field.record);
         const bool unknown =
             !field.type || std::holds_alternative<semantic::UnknownType>(field.type->kind);
         document.fieldReadTypes.insert_or_assign(
-            at, call->method + " : " + (unknown ? "Any" : semantic::typeToString(field.type)));
+            at, call->name + " : " + (unknown ? "Any" : semantic::typeToString(field.type)));
     }
     for (const auto& key : analyzer.checker().recordKeys()) {
         if (key.location.file != document.path) {
@@ -3263,7 +3264,7 @@ private:
 
     // The same roots minus the standard library's. A stdlib module already
     // has a compiled interface; merging its SOURCE on top adds a second,
-    // unannotated candidate for every method it defines, which is enough to
+    // unannotated candidate for every function it defines, which is enough to
     // switch off a mismatch the interface alone reports correctly — writing
     // through a read-only FileHandle stopped being an error
     // (spec/typestate_survives_standin.kex). Merging is for the PROJECT's own
@@ -3916,15 +3917,15 @@ private:
                     continue;
                 }
                 for (const auto& [expression, _] : analyzer.selectedCallSignatures()) {
-                    const auto* method =
-                        expression ? std::get_if<ast::MethodCall>(&expression->kind) : nullptr;
-                    if (method != call) {
+                    const auto* function =
+                        expression ? std::get_if<ast::DotCall>(&expression->kind) : nullptr;
+                    if (function != call) {
                         continue;
                     }
                     if (auto location =
-                            callNameLocation(state->source, *expression, call->method, true)) {
+                            callNameLocation(state->source, *expression, call->name, true)) {
                         m_indexedCallReferences.push_back({
-                            target.sourceModule + "." + call->method,
+                            target.sourceModule + "." + call->name,
                             *location,
                         });
                     }
@@ -4059,7 +4060,7 @@ private:
                 if (std::holds_alternative<ast::BinaryOp>(expression.kind)) {
                     return;
                 }
-                const int rank = std::holds_alternative<ast::MethodCall>(expression.kind) ||
+                const int rank = std::holds_alternative<ast::DotCall>(expression.kind) ||
                                          std::holds_alternative<ast::FunctionCall>(expression.kind)
                                      ? 1
                                      : 0;
@@ -4191,8 +4192,8 @@ private:
                     }
                     completeDetail = true;
                 }
-                if (const auto* methodCall = std::get_if<ast::MethodCall>(&expression->kind);
-                    methodCall && location.line > 0 && location.column > 0) {
+                if (const auto* dotCall = std::get_if<ast::DotCall>(&expression->kind);
+                    dotCall && location.line > 0 && location.column > 0) {
                     size_t lineStart = 0;
                     for (int sourceLine = 1; sourceLine < location.line; ++sourceLine) {
                         const auto newline = document.text.find('\n', lineStart);
@@ -4204,8 +4205,8 @@ private:
                     const auto offset = lineStart + static_cast<size_t>(location.column - 1);
                     if (offset < document.text.size() && document.text[offset] == '@') {
                         ++location.column;
-                        length = static_cast<unsigned int>(methodCall->method.size());
-                        detail = "@" + methodCall->method + " : " + detail;
+                        length = static_cast<unsigned int>(dotCall->name.size());
+                        detail = "@" + dotCall->name + " : " + detail;
                         completeDetail = true;
                     }
                 }
@@ -4283,22 +4284,22 @@ private:
                     continue;
                 }
                 std::string name;
-                bool method = false;
+                bool function = false;
                 if (const auto* call = std::get_if<ast::FunctionCall>(&expression->kind)) {
                     name = call->name;
-                } else if (const auto* call = std::get_if<ast::MethodCall>(&expression->kind)) {
-                    name = call->method;
-                    method = true;
+                } else if (const auto* call = std::get_if<ast::DotCall>(&expression->kind)) {
+                    name = call->name;
+                    function = true;
                 } else {
                     continue;
                 }
-                auto location = callNameLocation(document.text, *expression, name, method);
+                auto location = callNameLocation(document.text, *expression, name, function);
                 if (!location) {
                     continue;
                 }
                 std::string documentationKey;
-                if (const auto* methodCall = std::get_if<ast::MethodCall>(&expression->kind)) {
-                    if (auto resolved = analyzer.resolvedCalls().find(methodCall);
+                if (const auto* dotCall = std::get_if<ast::DotCall>(&expression->kind)) {
+                    if (auto resolved = analyzer.resolvedCalls().find(dotCall);
                         resolved != analyzer.resolvedCalls().end() &&
                         !resolved->second.sourceModule.empty()) {
                         documentationKey = resolved->second.sourceModule + "." + name;
@@ -4320,8 +4321,8 @@ private:
                 // resolved to does.
                 auto parameterNames = signature.paramNames;
                 if (parameterNames.empty()) {
-                    if (const auto* methodCall = std::get_if<ast::MethodCall>(&expression->kind)) {
-                        if (auto resolved = analyzer.resolvedCalls().find(methodCall);
+                    if (const auto* dotCall = std::get_if<ast::DotCall>(&expression->kind)) {
+                        if (auto resolved = analyzer.resolvedCalls().find(dotCall);
                             resolved != analyzer.resolvedCalls().end()) {
                             parameterNames = resolved->second.paramNames;
                         }
@@ -4639,18 +4640,19 @@ private:
                 }
             }
             if (callOpen != std::string::npos) {
-                size_t methodEnd = callOpen;
-                while (methodEnd && std::isspace(static_cast<unsigned char>(text[methodEnd - 1]))) {
-                    --methodEnd;
+                size_t functionEnd = callOpen;
+                while (functionEnd &&
+                       std::isspace(static_cast<unsigned char>(text[functionEnd - 1]))) {
+                    --functionEnd;
                 }
-                size_t methodStart = methodEnd;
-                while (methodStart &&
-                       (std::isalnum(static_cast<unsigned char>(text[methodStart - 1])) ||
-                        text[methodStart - 1] == '_' || text[methodStart - 1] == '?')) {
-                    --methodStart;
+                size_t functionStart = functionEnd;
+                while (functionStart &&
+                       (std::isalnum(static_cast<unsigned char>(text[functionStart - 1])) ||
+                        text[functionStart - 1] == '_' || text[functionStart - 1] == '?')) {
+                    --functionStart;
                 }
-                if (methodStart > 0 && text[methodStart - 1] == '.') {
-                    size_t receiverEnd = methodStart - 1;
+                if (functionStart > 0 && text[functionStart - 1] == '.') {
+                    size_t receiverEnd = functionStart - 1;
                     size_t receiverStart = receiverEnd;
                     while (receiverStart &&
                            (std::isalnum(static_cast<unsigned char>(text[receiverStart - 1])) ||
@@ -4662,8 +4664,9 @@ private:
                         known != found->second.localReceiverTypes.end() &&
                         known->second.rfind("Server<", 0) == 0 && known->second.ends_with('>')) {
                         const auto state = known->second.substr(7, known->second.size() - 8);
-                        const auto method = text.substr(methodStart, methodEnd - methodStart);
-                        if (const auto* slot = m_db.receiverSymbol(state, method);
+                        const auto function =
+                            text.substr(functionStart, functionEnd - functionStart);
+                        if (const auto* slot = m_db.receiverSymbol(state, function);
                             slot && slot->isServingSlot) {
                             const auto supplied = text.substr(callOpen + 1, cursor - callOpen - 1);
                             const auto commas = static_cast<size_t>(
@@ -4790,7 +4793,7 @@ private:
             // Only a KEY position takes a field name: the word being typed
             // follows the brace or a comma. In a value — `title: env.|` —
             // the literal is irrelevant and ordinary completion applies;
-            // offering the record's own fields there hid every method of
+            // offering the record's own fields there hid every function of
             // the receiver being completed.
             bool keyPosition = false;
             {
@@ -5225,15 +5228,15 @@ private:
                         .value = renderRdoc(std::move(documentation)),
                     }};
             }
-            // Methods the RECEIVER'S OWN type declares come first. A client
+            // Functions the RECEIVER'S OWN type declares come first. A client
             // sorts by sortText when it is set and alphabetically when it is
-            // not, so `box.` used to open on whatever prelude method happened
-            // to sort earliest rather than on `make Box`'s own methods.
+            // not, so `box.` used to open on whatever prelude function happened
+            // to sort earliest rather than on `make Box`'s own functions.
             // `query.rewriteFrom` is the receiver type this completion
             // resolved to, and `qualifier` is where each match comes from.
             // The qualifier cannot answer this: rewriteCompletions has already
             // turned every match's `Box.` into the receiver text, so they all
-            // look alike by then. `makeTarget` is the `make TypeName` a method
+            // look alike by then. `makeTarget` is the `make TypeName` a function
             // was declared in, which is exactly the question being asked.
             if (!query.rewriteFrom.empty() && localSymbol) {
                 item.sortText =
@@ -5504,7 +5507,7 @@ private:
         // A source-recognized lexical binding always shadows global/module
         // symbols, even when inference could not produce a hover entry for
         // it. Returning no type is preferable to claiming that a lambda
-        // parameter named `name` is the unrelated `Weekday.name` method.
+        // parameter named `name` is the unrelated `Weekday.name` function.
         if (lexicalReference && !resolvedSymbolAtPosition) {
             symbol = nullptr;
         }
@@ -6141,23 +6144,24 @@ private:
         if (open == std::string::npos) {
             return {};
         }
-        size_t methodEnd = open;
-        while (methodEnd &&
-               std::isspace(static_cast<unsigned char>(document.text[methodEnd - 1]))) {
-            --methodEnd;
+        size_t functionEnd = open;
+        while (functionEnd &&
+               std::isspace(static_cast<unsigned char>(document.text[functionEnd - 1]))) {
+            --functionEnd;
         }
-        size_t methodStart = methodEnd;
-        while (methodStart &&
-               (std::isalnum(static_cast<unsigned char>(document.text[methodStart - 1])) ||
-                document.text[methodStart - 1] == '_' || document.text[methodStart - 1] == '?')) {
-            --methodStart;
+        size_t functionStart = functionEnd;
+        while (functionStart &&
+               (std::isalnum(static_cast<unsigned char>(document.text[functionStart - 1])) ||
+                document.text[functionStart - 1] == '_' ||
+                document.text[functionStart - 1] == '?')) {
+            --functionStart;
         }
-        const auto method = document.text.substr(methodStart, methodEnd - methodStart);
-        const bool hasReceiver = methodStart > 0 && document.text[methodStart - 1] == '.';
+        const auto function = document.text.substr(functionStart, functionEnd - functionStart);
+        const bool hasReceiver = functionStart > 0 && document.text[functionStart - 1] == '.';
         std::string receiver;
         std::string qualifier;
         if (hasReceiver) {
-            const size_t receiverEnd = methodStart - 1;
+            const size_t receiverEnd = functionStart - 1;
             size_t receiverStart = receiverEnd;
             while (receiverStart &&
                    (std::isalnum(static_cast<unsigned char>(document.text[receiverStart - 1])) ||
@@ -6185,7 +6189,7 @@ private:
             // those names from the stdlib source index; signature help must do
             // the same or it renders a misleading `at()` signature.
             if (displayedNames.empty()) {
-                if (auto known = m_standardParameterNames.find(method);
+                if (auto known = m_standardParameterNames.find(function);
                     known != m_standardParameterNames.end()) {
                     const auto visibleCount =
                         types.size() - (hasReceiver && !types.empty() ? 1 : 0);
@@ -6198,7 +6202,7 @@ private:
                 }
             }
             ::lsp::Array<::lsp::ParameterInformation> parameters;
-            std::string label = method + "(";
+            std::string label = function + "(";
             const size_t offset =
                 types.size() > displayedNames.size() ? types.size() - displayedNames.size() : 0;
             for (size_t i = 0; i < displayedNames.size(); ++i) {
@@ -6231,13 +6235,13 @@ private:
         const semantic::SymbolInfo* local = nullptr;
         if (hasReceiver && !qualifier.empty()) {
             if (qualifier.rfind("Server<", 0) == 0 && qualifier.ends_with('>')) {
-                local = m_db.receiverSymbol(qualifier.substr(7, qualifier.size() - 8), method);
+                local = m_db.receiverSymbol(qualifier.substr(7, qualifier.size() - 8), function);
             }
             if (!local) {
-                local = m_db.receiverSymbol(qualifier, method);
+                local = m_db.receiverSymbol(qualifier, function);
             }
         } else {
-            local = m_db.findSymbol(method, document.path);
+            local = m_db.findSymbol(function, document.path);
         }
         if (local && (!local->params.empty() || local->isServingSlot)) {
             std::vector<std::string> names;
@@ -6248,8 +6252,8 @@ private:
             }
             semantic::TypePtr result;
             if (local->type) {
-                if (const auto* function = std::get_if<semantic::FuncType>(&local->type->kind)) {
-                    result = function->result;
+                if (const auto* callable = std::get_if<semantic::FuncType>(&local->type->kind)) {
+                    result = callable->result;
                 }
             }
             append(names, types, result, local->isServingSlot);
@@ -6258,22 +6262,22 @@ private:
         if (signatures.empty() && hasReceiver) {
             if (auto module = m_interfaces.modules.find(qualifier);
                 module != m_interfaces.modules.end()) {
-                if (auto overloads = module->second.exports.find(method);
+                if (auto overloads = module->second.exports.find(function);
                     overloads != module->second.exports.end()) {
-                    for (const auto& function : overloads->second) {
+                    for (const auto& overload : overloads->second) {
                         append(
-                            function.paramNames, function.signature.params,
-                            function.signature.result);
+                            overload.paramNames, overload.signature.params,
+                            overload.signature.result);
                     }
                 }
             }
-            if (auto overloads = m_interfaces.receiverFunctions.find(method);
+            if (auto overloads = m_interfaces.receiverFunctions.find(function);
                 overloads != m_interfaces.receiverFunctions.end()) {
-                for (const auto& function : overloads->second) {
-                    if (function.signature.params.empty()) {
+                for (const auto& overload : overloads->second) {
+                    if (overload.signature.params.empty()) {
                         continue;
                     }
-                    const auto declared = semantic::typeToString(function.signature.params.front());
+                    const auto declared = semantic::typeToString(overload.signature.params.front());
                     const auto generic = declared.find('<');
                     const auto expected =
                         generic == std::string::npos ? declared : declared.substr(0, generic);
@@ -6285,7 +6289,7 @@ private:
                         continue;
                     }
                     append(
-                        function.paramNames, function.signature.params, function.signature.result);
+                        overload.paramNames, overload.signature.params, overload.signature.result);
                 }
             }
         } else if (signatures.empty()) {
@@ -6293,12 +6297,12 @@ private:
                 if (!module.automaticImport) {
                     continue;
                 }
-                if (auto overloads = module.exports.find(method);
+                if (auto overloads = module.exports.find(function);
                     overloads != module.exports.end()) {
-                    for (const auto& function : overloads->second) {
+                    for (const auto& overload : overloads->second) {
                         append(
-                            function.paramNames, function.signature.params,
-                            function.signature.result);
+                            overload.paramNames, overload.signature.params,
+                            overload.signature.result);
                     }
                 }
             }
@@ -6503,9 +6507,9 @@ private:
         // By name, the text search took the nearest `let render` above the call,
         // which is some other type's whenever theirs is declared later.
         if (!symbol && qualifier.empty()) {
-            if (const auto own = document.ownMethodCalls.find(
+            if (const auto own = document.ownDotCalls.find(
                     Document::receiverKey(position.line + 1, word.byteColumn));
-                own != document.ownMethodCalls.end()) {
+                own != document.ownDotCalls.end()) {
                 symbol = db.receiverSymbol(own->second, word.text);
                 if (const auto dot = own->second.rfind('.'); !symbol && dot != std::string::npos) {
                     symbol = db.receiverSymbol(own->second.substr(dot + 1), word.text);
@@ -6753,7 +6757,7 @@ private:
             return answer;
         }
 
-        // Imported receiver methods have no source SymbolInfo in the current
+        // Imported receiver functions have no source SymbolInfo in the current
         // compilation unit. The analyzer still records the exact selected
         // owner for every call; use it to keep overload families such as
         // Optional.or and Bits.or separate.

@@ -1,11 +1,11 @@
-# A make-block method whose name collides with a stdlib function.
+# A make-block function whose name collides with a stdlib function.
 #
 # `sum(this)` inside `make [Book] do private do let sum(books) ... end` used
-# to resolve against the prelude's `sum`s — the block's own method is only
+# to resolve against the prelude's `sum`s — the block's own function is only
 # registered when its definition is reached, so the sibling call site above
 # it saw candidates the block did not contribute, and the mismatch was
 # reported against `sum : Range -> Any` (kexhq/kex#292). Both backends
-# dispatch to the block's own method; the checker now agrees, and the
+# dispatch to the block's own function; the checker now agrees, and the
 # prelude's `sum` keeps answering plain number lists.
 #
 # The explicit `this.` spelling had its own bug: the tree-walker ran the

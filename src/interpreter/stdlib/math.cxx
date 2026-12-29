@@ -180,7 +180,7 @@ auto Evaluator::registerMathBuiltins() -> void {
         return finite(std::pow(toDouble(args[0]), toDouble(args[1])), "Math.pow");
     });
 
-    // Math shares these implementations with Number receiver methods, but
+    // Math shares these implementations with Number receiver functions, but
     // publishes its own private intrinsic identities. Do not reintroduce the
     // old bare-name bridge: Kex.Intrinsic.Math dispatch is category-qualified.
     for (const char* name : {"abs", "ceil", "floor"}) {

@@ -3,7 +3,7 @@
 %% scan of every process for references to the old one.
 %%
 %% A handle is its persistent_term key, tagged with the type's name the way
-%% an opaque value is, so method dispatch finds `Process.Shared`.
+%% an opaque value is, so function dispatch finds `Process.Shared`.
 -module(kex_intrinsic_shared).
 -export([named/1, put/2, get/1, delete/1]).
 

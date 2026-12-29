@@ -5,8 +5,8 @@
            to_string_bin/1, env_map/0, register_display/2,
            mock_start/0, mock_input/1, mock_output/0, mock_clear/0,
            mock_stop/0, value_type_name/1, call_field_or_fail/4, call_field_or_fail/5,
-           register_method_owners/1, dispatch_method/3, dispatch_method/4,
-           method_owner/1, register_entries/2, entries/1, lookup/2,
+           register_function_owners/1, dispatch_function/3, dispatch_function/4,
+           function_owner/1, register_entries/2, entries/1, lookup/2,
            register_module/1, generation/0]).
 
 %% The registry: what the compiler knows about a program's types, which the
@@ -140,41 +140,41 @@ asked_count() ->
         Seen -> Seen
     end.
 
-%% register_method_owners/1 — each compiled unit reports which BEAM module
-%% owns the methods of the record tags it defines. Capability substitution
+%% register_function_owners/1 — each compiled unit reports which BEAM module
+%% owns the functions of the record tags it defines. Capability substitution
 %% needs this: the call site lives in one unit (the stdlib) while the value
 %% replacing it is implemented in another (the test), so the override cannot
 %% name a local function at compile time (kexhq/kex#181).
-register_method_owners(Owners) when is_map(Owners) ->
-    register_entries(kex_method_owners, Owners).
+register_function_owners(Owners) when is_map(Owners) ->
+    register_entries(kex_function_owners, Owners).
 
-%% method_owner/1 — the module a unit registered as owning the methods of
+%% function_owner/1 — the module a unit registered as owning the functions of
 %% this value's record tag, or `undefined`. A call whose receiver type is only
 %% known at run time picks, by it, between dispatchers of several units.
-method_owner(Receiver) when is_tuple(Receiver), tuple_size(Receiver) > 0 ->
-    lookup(kex_method_owners, element(1, Receiver));
-method_owner(_) ->
+function_owner(Receiver) when is_tuple(Receiver), tuple_size(Receiver) > 0 ->
+    lookup(kex_function_owners, element(1, Receiver));
+function_owner(_) ->
     undefined.
 
-%% dispatch_method/3 — apply a method to a value whose implementing module is
+%% dispatch_function/3 — apply a function to a value whose implementing module is
 %% only known at runtime. The failure message matches the one every other
 %% dispatch path raises, so the two backends stay identical.
-dispatch_method(Receiver, Method, Args) ->
-    dispatch_method(Receiver, Method, Args, <<>>).
+dispatch_function(Receiver, Function, Args) ->
+    dispatch_function(Receiver, Function, Args, <<>>).
 
-%% dispatch_method/4 — the same, for a call the checker resolved to one of
+%% dispatch_function/4 — the same, for a call the checker resolved to one of
 %% several same-arity overloads: `Key` spells that overload's parameter types
 %% (`String`), and the stand-in's implementation of it is named after its type
 %% and those (`take/FakeTake,String`). Without it two such overloads had no
 %% runtime name to tell them apart, and the call died `undef`
 %% (kexhq/kex#623).
-dispatch_method(Receiver, Method, Args, Key) ->
+dispatch_function(Receiver, Function, Args, Key) ->
     case receiver_tag(Receiver) of
-        undefined -> undefined_method(Receiver, Method, <<>>);
+        undefined -> undefined_function(Receiver, Function, <<>>);
         Tag ->
-            case lookup(kex_method_owners, Tag) of
-                undefined -> undefined_method(Receiver, Method, <<>>);
-                Module -> apply_owned(Module, Tag, Receiver, Method, Args, Key)
+            case lookup(kex_function_owners, Tag) of
+                undefined -> undefined_function(Receiver, Function, <<>>);
+                Module -> apply_owned(Module, Tag, Receiver, Function, Args, Key)
             end
     end.
 
@@ -188,10 +188,10 @@ receiver_tag(Receiver) when is_atom(Receiver), Receiver =/= true,
 receiver_tag(_) ->
     undefined.
 
-apply_owned(Module, Tag, Receiver, Method, Args, Key) ->
+apply_owned(Module, Tag, Receiver, Function, Args, Key) ->
     Arity = length(Args) + 1,
-    Plain = binary_to_atom(Method, utf8),
-    %% A method name several record types share is compiled once per
+    Plain = binary_to_atom(Function, utf8),
+    %% A function name several record types share is compiled once per
     %% type (`size/Files`), behind one dispatcher that lives in just
     %% ONE of their modules, not necessarily this record's: adding
     %% `FS.FileInfo`'s `size` field moved `size`'s dispatcher into
@@ -211,11 +211,11 @@ apply_owned(Module, Tag, Receiver, Method, Args, Key) ->
     Short = lists:last(binary:split(Qualified, <<".">>, [global])),
     Overloads = case Key of
         <<>> -> [];
-        _ -> [binary_to_atom(<<Method/binary, "/", Type/binary, ",", Key/binary>>, utf8)
+        _ -> [binary_to_atom(<<Function/binary, "/", Type/binary, ",", Key/binary>>, utf8)
               || Type <- [Qualified, Short]]
     end,
     Candidates = Overloads ++
-        [Plain | [binary_to_atom(<<Method/binary, "/", Type/binary>>, utf8)
+        [Plain | [binary_to_atom(<<Function/binary, "/", Type/binary>>, utf8)
                   || Type <- [Qualified, Short]]],
     Name = case [Candidate || Candidate <- Candidates,
                               erlang:function_exported(Module, Candidate, Arity)] of
@@ -225,7 +225,7 @@ apply_owned(Module, Tag, Receiver, Method, Args, Key) ->
     erlang:apply(Module, Name, [Receiver | Args]).
 
 %% call_field_or_fail/4 — the receiver dispatcher's last resort. A record field
-%% may hold a function, and `d.fetch(url)` should call it; the method keeps
+%% may hold a function, and `d.fetch(url)` should call it; the function keeps
 %% precedence, so this runs only after no clause matched the receiver. The
 %% walker does the same in its own dispatch fallback (kexhq/kex#176).
 %%
@@ -324,16 +324,16 @@ call_field(Receiver, Field, Args, LocPrefix)
                 {ok, Index} when Index =< tuple_size(Receiver) ->
                     case element(Index, Receiver) of
                         F when is_function(F) -> erlang:apply(F, Args);
-                        _ -> undefined_method(Receiver, Field, LocPrefix)
+                        _ -> undefined_function(Receiver, Field, LocPrefix)
                     end;
-                _ -> undefined_method(Receiver, Field, LocPrefix)
+                _ -> undefined_function(Receiver, Field, LocPrefix)
             end;
-        _ -> undefined_method(Receiver, Field, LocPrefix)
+        _ -> undefined_function(Receiver, Field, LocPrefix)
     end;
 call_field(Receiver, Field, _Args, LocPrefix) ->
-    undefined_method(Receiver, Field, LocPrefix).
+    undefined_function(Receiver, Field, LocPrefix).
 
-undefined_method(Receiver, Field, LocPrefix) ->
+undefined_function(Receiver, Field, LocPrefix) ->
     erlang:error(iolist_to_binary(
         [LocPrefix, <<"runtime error: undefined function: ">>, Field,
          <<" for ">>, value_type_name(Receiver)])).
@@ -1026,7 +1026,7 @@ nullary_type_name(X) ->
                 _ ->
                     %% An uppercase atom with no registered owner ADT is not
                     %% necessarily a constructor at all — a bare reference to
-                    %% a MODULE name (`Bits`, with no method call) lowers to
+                    %% a MODULE name (`Bits`, with no call on it) lowers to
                     %% exactly this shape too, and "Variant" used to be
                     %% guessed here regardless. That is not a real Kex type:
                     %% every actual variant's type is its owning ADT

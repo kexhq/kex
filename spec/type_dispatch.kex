@@ -11,7 +11,7 @@ record Vec3 do
   z : Float
 end
 
-# Type dispatch — same method name, different types
+# Type dispatch — same function name, different types
 make Vec2 do
   let add(other: Vec2) -> Vec2 do
     return Vec2 { x: this.x + other.x, y: this.y + other.y }
@@ -33,7 +33,7 @@ make Vec3 do
 end
 
 # Pattern matching on this with @
-# first/last/empty? come from the sealed stdlib; head/tail are new methods
+# first/last/empty? come from the sealed stdlib; head/tail are new functions
 # added here to test @-pattern dispatch on `this`.
 make [A] do
   let head(@[x | _]) = Just(x)

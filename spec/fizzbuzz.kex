@@ -38,7 +38,7 @@ let fizzbuzzElegant(n: Int) -> String do
   end
 end
 
-# Demonstrate UFCS: method chaining on ranges
+# Demonstrate UFCS: function chaining on ranges
 let runFizzbuzz(limit: Int) -> [String] do
   (1..limit)
     .map { |n| fizzbuzzElegant(n) }

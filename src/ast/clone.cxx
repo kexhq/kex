@@ -257,7 +257,7 @@ auto clone(const MakeDef& make) -> std::unique_ptr<MakeDef> {
                     }
                 } else if constexpr (std::is_same_v<Ptr, Expr>) {
                     // A driver loop in a generated make's body. Expansion
-                    // replaces it with the methods it declared, but a clone
+                    // replaces it with the functions it declared, but a clone
                     // taken before that has to carry it.
                     out->body.push_back(clone(node));
                 }
@@ -292,10 +292,10 @@ auto clone(const ExprPtr& expr) -> ExprPtr {
                 copy.bodyStartOffset = node.bodyStartOffset;
                 copy.bodyEndOffset = node.bodyEndOffset;
                 out->kind = std::move(copy);
-            } else if constexpr (std::is_same_v<T, MethodCall>) {
-                MethodCall copy;
+            } else if constexpr (std::is_same_v<T, DotCall>) {
+                DotCall copy;
                 copy.receiver = clone(node.receiver);
-                copy.method = node.method;
+                copy.name = node.name;
                 copy.args = cloneVec(node.args);
                 copy.namedArgs = cloneNamed(node.namedArgs);
                 copy.block = cloneOpt(node.block);
@@ -303,7 +303,7 @@ auto clone(const ExprPtr& expr) -> ExprPtr {
                 copy.parenthesized = node.parenthesized;
                 copy.targetType = clone(node.targetType);
                 copy.tagged = node.tagged;
-                copy.methodLocation = node.methodLocation;
+                copy.nameLocation = node.nameLocation;
                 copy.reifiedConstructor = node.reifiedConstructor;
                 out->kind = std::move(copy);
             } else if constexpr (std::is_same_v<T, FunctionCall>) {

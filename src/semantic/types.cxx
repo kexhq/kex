@@ -808,7 +808,7 @@ auto typesEqual(const TypePtr& a, const TypePtr& b) -> bool {
                 // reported a call ambiguous against its OWN signature, printed
                 // twice — `m.get(1, "")` on a `Regex.Match`, whose parameter is
                 // `Atom | Integer`, and which is the documented example for that
-                // method.
+                // function.
                 if (at.members.size() != bt->members.size()) {
                     return false;
                 }

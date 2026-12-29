@@ -1,4 +1,4 @@
-spec/error_method_on_wrong_receiver.kex:9:16: [KEXET-0491]: Error, `even?` expects argument 1 to be Integer, but got Result<Integer, NumberParseError.NumberParseError<Integer>>
+spec/error_function_on_wrong_receiver.kex:9:16: [KEXET-0491]: Error, `even?` expects argument 1 to be Integer, but got Result<Integer, NumberParseError.NumberParseError<Integer>>
 
 even? : Integer -> Bool
   |

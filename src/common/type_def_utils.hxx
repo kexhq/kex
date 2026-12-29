@@ -247,7 +247,7 @@ auto forEachTypeDef(const Items& items, const Visit& visit, const std::string& m
 
 // The dispatch names a `make` target covers. Normally one, but a union target
 // (`make Float | Integer do ... end`) applies the block to every member, so
-// each gets its own registration under the same method names. Nested unions
+// each gets its own registration under the same function names. Nested unions
 // flatten. Returns names in source order, deduplicated; an unnameable member
 // (a bare generic, say) is skipped rather than poisoning the whole list.
 // The type names a module DECLARES (records, ADTs/aliases), directly or in a

@@ -63,10 +63,10 @@ error_map_spread_block_result	[KEXET-0491]: Error, `filterMap` expects argument 
 error_measure_mixed_dimensions	output differs
 error_measure_power_overload	output differs
 error_measure_products	[KEXET-0001]: Error, type mismatch: expected Measure<Time>, got Measure<Area>
-error_method_on_qualified_imported_type	output differs
-error_method_on_wrong_receiver	[KEXET-0491]: Error, `even?` expects argument 1 to be Integer, but got Result<Integer, NumberParseError<Integer>>
-error_method_outside_except_import	output differs
-error_method_outside_only_import	output differs
+error_function_on_qualified_imported_type	output differs
+error_function_on_wrong_receiver	[KEXET-0491]: Error, `even?` expects argument 1 to be Integer, but got Result<Integer, NumberParseError<Integer>>
+error_function_outside_except_import	output differs
+error_function_outside_only_import	output differs
 error_named_retry_option	[KEXET-0491]: Error, `Control.Retry.Retry.run` expects argument 1 to be Block<A>, but got Float
 error_nested_stdlib_make_needs_using	[KEXET-0415]: Error, `<` is not defined for Integer and Measure<Length>
 error_never_equal	[KEXET-0494]: Error, `Result<Integer, NumberParseError<Integer>>` and `Integer` are never equal: compare with `Ok(value)`, or unwrap first (`.or(default)`, a `match`)
@@ -113,7 +113,7 @@ indexed_iteration	[KEXET-0491]: Error, `eachIndexed` expects argument 2 to be (A
 json_null_value	[KEXET-0491]: Error, `message` expects argument 1 to be Crash, but got JSON.JSONError
 make_defaults_foreign_receiver_beam	[KEXET-0452]: Error, record `URI.URI` has no field `string`. It has source
 map_spread_block_results	[KEXET-0519]: Error, the block given to `filterMap` must return Integer?, but it returns String?
-method_default_arguments	[KEXET-0509]: Error, `showValue` doesn't work on every value an `Any` can hold: check the type first with a `match` (`n: Integer => ...`), or convert it with `.to(T)`
+function_default_arguments	[KEXET-0509]: Error, `showValue` doesn't work on every value an `Any` can hold: check the type first with a `match` (`n: Integer => ...`), or convert it with `.to(T)`
 mock_gate_standin	[KEXET-0452]: Error, record `Date.Date` has no field `iso`. It has day, month, year
 module_member_over_program_binding	[KEXET-0101]: Error, undefined function `min` for `Integer`
 module_shadows_stdlib_module	[KEXET-0560]: Error, undefined function `enqueue` for `Data.Queue.Queue<A>`. `Data.Queue.Queue` adds it: add `using Data.Queue.Queue` to call it

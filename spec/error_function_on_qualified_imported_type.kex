@@ -1,6 +1,6 @@
 # Net.HTTP's `Server.localAddress` returns a `Net.Socket.TCP.Endpoint`. Its
 # interface, read from the source, cut that to a bare `Endpoint` no program
-# could resolve, so `.port` on it was Unknown and a misspelled method after it
+# could resolve, so `.port` on it was Unknown and a misspelled function after it
 # passed the check. `Server.Running` resolves through the `using`.
 using Net.HTTP
 

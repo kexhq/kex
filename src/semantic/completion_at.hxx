@@ -33,7 +33,7 @@ struct DotReceiver {
     size_t callOpen = 0;
     // The first byte of the receiver's last name when it ends in a member of
     // something before it (`layer.biases`): that member call is the
-    // outermost expression, found by its name (MethodCall::methodLocation).
+    // outermost expression, found by its name (DotCall::nameLocation).
     // Zero otherwise.
     size_t member = 0;
     // Just past the `]` when the receiver ends in an index (`xs[0]`): the one

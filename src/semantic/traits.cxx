@@ -104,8 +104,8 @@ auto sameParameters(const Signature& left, const Signature& right) -> bool {
 }
 
 auto TraitRegistry::define(TraitDef def) -> void {
-    def.ownRequired = def.requiredMethods.size();
-    def.ownDefaults = def.defaultMethods.size();
+    def.ownRequired = def.requiredFunctions.size();
+    def.ownDefaults = def.defaultFunctions.size();
     const bool linked = !def.requiredTraits.empty() || m_anyRequired;
     m_anyRequired = m_anyRequired || !def.requiredTraits.empty();
     m_traits[def.name] = std::move(def);
@@ -133,14 +133,14 @@ auto TraitRegistry::requiredClosure(const std::string& name) const -> std::vecto
     return closure;
 }
 
-auto TraitRegistry::methodIsFoul(const std::string& trait, const std::string& method) const
+auto TraitRegistry::functionIsFoul(const std::string& trait, const std::string& function) const
     -> bool {
     const auto* definition = get(trait);
     if (!definition) {
         return false;
     }
-    if (std::ranges::any_of(definition->requiredMethods, [&](const Signature& required) {
-            return required.name == method && required.isFoul;
+    if (std::ranges::any_of(definition->requiredFunctions, [&](const Signature& required) {
+            return required.name == function && required.isFoul;
         })) {
         return true;
     }
@@ -152,12 +152,12 @@ auto TraitRegistry::methodIsFoul(const std::string& trait, const std::string& me
         if (!owner) {
             continue;
         }
-        if (std::ranges::find(owner->foulDefaults, method) != owner->foulDefaults.end()) {
+        if (std::ranges::find(owner->foulDefaults, function) != owner->foulDefaults.end()) {
             return true;
         }
-        const auto own = std::span(owner->defaultMethods)
-                             .first(std::min(owner->ownDefaults, owner->defaultMethods.size()));
-        if (std::ranges::find(own, method) != own.end()) {
+        const auto own = std::span(owner->defaultFunctions)
+                             .first(std::min(owner->ownDefaults, owner->defaultFunctions.size()));
+        if (std::ranges::find(own, function) != own.end()) {
             return false;
         }
     }
@@ -179,8 +179,8 @@ auto TraitRegistry::implyRequiredTraits() -> void {
     // Each trait has the requirements and defaults of those it builds on
     // after its own, each name and arity once.
     for (auto& [name, trait] : m_traits) {
-        trait.requiredMethods.resize(std::min(trait.ownRequired, trait.requiredMethods.size()));
-        trait.defaultMethods.resize(std::min(trait.ownDefaults, trait.defaultMethods.size()));
+        trait.requiredFunctions.resize(std::min(trait.ownRequired, trait.requiredFunctions.size()));
+        trait.defaultFunctions.resize(std::min(trait.ownDefaults, trait.defaultFunctions.size()));
     }
     for (auto& [name, trait] : m_traits) {
         for (const auto& required : requiredClosure(name)) {
@@ -190,20 +190,20 @@ auto TraitRegistry::implyRequiredTraits() -> void {
             }
             for (const auto& signature : ownRequirements(found->second)) {
                 if (std::none_of(
-                        trait.requiredMethods.begin(), trait.requiredMethods.end(),
+                        trait.requiredFunctions.begin(), trait.requiredFunctions.end(),
                         [&](const Signature& held) {
                             return held.name == signature.name &&
                                    held.params.size() == signature.params.size();
                         })) {
-                    trait.requiredMethods.push_back(signature);
+                    trait.requiredFunctions.push_back(signature);
                 }
             }
-            const auto& defaults = found->second.defaultMethods;
+            const auto& defaults = found->second.defaultFunctions;
             for (std::size_t i = 0; i < found->second.ownDefaults && i < defaults.size(); ++i) {
                 if (std::find(
-                        trait.defaultMethods.begin(), trait.defaultMethods.end(), defaults[i]) ==
-                    trait.defaultMethods.end()) {
-                    trait.defaultMethods.push_back(defaults[i]);
+                        trait.defaultFunctions.begin(), trait.defaultFunctions.end(),
+                        defaults[i]) == trait.defaultFunctions.end()) {
+                    trait.defaultFunctions.push_back(defaults[i]);
                 }
             }
         }
@@ -384,7 +384,7 @@ auto TraitRegistry::satisfies(const TypePtr& type, const std::string& traitName)
     // A union satisfies a trait exactly when every member does — every value
     // it can hold implements the trait. This is what lets a union `make`
     // target be used at the trait: `make Float | Integer` has a `Number`
-    // receiver, so a method there may be declared to return `Number`.
+    // receiver, so a function there may be declared to return `Number`.
     if (auto* uni = std::get_if<UnionType>(&type->kind)) {
         if (uni->members.empty()) {
             return false;
@@ -489,7 +489,7 @@ auto TraitRegistry::familyKey(const TypePtr& type) -> std::string {
     return "";
 }
 
-auto TraitRegistry::implementsInHome(const std::string& type, const std::string& method) const
+auto TraitRegistry::implementsInHome(const std::string& type, const std::string& function) const
     -> bool {
     auto implemented = m_implementations.find(type);
     if (implemented == m_implementations.end()) {
@@ -501,12 +501,12 @@ auto TraitRegistry::implementsInHome(const std::string& type, const std::string&
             continue;
         }
         for (const auto& required : ownRequirements(trait->second)) {
-            if (required.name == method) {
+            if (required.name == function) {
                 return true;
             }
         }
         for (const auto& body : trait->second.defaultBodies) {
-            if (body == method) {
+            if (body == function) {
                 return true;
             }
         }
@@ -514,12 +514,12 @@ auto TraitRegistry::implementsInHome(const std::string& type, const std::string&
     return false;
 }
 
-auto TraitRegistry::declaresMethod(const std::string& type, const std::string& method) const
+auto TraitRegistry::declaresFunction(const std::string& type, const std::string& function) const
     -> bool {
-    return !declaringTraits(type, method).empty();
+    return !declaringTraits(type, function).empty();
 }
 
-auto TraitRegistry::declaringTraits(const std::string& type, const std::string& method) const
+auto TraitRegistry::declaringTraits(const std::string& type, const std::string& function) const
     -> std::vector<std::string> {
     std::vector<std::string> declaring;
     auto implemented = m_implementations.find(type);
@@ -536,19 +536,19 @@ auto TraitRegistry::declaringTraits(const std::string& type, const std::string& 
         const auto& body = trait->second;
         const auto own = ownRequirements(body);
         const auto ownDefaults =
-            body.defaultMethods.begin() +
-            static_cast<std::ptrdiff_t>(std::min(body.ownDefaults, body.defaultMethods.size()));
+            body.defaultFunctions.begin() +
+            static_cast<std::ptrdiff_t>(std::min(body.ownDefaults, body.defaultFunctions.size()));
         if (std::any_of(
                 own.begin(), own.end(),
-                [&](const auto& required) { return required.name == method; }) ||
-            std::find(body.defaultMethods.begin(), ownDefaults, method) != ownDefaults) {
+                [&](const auto& required) { return required.name == function; }) ||
+            std::find(body.defaultFunctions.begin(), ownDefaults, function) != ownDefaults) {
             declaring.push_back(traitName);
         }
     }
     return declaring;
 }
 
-auto TraitRegistry::requiredMethod(const TypePtr& type, const std::string& method) const
+auto TraitRegistry::requiredFunction(const TypePtr& type, const std::string& function) const
     -> std::pair<const TraitDef*, const Signature*> {
     auto implemented = m_implementations.find(implementorKey(type));
     if (implemented == m_implementations.end()) {
@@ -560,7 +560,7 @@ auto TraitRegistry::requiredMethod(const TypePtr& type, const std::string& metho
             continue;
         }
         for (const auto& required : ownRequirements(trait->second)) {
-            if (required.name == method) {
+            if (required.name == function) {
                 return {&trait->second, &required};
             }
         }
@@ -568,7 +568,7 @@ auto TraitRegistry::requiredMethod(const TypePtr& type, const std::string& metho
     return {nullptr, nullptr};
 }
 
-auto TraitRegistry::requiredOverloads(const TypePtr& type, const std::string& method) const
+auto TraitRegistry::requiredOverloads(const TypePtr& type, const std::string& function) const
     -> std::vector<const Signature*> {
     std::vector<const Signature*> overloads;
     auto implemented = m_implementations.find(implementorKey(type));
@@ -578,7 +578,7 @@ auto TraitRegistry::requiredOverloads(const TypePtr& type, const std::string& me
     for (const auto& traitName : implemented->second) {
         if (auto trait = m_traits.find(traitName); trait != m_traits.end()) {
             for (const auto& required : ownRequirements(trait->second)) {
-                if (required.name == method) {
+                if (required.name == function) {
                     overloads.push_back(&required);
                 }
             }

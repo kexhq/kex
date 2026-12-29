@@ -1,5 +1,5 @@
 # kex: check-only
-# Two implementations of one trait method for one receiver are rejected.
+# Two implementations of one trait function for one receiver are rejected.
 #
 # From the type-system audit: TraitRegistry::registerImplementation dedups
 # with a set, so the second `make Alpha, implement: Greeter` was silently

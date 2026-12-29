@@ -23,7 +23,7 @@ struct ImportedFunction {
     std::string sourceName;
     std::string backendFunction;
     // The receiver type its module emitted a per-type implementation of this
-    // method for (`Date`, read from KexiReceiverFunction::implementation), or "".
+    // function for (`Date`, read from KexiReceiverFunction::implementation), or "".
     std::string implementationHead;
     // A trait's default: the receiver types whose dispatcher arm runs a copy
     // of it, `name/Head` (KexiReceiverFunction::defaultImplementations).
@@ -43,10 +43,10 @@ struct ImportedFunction {
     std::string sourceModule;
     // Declared in a `make T do` block, so this name is reached through a
     // typed receiver rather than as a bare call. `addReceiverSig` files such a
-    // method under `exports` as well as `receiverFunctions`, and the import
+    // function under `exports` as well as `receiverFunctions`, and the import
     // scope must not let it compete for the bare name — see
     // resolve_core::mergeImportOrigin (kexhq/kex#272).
-    bool isReceiverMethod = false;
+    bool isReceiverFunction = false;
     // Reached through its receiver wherever that type is, whatever the
     // caller imports: the rule for a `make` function of a unit of the same
     // build, as it is in a program checked whole. The standard library's
@@ -55,7 +55,7 @@ struct ImportedFunction {
     // As KexiReceiverFunction::foreignTarget: a `make` for a type its module does not
     // declare, so never visible by its receiver alone.
     bool foreignTarget = false;
-    // A receiver method declared for a type alias (`FS.Path.join` over
+    // A receiver function declared for a type alias (`FS.Path.join` over
     // `FilePath`): no value has that type at run time, so only a static type
     // reaches it, never the value's dispatch.
     bool aliasReceiver = false;
@@ -135,7 +135,7 @@ struct ResolvedCallTarget {
     // entry names the zero-based source argument whose concrete value chooses
     // the implementation and the trait contract the dictionary represents.
     std::vector<std::pair<std::size_t, std::string>> traitDictionaries;
-    // The receiver type an imported make-block method is proven to run its
+    // The receiver type an imported make-block function is proven to run its
     // own implementation for (`resolve_core::staticReceiverHead`), empty to
     // keep the dispatcher. The backend names that implementation, unless
     // the receiver takes a trait dictionary (clause (10)).
@@ -218,8 +218,8 @@ struct ImportedInterfaces {
     // failure (`if_clause` on BEAM).
     std::unordered_map<std::string, size_t> recordArities;
     // The field NAMES behind those counts. Without them a field read on an
-    // imported record could not be told apart from an unrelated method of the
-    // same spelling, and the method won: `moment.time.nanosecond` on the
+    // imported record could not be told apart from an unrelated function of the
+    // same spelling, and the function won: `moment.time.nanosecond` on the
     // prelude's Time resolved to units.kex's `Integer.nanosecond` Measure
     // constructor and failed to typecheck. Names alone settle that question —
     // the field's TYPE is not carried, so such a read stays gradual.
@@ -388,7 +388,7 @@ inline auto qualifyModuleTypeIdentities(ImportedInterfaces& ifaces) -> void {
     for (auto& [_, module] : ifaces.modules) {
         for (auto& [__, functions] : module.exports) {
             for (auto& function : functions) {
-                withRecords = !function.isReceiverMethod;
+                withRecords = !function.isReceiverFunction;
                 qualifySignature(function);
             }
         }

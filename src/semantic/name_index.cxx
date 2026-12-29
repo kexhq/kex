@@ -192,7 +192,7 @@ auto indexNames(
             }
         }
     });
-    // A method call is a reference to the function the checker decided it
+    // A dot call is a reference to the function the checker decided it
     // runs: the receiver type's own `make` function, or its home module's.
     for (const auto& [expr, decided] : checker.decidedCalls()) {
         // `~entry` where a function is expected.
@@ -204,21 +204,21 @@ auto indexNames(
             }
             continue;
         }
-        const auto* call = std::get_if<ast::MethodCall>(&expr->kind);
-        if (!call || call->methodLocation.line == 0) {
+        const auto* call = std::get_if<ast::DotCall>(&expr->kind);
+        if (!call || call->nameLocation.line == 0) {
             continue;
         }
         SymbolInfo* symbol = nullptr;
         if (decided.kind == CallKind::ModuleFunction) {
-            symbol = modules.referenced(owningModule(decided.owner), call->method, path);
-        } else if (decided.kind == CallKind::OwnMethod) {
+            symbol = modules.referenced(owningModule(decided.owner), call->name, path);
+        } else if (decided.kind == CallKind::MakeFunction) {
             // Of two modules' functions of one name for the type, the one the
             // checker selected (kexhq/kex#1457).
             const auto selected = checker.selectedCallSignatures().find(expr);
             // The type as the checker names it (`Geo.Circle`); a `make`
             // target as written (`Circle` inside `module Geo`).
             for (auto& candidate : modules.symbols()) {
-                if (candidate.kind != SymbolKind::Function || candidate.name != call->method ||
+                if (candidate.kind != SymbolKind::Function || candidate.name != call->name ||
                     candidate.makeTarget.empty()) {
                     continue;
                 }
@@ -243,7 +243,7 @@ auto indexNames(
             }
         }
         if (symbol) {
-            references.emplace_back(call->methodLocation, symbol);
+            references.emplace_back(call->nameLocation, symbol);
         }
     }
     // A qualified call (`Geo.area(2)`) is a reference to the function of the
@@ -252,8 +252,8 @@ auto indexNames(
     // every token of the name in the open documents.
     for (const auto& [expr, signature] : checker.selectedCallSignatures()) {
         (void)signature;
-        const auto* call = std::get_if<ast::MethodCall>(&expr->kind);
-        if (!call || !call->receiver || call->methodLocation.line == 0) {
+        const auto* call = std::get_if<ast::DotCall>(&expr->kind);
+        if (!call || !call->receiver || call->nameLocation.line == 0) {
             continue;
         }
         const auto receiver = checker.decidedCalls().find(call->receiver.get());
@@ -261,8 +261,8 @@ auto indexNames(
             receiver->second.kind != CallKind::ModuleReference) {
             continue;
         }
-        if (auto* symbol = modules.referenced(receiver->second.owner, call->method, path)) {
-            references.emplace_back(call->methodLocation, symbol);
+        if (auto* symbol = modules.referenced(receiver->second.owner, call->name, path)) {
+            references.emplace_back(call->nameLocation, symbol);
         }
     }
     // A type named in an annotation, or a record constructed, is a reference

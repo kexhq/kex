@@ -115,13 +115,13 @@ describe("Kex.AST") do
         Try(Identifier("result"))
     )
     assert(
-      Kex.AST.parseExpression("items.push!(1)").try == MethodCall(
+      Kex.AST.parseExpression("items.push!(1)").try == DotCall(
         Identifier("items"), "push", [LitInt(1)], [], None,
         true, true, None
       )
     )
     match Kex.AST.parseExpression("value.to(Result<String, Integer>)").try do
-      MethodCall(_, "to", _, [], None, false, true, Just(targetType)) => do
+      DotCall(_, "to", _, [], None, false, true, Just(targetType)) => do
         assert(targetType == NamedType("Result", [
           NamedType("String", []), NamedType("Integer", [])
         ]))

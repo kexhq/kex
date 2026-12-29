@@ -227,7 +227,7 @@ public:
                    : std::vector<std::string>(found->second.begin(), found->second.end());
     }
     // What `X.module` answers, for that call: null for any other.
-    auto moduleInfoOf(const ast::MethodCall& call) const -> const ModuleInfo* {
+    auto moduleInfoOf(const ast::DotCall& call) const -> const ModuleInfo* {
         const auto found = m_moduleInfos.find(&call);
         return found == m_moduleInfos.end() ? nullptr : &found->second;
     }
@@ -262,8 +262,8 @@ public:
     auto isTrait(const std::string& name) const -> bool {
         return m_checker.isTrait(name);
     }
-    auto traitRequires(const std::string& trait, const std::string& method) const -> bool {
-        return m_checker.traitRequires(trait, method);
+    auto traitRequires(const std::string& trait, const std::string& function) const -> bool {
+        return m_checker.traitRequires(trait, function);
     }
     auto traitNeedsDictionary(const std::string& trait) const -> bool {
         return m_checker.traitNeedsDictionary(trait);
@@ -275,7 +275,7 @@ public:
         return m_checker.displaySignature(name, signature);
     }
     auto resolvedCalls() const
-        -> const std::unordered_map<const ast::MethodCall*, ResolvedCallTarget>&;
+        -> const std::unordered_map<const ast::DotCall*, ResolvedCallTarget>&;
     auto resolvedTraits() const
         -> const std::unordered_map<const ast::MakeDef*, std::vector<std::string>>& {
         return m_checker.resolvedTraits();
@@ -354,9 +354,9 @@ public:
         const auto found = m_checker.typeArguments().find(&call);
         return found == m_checker.typeArguments().end() ? nullptr : &found->second;
     }
-    auto typeArgumentsOf(const ast::MethodCall& call) const -> const std::vector<TypeArgument>* {
-        const auto found = m_checker.methodTypeArguments().find(&call);
-        return found == m_checker.methodTypeArguments().end() ? nullptr : &found->second;
+    auto typeArgumentsOf(const ast::DotCall& call) const -> const std::vector<TypeArgument>* {
+        const auto found = m_checker.functionTypeArguments().find(&call);
+        return found == m_checker.functionTypeArguments().end() ? nullptr : &found->second;
     }
     auto typeVariableReceiverOf(const ast::Expr& call) const -> std::string {
         const auto found = m_checker.typeVariableReceivers().find(&call);
@@ -394,9 +394,9 @@ public:
     auto typeTestOf(const std::string& scope, const std::string& written) const -> TypeTest {
         return m_checker.typeTestOf(scope, written);
     }
-    // The trait a method's `make` is for, or "".
-    auto makeTargetTraitOf(const ast::FunctionDef& method) const -> std::string {
-        const auto found = m_checker.makeTargetTraits().find(&method);
+    // The trait a function's `make` is for, or "".
+    auto makeTargetTraitOf(const ast::FunctionDef& function) const -> std::string {
+        const auto found = m_checker.makeTargetTraits().find(&function);
         return found == m_checker.makeTargetTraits().end() ? std::string{} : found->second;
     }
     // The `Type<X>` that `pattern`, a parameter written as a bare type name,
@@ -412,7 +412,7 @@ public:
         return m_checker.patternBindings();
     }
     auto staticTypeOfCalls() const
-        -> const std::unordered_map<const ast::MethodCall*, StaticTypeAnswer>& {
+        -> const std::unordered_map<const ast::DotCall*, StaticTypeAnswer>& {
         return m_checker.staticTypeOfCalls();
     }
     auto referencedModules() const -> const std::unordered_set<std::string>& {
@@ -477,7 +477,7 @@ private:
     std::unordered_map<const ast::FunctionDef*, std::set<std::string>> m_reachedIntrinsics;
     auto computeReachedIntrinsics(const ast::Program& program) -> void;
     // What each `X.module` answers, by its call (#857).
-    std::unordered_map<const ast::MethodCall*, ModuleInfo> m_moduleInfos;
+    std::unordered_map<const ast::DotCall*, ModuleInfo> m_moduleInfos;
     auto collectModuleInfos(const ast::Program& program) -> void;
     std::vector<const BackendTable*> m_targetBackends;
     auto warnUnsupportedCalls(const ast::Program& program) -> void;

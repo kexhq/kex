@@ -15,12 +15,12 @@ namespace kex::semantic {
 namespace {
 
 struct Site {
-    std::string group; // definitions sharing this are clauses of one method
+    std::string group; // definitions sharing this are clauses of one function
     SourceLocation location;
     std::string shape = {}; // overloadShape: "" competes with every definition
 };
 
-// key: receiver type, method name, UFCS arity (receiver included)
+// key: receiver type, function name, UFCS arity (receiver included)
 using Key = std::tuple<std::string, std::string, size_t>;
 
 // What tells two definitions of one name on one receiver apart: the make
@@ -77,7 +77,7 @@ public:
     // type from the program's, with the same members that matter here.
     // `topLevel` gates FREE functions only: one inside a `module` block is
     // namespaced (`Period.years(3)`), so it does not compete with a `make`
-    // method for the bare `3.years` call the way a top-level function does.
+    // function for the bare `3.years` call the way a top-level function does.
     // `make` blocks are collected at any nesting.
     template <typename Items>
     void walk(const Items& items, bool topLevel = true) {
@@ -205,10 +205,10 @@ auto findReceiverConflicts(const ast::Program& program, const TypeChecker& check
 
     std::vector<Diagnostic> diagnostics;
     for (const auto& [key, sites] : collector.sites()) {
-        const auto& [type, method, arity] = key;
+        const auto& [type, function, arity] = key;
         (void)arity;
         // Any two definitions that could answer the same call: not clauses of
-        // one method, in one file, and not told apart by their shapes.
+        // one function, in one file, and not told apart by their shapes.
         const auto compete = [](const Site& a, const Site& b) {
             return a.group != b.group && a.location.file == b.location.file &&
                    (a.shape.empty() || b.shape.empty() || a.shape == b.shape);
@@ -221,10 +221,11 @@ auto findReceiverConflicts(const ast::Program& program, const TypeChecker& check
                 }
                 auto diagnostic = makeDiagnostic(
                     Diagnostic::Level::Error, diag::Code::AmbiguousReceiverDefinition,
-                    sites[i].location, {{"method", method}, {"type", checker.ownerSpelling(type)}});
+                    sites[i].location,
+                    {{"function", function}, {"type", checker.ownerSpelling(type)}});
                 diagnostic.notes.push_back({sites[j].location, "the other definition is here"});
                 diagnostics.push_back(std::move(diagnostic));
-                reported = true; // one report per (type, method, arity)
+                reported = true; // one report per (type, function, arity)
             }
         }
     }

@@ -303,7 +303,7 @@ auto importedReceiverFunction(
         receiver.declaringModule.empty() ? sourceModule : receiver.declaringModule;
     result.paramNames = receiver.paramNames;
     result.defaultSources = receiver.defaultSources;
-    result.isReceiverMethod = !receiver.moduleFunction;
+    result.isReceiverFunction = !receiver.moduleFunction;
     TypeVarMap vars;
     auto receiverSemType = semanticType(receiver.receiverType, vars);
     // A builtin structure (`List`, which the stdlib also declares as an
@@ -390,12 +390,12 @@ auto importedTrait(const KexiTraitDef& trait, const KexiTypeInterface& interface
                 }
                 requiredResult = applied(requiredResult);
             }
-            result.requiredMethods.push_back(
+            result.requiredFunctions.push_back(
                 kex::semantic::Signature{
                     required.name, std::move(params), requiredResult, required.isFoul});
         }
         if (!found) {
-            result.requiredMethods.push_back(
+            result.requiredFunctions.push_back(
                 kex::semantic::Signature{
                     required.name, {}, kex::semantic::Type::unknown(), required.isFoul});
         }
@@ -417,9 +417,9 @@ auto importedTrait(const KexiTraitDef& trait, const KexiTypeInterface& interface
             trait.requirements.begin(), trait.requirements.end(),
             [&](const KexiTraitRequirement& r) { return r.name == receiverFunction.name; });
         if (!required && std::find(
-                             result.defaultMethods.begin(), result.defaultMethods.end(),
-                             receiverFunction.name) == result.defaultMethods.end()) {
-            result.defaultMethods.push_back(receiverFunction.name);
+                             result.defaultFunctions.begin(), result.defaultFunctions.end(),
+                             receiverFunction.name) == result.defaultFunctions.end()) {
+            result.defaultFunctions.push_back(receiverFunction.name);
         }
     }
     return result;
@@ -750,7 +750,7 @@ auto KexiRegistry::buildExternalModules() const -> kex::ir::ExternalModules {
     for (const auto& [_, unit] : m_units) {
         for (const auto& mod : unit.modules) {
             for (const auto& trait : mod.chunk.metadata.traitDefs) {
-                auto& requirements = ext.traitMethods[trait.name];
+                auto& requirements = ext.traitFunctions[trait.name];
                 for (const auto& required : trait.requirements) {
                     int arity = 1;
                     for (const auto& candidate : mod.chunk.typeInterface.receiverFunctions) {
