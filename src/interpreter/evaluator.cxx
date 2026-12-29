@@ -2983,6 +2983,11 @@ auto Evaluator::execMakeDef(const ast::MakeDef& def, const std::string& enclosin
                 continue;
             }
             const bool qualified = identity.ends_with("." + targetNames[i]);
+            // `make Type<Point>` is for that one type value, not for every one.
+            if (targetNames[i] == kex::names::kTypeRecord && !qualified) {
+                targetNames[i] = identity;
+                continue;
+            }
             if (!qualified || enclosingModule.empty() ||
                 !identity.starts_with(enclosingModule + ".")) {
                 targetNames.push_back(identity);
@@ -4782,6 +4787,14 @@ auto Evaluator::evalNode(const ast::Expr& expr) -> ValuePtr {
                 // function defined from it answers.
                 if (specificMethod.empty() && !namedArgs.empty()) {
                     specificMethod = labelledMethodOwner(expr, node.method, args, namedArgs);
+                }
+                // Chosen for every type value (`make Type<T>`): one with its own
+                // function runs that.
+                if (specificMethod == kex::mangle::qualify(kex::names::kTypeRecord, node.method)) {
+                    if (const auto owner = typeValueOwnerOf(receiver, node.method);
+                        !owner.empty()) {
+                        specificMethod = kex::mangle::qualify(owner, node.method);
+                    }
                 }
                 if (specificMethod.empty()) {
                     specificMethod = resolveMethodName(receiver, node.method, &args);
@@ -7295,6 +7308,26 @@ auto Evaluator::ownMethodName(const std::string& type, const std::string& method
     return {};
 }
 
+// The owner of the `method` a `make Type<Point>` declares, for `value` the type
+// value of Point; "" for any other value, or where none declares it.
+auto Evaluator::typeValueOwnerOf(const ValuePtr& value, const std::string& method) const
+    -> std::string {
+    const auto* type = value ? std::get_if<RecordValue>(&value->data) : nullptr;
+    if (!type || type->typeName != kex::names::kTypeRecord) {
+        return {};
+    }
+    const auto name = type->fields.find("name");
+    const auto* text = name != type->fields.end() && name->second
+                           ? std::get_if<StringValue>(&name->second->data)
+                           : nullptr;
+    if (!text) {
+        return {};
+    }
+    auto owner = kex::mangle::typeValueOwner(text->value);
+    const auto own = kex::mangle::qualify(owner, method);
+    return m_functionValues.count(own) || m_env->get(own) ? owner : std::string{};
+}
+
 auto Evaluator::resolveMethodName(
     const ValuePtr& receiver, const std::string& method, const std::vector<ValuePtr>* args) const
     -> std::string {
@@ -7313,6 +7346,11 @@ auto Evaluator::resolveMethodName(
         }
     }
     auto receiverType = isVariant ? variantTypes.front() : dispatchTypeName(receiver);
+    // A type value's own functions (`make Type<Point>`) before every type's
+    // (`make Type<T>`).
+    if (auto owner = typeValueOwnerOf(receiver, method); !owner.empty()) {
+        receiverType = std::move(owner);
+    }
     // Records and their own make functions share the qualified identity.
     // Keep short-name fallback for existing generic/foreign registrations,
     // but not onto a built-in type: an `App.Number` is no Number either.

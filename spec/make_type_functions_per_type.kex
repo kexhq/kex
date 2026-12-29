@@ -1,0 +1,72 @@
+# `make Type<Point>` holds the functions of the type `Point` itself, called as
+# `Point.zero`. Each type's are its own: with two such blocks declaring `zero`,
+# `Size.zero` answered a `Point` on both backends, past the check of its result
+# as a `Size`, and one for `[A]` beside another was refused as a second
+# definition for `Type`.
+
+module Geo do
+  record Point do
+    x : Integer
+  end
+
+  make Type<Point> do
+    let zero -> Point = Point { x: 7 }
+  end
+end
+
+using Geo
+
+record Size do
+  w : Integer
+end
+
+record Box<A> do
+  items : [A]
+end
+
+make Type<Size> do
+  let zero = Size { w: 0 }
+  let wide(by: Integer) = Size { w: by }
+  let label = "the size type ${this.name}"
+end
+
+make Type<Integer> do
+  let zero = 0
+end
+
+make Type<[A]> do
+  let zero = []
+end
+
+make Type<Box<A>> do
+  let zero = Box { items: [] }
+end
+
+make Type<A?> do
+  let zero = None
+end
+
+# Every type's, unless the type has its own.
+make Type<T> do
+  let label = "any type, ${this.name}"
+end
+
+# A function of a size, not of the type.
+make Size do
+  let zero = 99
+end
+
+main do
+  IO.printLine(Point.zero)
+  let size: Size = Size.zero
+  IO.printLine(size)
+  IO.printLine(Size.wide(3))
+  IO.printLine(Integer.zero)
+  IO.printLine(List.zero)
+  IO.printLine(Box.zero)
+  IO.printLine(Optional.zero)
+  IO.printLine(Type.of(Size { w: 4 }).zero)
+  IO.printLine(Size { w: 4 }.zero)
+  let kinds = [Type.of(Size { w: 4 }), Type.of(4)]
+  IO.printLine(kinds.map { |kind| kind.label })
+end
