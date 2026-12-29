@@ -1,0 +1,8 @@
+spec/error_ambiguous_constructor_using.kex:17:1: [KEXET-0140]: Error, ambiguous name `Dot`, imported from both `Left` and `Right`
+   |
+17 | using Right
+   | ^^^^^^^^^^^
+spec/error_ambiguous_constructor_using.kex:18:1: [KEXET-0140]: Error, ambiguous name `Shape`, imported from both `Left` and `Other`
+   |
+18 | using Other
+   | ^^^^^^^^^^^
