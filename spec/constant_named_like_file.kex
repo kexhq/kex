@@ -1,0 +1,18 @@
+# A constant is a value, whatever file beside the program has its name:
+# `NEIGHBOR_PROGRAM.count` loaded neighbor_program.kex, whose `main` then
+# stopped the build (kexhq/kex#1668).
+let NEIGHBOR_PROGRAM = [1, 2]
+
+module Counting do
+  private do
+    let NEIGHBOR_PROGRAM = [1, 2, 3]
+  end
+
+  let inside -> Integer = NEIGHBOR_PROGRAM.count
+end
+
+main do
+  IO.printLine(NEIGHBOR_PROGRAM.count)
+  IO.printLine(NEIGHBOR_PROGRAM.reverse.first)
+  IO.printLine(Counting.inside)
+end

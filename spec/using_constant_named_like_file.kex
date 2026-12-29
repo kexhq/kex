@@ -1,0 +1,9 @@
+# As constant_named_like_file.kex, for a constant a `using` brings in: it is
+# known only once that module is loaded, and neighbor_program.kex was loaded
+# before (kexhq/kex#1668).
+using SharedNames.Constants
+
+main do
+  IO.printLine(NEIGHBOR_PROGRAM.count)
+  IO.printLine(SharedNames.Constants.NEIGHBOR_PROGRAM.count)
+end

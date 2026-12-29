@@ -1,0 +1,4 @@
+# A program of its own, beside constant_named_like_file.kex.
+main do
+  IO.printLine("neighbor")
+end
