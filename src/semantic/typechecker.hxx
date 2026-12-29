@@ -2646,6 +2646,9 @@ private:
         const std::string& function,
         const std::vector<const ast::Expr*>& values,
         const std::vector<TypePtr>& argTypes) -> TypePtr;
+    // The type a call of `method` through the type name `written` is on, where a
+    // `make Type<X>` declares it; else null.
+    auto typeValueReceiver(const TypePtr& written, const std::string& method) -> TypePtr;
     // `Komplex.of(10, 22)` through the alias `type Komplex = (Number,
     // Number)`: a call on the first argument, which must be of the alias's
     // type (`shape`). Null for a call with labels or a `!`, which the caller

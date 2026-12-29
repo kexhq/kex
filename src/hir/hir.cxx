@@ -821,6 +821,11 @@ auto typeRecordOf(const semantic::TypePtr& type, bool bareName, bool called = fa
         if (const auto* nested = std::get_if<semantic::ConstrainedType>(&part->kind)) {
             return semantic::Type::named(nested->traitName);
         }
+        // `List.empty` of a `make Type<[A]>`: no value of it says what A is.
+        if (std::holds_alternative<semantic::TypeVar>(part->kind) ||
+            std::holds_alternative<semantic::UnknownType>(part->kind)) {
+            return semantic::Type::named(kex::names::kAnyType);
+        }
         return semantic::mapTypeChildren(part, traitsByName);
     };
     return semantic::structuredTypeOf(semantic::mapTypeChildren(written, traitsByName));
