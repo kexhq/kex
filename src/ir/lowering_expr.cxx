@@ -1271,6 +1271,10 @@ auto Lowering::lowerNode(const ast::ExprPtr& e) -> ExprPtr {
                 // A function `make Type<X>` declares, through X's name
                 // (`Point.origin`): called on the type value X, not the namespace.
                 if (n.receiver && hir->calledTypeValue(*n.receiver)) {
+                    // The one the checker chose, whichever module holds it.
+                    if (const auto* target = hir->resolvedTargetOf(n)) {
+                        return lowerResolvedCall(n, *target, {});
+                    }
                     return lowerValueReceiverCall(n);
                 }
                 return lowerMethodCall(n);

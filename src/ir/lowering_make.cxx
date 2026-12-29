@@ -43,12 +43,18 @@ auto Lowering::lowerMakeGroup(
     // keeps the guard's real job (stopping this clause from shadowing the
     // universal `to`/`showValue` for unrelated values) while letting the
     // type-qualified form through.
-    const bool guardedRecordReceiver = !receiverPattern && records.count(typeName);
+    const bool typeValueReceiver = !typeTestOf(typeName).typeValue.empty();
+    const bool guardedRecordReceiver =
+        !receiverPattern && (records.count(typeName) || typeValueReceiver);
     if (guardedRecordReceiver) {
         for (auto& clause : def.clauses) {
-            auto receiver = intrin(
-                Op::Either, two(typeGuard(typeName, var("this")),
-                                intrin(Op::Eq, two(var("this"), lit(LitKind::Atom, typeName)))));
+            auto receiver =
+                typeValueReceiver
+                    ? typeGuard(typeName, var("this"))
+                    : intrin(
+                          Op::Either,
+                          two(typeGuard(typeName, var("this")),
+                              intrin(Op::Eq, two(var("this"), lit(LitKind::Atom, typeName)))));
             // Beside the tests of its arguments' patterns, a range's or a
             // record's (lowerFunctionGroup), not in place of them.
             clause.guard = clause.guard && *clause.guard
@@ -382,8 +388,12 @@ auto Lowering::runtimeShapes(const std::string& owner) -> std::optional<std::set
     if (distinctTypes.count(ownerNameOf(owner))) {
         return std::nullopt;
     }
-    // Anything else typeGuard tests as a tuple tagged with its identity.
+    // Anything else typeGuard tests as a tuple tagged with its identity, a
+    // type value by its type too.
     const auto test = typeTestOf(owner);
+    if (!test.typeValue.empty()) {
+        return std::set<std::string>{"type:" + test.typeValue};
+    }
     if (test.form != semantic::TypeForm::Named) {
         return std::nullopt;
     }
@@ -398,6 +408,7 @@ auto Lowering::shapesMeet(
     }
     const auto meet = [](const std::string& x, const std::string& y) {
         return x == y || (x == "tuple" && y.rfind("tuple:", 0) == 0) ||
+               ((x == "tuple" || x == "tuple:Type") && y.rfind("type:", 0) == 0) ||
                (x == "atom" && y.rfind("atom:", 0) == 0);
     };
     for (const auto& x : *a) {
@@ -472,6 +483,16 @@ auto Lowering::typeGuard(const std::string& written, ExprPtr v) -> ExprPtr {
         case semantic::TypeForm::Map: return intrin(Op::IsMap, one(std::move(v)));
         case semantic::TypeForm::Tuple: return intrin(Op::IsTuple, one(std::move(v)));
         case semantic::TypeForm::Named: break;
+    }
+    // A type value of one type: a `Type` record holding that type's name. The
+    // field is read only once the value is known to be one, as taggedTuple
+    // reads a tag.
+    if (!test.typeValue.empty()) {
+        const auto value = snap(v);
+        return matchBool(
+            taggedTuple(value, test.identity),
+            intrin(Op::Eq, two(fieldGet(value.get(), 2), lit(LitKind::String, test.typeValue))),
+            litBool(false));
     }
     const auto& name = test.name;
     // `None` is an atom on BEAM, but it is the Optional value, not an
@@ -737,6 +758,10 @@ auto Lowering::makeDispatcher(
         hasTupleOwner = true;
         sortedOwners.erase(tuple);
     }
+    // `make Type<Point>` before `make Type<T>`, which takes every type value.
+    std::stable_partition(
+        deferredOwners.begin(), deferredOwners.end(),
+        [&](const std::string& owner) { return !typeTestOf(owner).typeValue.empty(); });
     sortedOwners.insert(sortedOwners.end(), deferredOwners.begin(), deferredOwners.end());
     // A plain generic function is already the dynamic fallback. A trait
     // receiver guard is unconditional at runtime and would make that

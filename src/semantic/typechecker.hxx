@@ -492,6 +492,11 @@ public:
     // form (type_test.hxx).
     auto typeTestOf(const std::string& scope, const std::string& written) const -> TypeTest;
     auto typeIdentity(const std::string& scope, const std::string& name) const -> std::string;
+    // An owner of make functions (makeTargetIdentities) as a message names it.
+    auto ownerSpelling(const std::string& owner) const -> std::string {
+        const auto typeValue = m_typeValueOwners.find(owner);
+        return typeValue == m_typeValueOwners.end() ? owner : "Type<" + typeValue->second + ">";
+    }
     auto valueFormOf(const std::string& scope, const std::string& written) const -> TypeTest;
     auto registerDeclaredAliases(const ast::Program& program) -> void;
     // The declaration each `make` method is made for, and the record each
@@ -1874,6 +1879,9 @@ private:
     std::unordered_set<const ast::Param*> m_traitTypedParameters;
     std::unordered_map<const ast::FunctionDef*, std::string> m_makeTargetTraits;
     std::unordered_map<const ast::MakeDef*, std::vector<std::string>> m_makeTargetIdentities;
+    // Each owner of a `make Type<Point>` (typeValueOwner), with the name its
+    // type values carry.
+    std::unordered_map<std::string, std::string> m_typeValueOwners;
     // The function each bare call names, as resolved in its scope.
     std::unordered_map<const ast::Expr*, std::string> m_calledFunctions;
     // The module constant each bare name names, as resolved in its scope.
@@ -2646,6 +2654,9 @@ private:
         const std::string& function,
         const std::vector<const ast::Expr*>& values,
         const std::vector<TypePtr>& argTypes) -> TypePtr;
+    // The owner of the functions `make Type<Point>` declares, for `type` such a
+    // `Type<Point>`. Empty for any other type, and for `Type<T>`.
+    auto typeValueOwner(const TypePtr& type) -> std::string;
     // The type a call of `method` through the type name `written` is on, where a
     // `make Type<X>` declares it; else null.
     auto typeValueReceiver(const TypePtr& written, const std::string& method) -> TypePtr;

@@ -1,0 +1,24 @@
+# Two modules compiled apart, and the program, each declare a `zero` for types
+# of their own (`make Type<Point>`). `Color.zero` ran the first module's `zero`
+# on BEAM, which has none for a `Color`.
+using Typeful.Shapes
+using Typeful.Colors
+
+record Mine do
+  m : Integer
+end
+
+make Type<Mine> do
+  let zero = Mine { m: 9 }
+end
+
+main do
+  IO.printLine(Point.zero)
+  IO.printLine(Size.zero)
+  IO.printLine(Point.named(4))
+  IO.printLine(Color.zero)
+  IO.printLine(Mine.zero)
+  let size: Size = Size.zero
+  IO.printLine(Type.of(size).zero)
+  IO.printLine(Type.of(Color { c: "x" }).zero)
+end

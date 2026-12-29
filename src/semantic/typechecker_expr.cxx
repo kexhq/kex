@@ -5886,6 +5886,21 @@ auto TypeChecker::typeNameReference(const ast::Expr& expr) -> TypePtr {
     return named ? typeNamed(named->name, expr.location) : nullptr;
 }
 
+auto TypeChecker::typeValueOwner(const TypePtr& type) -> std::string {
+    const auto resolved = resolve(type);
+    const auto* record = resolved ? std::get_if<NamedType>(&resolved->kind) : nullptr;
+    if (!record || record->name != kex::names::kTypeRecord || record->typeArgs.size() != 1) {
+        return {};
+    }
+    const auto head = typeValueName(expandTypeAliases(resolve(record->typeArgs.front())));
+    if (head.empty()) {
+        return {};
+    }
+    auto owner = kex::mangle::typeValueOwner(head);
+    m_typeValueOwners[owner] = head;
+    return owner;
+}
+
 // The receiver a call of `method` on the type `written` names has, where a
 // `make Type<X>` declares the function for that type: `Type<Point>`, and for
 // `make Type<[A]>` a `Type<[?]>` whose element is the call's own. Null where
@@ -5898,21 +5913,10 @@ auto TypeChecker::typeValueReceiver(const TypePtr& written, const std::string& m
                    std::holds_alternative<UnknownType>(part->kind);
         });
     };
+    // By the name their type values carry: `A?` is one type however it is held.
     const auto sameHead = [&](const TypePtr& declared) {
-        if (std::holds_alternative<ListType>(declared->kind)) {
-            return std::holds_alternative<ListType>(type->kind);
-        }
-        if (std::holds_alternative<MapType>(declared->kind)) {
-            return std::holds_alternative<MapType>(type->kind);
-        }
-        if (std::holds_alternative<OptionalType>(declared->kind)) {
-            const auto* named = std::get_if<NamedType>(&type->kind);
-            return std::holds_alternative<OptionalType>(type->kind) ||
-                   (named && named->name == kex::names::kOptionalType);
-        }
-        const auto* own = std::get_if<NamedType>(&declared->kind);
-        const auto* given = std::get_if<NamedType>(&type->kind);
-        return own && given && resolveRecordName(own->name) == resolveRecordName(given->name);
+        const auto own = typeValueName(declared);
+        return !own.empty() && resolveRecordName(own) == resolveRecordName(typeValueName(type));
     };
     const auto onThisType = [&](const Signature& signature) -> TypePtr {
         if (signature.params.empty()) {
@@ -8830,6 +8834,11 @@ auto TypeChecker::checkCallCore(
         const auto* wanted = std::get_if<NamedType>(&resolve(param)->kind);
         if (!wanted || wanted->name != kex::names::kTypeRecord || wanted->typeArgs.size() != 1 ||
             i >= argExprs.size() || !argExprs[i]) {
+            return nullptr;
+        }
+        // Decided already, with the element types the name leaves out: `Optional`
+        // in `Optional.zero` is the `Type<A?>` its `make` is for.
+        if (m_calledTypeValues.contains(argExprs[i])) {
             return nullptr;
         }
         // A written type (`to([Integer])`, `to(List<Integer>)`) is the
@@ -11854,6 +11863,9 @@ auto TypeChecker::checkCallCore(
                 for (const auto& param : matched.params) {
                     target.localDispatchTypes.push_back(typeToString(resolve(param)));
                 }
+                if (!matched.typeValueOwner.empty() && !target.localDispatchTypes.empty()) {
+                    target.localDispatchTypes.front() = matched.typeValueOwner;
+                }
                 m_resolvedCalls[methodCall] = std::move(target);
             }
         }
@@ -14490,6 +14502,15 @@ auto enclosedBy(const std::string& written, char open, char close) -> bool {
 
 auto TypeChecker::typeTestOf(const std::string& scope, const std::string& written) const
     -> TypeTest {
+    if (const auto owner = m_typeValueOwners.find(written); owner != m_typeValueOwners.end()) {
+        return {
+            .form = TypeForm::Named,
+            .name = kex::names::kTypeRecord,
+            .identity = kex::names::kTypeRecord,
+            .written = written,
+            .writtenIdentity = written,
+            .typeValue = owner->second};
+    }
     auto test = valueFormOf(scope, written);
     // The type named as written, aliases not followed.
     const auto structural = written.empty() || written.find("->") != std::string::npos ||

@@ -36,6 +36,9 @@ struct TypeTest {
     // and its identity; empty for a structural spelling (`[A]`, `A -> B`).
     std::string written;
     std::string writtenIdentity;
+    // A type value of one type (the owner of a `make Type<Point>`): the name
+    // the value carries. Empty for any other test.
+    std::string typeValue;
     // Function: the number of parameters.
     int64_t arity = 0;
 };

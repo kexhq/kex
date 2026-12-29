@@ -841,9 +841,12 @@ auto Lowering::thisFieldRead(const ast::MethodCall& n) -> ExprPtr {
     if (candidates == fieldAccessors.end()) {
         return nullptr;
     }
+    // `this` of a `make Type<Point>` is a `Type` record.
+    const auto test = typeTestOf(currentMakeType);
+    const auto& record = test.typeValue.empty() ? currentMakeType : test.identity;
     const auto selected = std::find_if(
         candidates->second.begin(), candidates->second.end(),
-        [&](const auto& candidate) { return candidate.record == currentMakeType; });
+        [&](const auto& candidate) { return candidate.record == record; });
     if (selected == candidates->second.end()) {
         return nullptr;
     }

@@ -1,0 +1,7 @@
+Typeful.Shapes.Point { x: 1 }
+Typeful.Shapes.Size { w: 2 }
+Typeful.Shapes.Point { x: 4 }
+Typeful.Colors.Color { c: "black" }
+Mine { m: 9 }
+Typeful.Shapes.Size { w: 2 }
+Typeful.Colors.Color { c: "black" }

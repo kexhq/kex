@@ -1,0 +1,10 @@
+Geo.Point { x: 7 }
+Size { w: 0 }
+Size { w: 3 }
+0
+[]
+Box { items: [] }
+
+Size { w: 0 }
+99
+["the size type Size", "any type, Integer"]
