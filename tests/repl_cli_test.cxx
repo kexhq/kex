@@ -2650,8 +2650,15 @@ int main() {
                "  end\n"
                "end\n\n"
                "foul stamped(n: Integer) -> Bool = DateTime.epochNanos > n\n";
+        std::ofstream(root / "src" / "shapes" / "reflect.kex")
+            << "module Shapes.Reflect\n\nbuilt : Type<T> -> {String: Any} -> T or! String\n"
+               "let built(kind, values) = Type.of(kind).construct(values)\n";
+        std::ofstream(root / "src" / "shapes" / "catalog.kex")
+            << "module Shapes.Catalog\n\nusing Shapes.Area, only: [Square]\n\n"
+               "let square -> Square or! String = Shapes.Reflect.built(Square, { \"side\": 4 })\n";
         std::ofstream(root / "src" / "main.kex")
-            << "using Shapes.Area\n\nmain do\n  IO.printLine(Shapes.Area.of(Box(Square { side: 2 "
+            << "using Shapes.Area\nusing Shapes.Catalog\n\nmain do\n  "
+               "IO.printLine(Shapes.Area.of(Box(Square { side: 2 "
                "})))\nend\n";
         const auto built = (root / "ebin").string();
         runCommand(
@@ -2733,6 +2740,19 @@ int main() {
                 out.find("ambiguous") == std::string::npos &&
                     out.find("true\nstatus=0") != std::string::npos,
                 "Regex could not be used beside the program's modules: " + out);
+        });
+
+        // The VM loads a module as something first calls into it, and a type
+        // passed by name calls nothing: `all(as: Organization)` answered
+        // "not a record type" until the prompt had used Organization's module.
+        it("knows a record passed by its name before its module is called", [=]() {
+            auto out = runCommand(
+                inElsewhere + kex + " --beam-dir " + built +
+                " -e 'IO.inspect(Shapes.Catalog.square)' 2>&1; echo \"status=$?\"");
+            assertTrue(
+                out.find("Ok(") != std::string::npos && out.find("side: 4") != std::string::npos &&
+                    out.find("status=0") != std::string::npos,
+                "the record's module was not loaded for its name: " + out);
         });
 
         it("refuses a directory that is not there", [kex]() {
