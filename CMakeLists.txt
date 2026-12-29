@@ -188,7 +188,7 @@ endif()
 
 # The runtimes `kex --emit-js` and `--emit-llvm` write beside a program.
 set(KEX_JS_RUNTIME "${CMAKE_SOURCE_DIR}/runtime/js/kex_runtime.mjs")
-set(KEX_NATIVE_RUNTIME "${CMAKE_SOURCE_DIR}/runtime/native/kex_runtime.c")
+set(KEX_NATIVE_RUNTIME "${CMAKE_SOURCE_DIR}/runtime/native/kex_runtime.cxx")
 set(KEX_BACKEND_RUNTIMES "${CMAKE_BINARY_DIR}/generated/generated_runtimes.hxx")
 add_custom_command(
     OUTPUT "${KEX_BACKEND_RUNTIMES}"

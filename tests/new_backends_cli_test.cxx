@@ -88,9 +88,10 @@ auto throughLlvm(const std::string& file) -> Ran {
     }
     const auto folder = out.path.string();
     const auto built =
-        run("clang -O1 -Wall -Werror -Wno-override-module -I\"" KEX_GMP_INCLUDE "\" " + folder +
-            "/" + stem(file) + ".ll " + folder + "/kex_runtime.c \"" KEX_GMP_LIB "\" -o " + folder +
-            "/program");
+        run("clang -O1 -std=c++20 -Wall -Wextra -Werror -Wno-override-module -I\"" KEX_GMP_INCLUDE
+            "\" " +
+            folder + "/" + stem(file) + ".ll " + folder +
+            "/kex_runtime.cxx \"" KEX_GMP_LIB "\" -o " + folder + "/program");
     return built.status == 0 ? run(folder + "/program") : built;
 }
 
@@ -170,8 +171,8 @@ int main() {
             assertEqual(
                 firstLine,
                 std::string(
-                    "; Compile with: clang -O2 -Wno-override-module <this file> "
-                    "kex_runtime.c $(pkg-config --cflags --libs gmp)"),
+                    "; Compile with: clang -O2 -std=c++20 -Wno-override-module <this file> "
+                    "kex_runtime.cxx $(pkg-config --cflags --libs gmp)"),
                 "the first line of fact.ll");
         });
 
