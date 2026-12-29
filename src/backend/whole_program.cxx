@@ -1,4 +1,4 @@
-#include "whole_program.hxx"
+#include "backend.hxx"
 
 #include "../common/well_known.hxx"
 #include "../ir/clone.hxx"
@@ -69,8 +69,8 @@ public:
     Gatherer(
         const std::vector<ir::Module>& modules,
         const LibraryFunctions& library,
-        const Target& target)
-        : m_library(library), m_target(target) {
+        const Backend& backend)
+        : m_library(library), m_target(backend.name()), m_intrinsics(backend.intrinsics()) {
         for (const auto& module : modules) {
             for (const auto& function : module.functions) {
                 m_own[{module.name, function.name, function.arity}] = &function;
@@ -89,7 +89,7 @@ public:
             m_module = module;
             for (auto& clause : copy.clauses) {
                 if (clause.test) {
-                    unsupported("a clause's test", m_target.name);
+                    unsupported("a clause's test", m_target);
                 }
                 if (clause.guard && *clause.guard) {
                     neutralize(*clause.guard);
@@ -103,7 +103,7 @@ public:
             for (const auto& missing : m_missing) {
                 all += (all.empty() ? "" : ", ") + missing;
             }
-            unsupported(all, m_target.name);
+            unsupported(all, m_target);
         }
         return program;
     }
@@ -149,7 +149,7 @@ private:
     }
 
     auto has(const std::string& intrinsic, int arity) const -> bool {
-        return m_target.intrinsics.contains(intrinsic + "/" + std::to_string(arity));
+        return m_intrinsics.contains(intrinsic + "/" + std::to_string(arity));
     }
 
     auto intrinsic(const std::string& name, std::vector<ExprPtr> args, const std::string& site)
@@ -252,7 +252,8 @@ private:
     }
 
     const LibraryFunctions& m_library;
-    const Target& m_target;
+    std::string m_target;
+    const std::set<std::string>& m_intrinsics;
     std::map<Key, const ir::FunDef*> m_own;
     std::set<Key> m_reached;
     std::set<std::string> m_missing;
@@ -297,15 +298,15 @@ auto unsupported(const std::string& what, const std::string& target) -> void {
 }
 
 auto gather(
-    const std::vector<ir::Module>& modules, const LibraryFunctions& library, const Target& target)
+    const std::vector<ir::Module>& modules, const LibraryFunctions& library, const Backend& backend)
     -> WholeProgram {
     if (modules.empty() || !modules.front().hasMain) {
-        unsupported("a program without `main`", target.name);
+        unsupported("a program without `main`", backend.name());
     }
     if (modules.front().mainArity != 0) {
-        unsupported("a `main` that takes arguments", target.name);
+        unsupported("a `main` that takes arguments", backend.name());
     }
-    return Gatherer(modules, library, target).run(modules.front().name);
+    return Gatherer(modules, library, backend).run(modules.front().name);
 }
 
 } // namespace kex::backend

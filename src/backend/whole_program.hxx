@@ -15,7 +15,6 @@
 #include <set>
 #include <string>
 #include <string_view>
-#include <utility>
 #include <vector>
 
 namespace kex::backend {
@@ -39,12 +38,7 @@ inline auto connective(ir::Op op) -> std::optional<bool> {
     return op == ir::Op::Or || op == ir::Op::Either ? std::optional{false} : std::nullopt;
 }
 
-// What a backend has: its name for messages, and the intrinsics its runtime
-// defines, as `name/arity`.
-struct Target {
-    std::string name;
-    std::set<std::string> intrinsics;
-};
+class Backend;
 
 // The intrinsics a runtime's source says it defines: a line
 // `// intrinsic range.bounds/1` above each.
@@ -58,9 +52,9 @@ using LibraryFunctions =
     std::function<const ir::FunDef*(const std::string& module, const std::string& name, int arity)>;
 
 // Gathers what `modules`' main reaches; the first of them is the entry's.
-// Throws ir::LowerError for what `target` lacks.
+// Throws ir::LowerError for what `backend` lacks.
 auto gather(
-    const std::vector<ir::Module>& modules, const LibraryFunctions& library, const Target& target)
+    const std::vector<ir::Module>& modules, const LibraryFunctions& library, const Backend& backend)
     -> WholeProgram;
 
 // The record or variant an Op::IsTagged asks for: its tag, and how many fields.
@@ -72,13 +66,5 @@ auto shapeOf(const ir::Intrinsic& test, const std::string& target) -> Shape;
 
 // `what` cannot be compiled for `target` yet.
 [[noreturn]] auto unsupported(const std::string& what, const std::string& target) -> void;
-
-// The files a backend writes: a name and its text.
-using Files = std::vector<std::pair<std::string, std::string>>;
-
-auto javaScriptTarget() -> const Target&;
-auto emitJavaScript(const WholeProgram& program, const std::string& stem) -> Files;
-auto llvmTarget() -> const Target&;
-auto emitLlvm(const WholeProgram& program, const std::string& stem) -> Files;
 
 } // namespace kex::backend
