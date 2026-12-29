@@ -297,6 +297,10 @@ auto BeamVm::start(const std::vector<std::string>& argv) -> bool {
             args.push_back(const_cast<char*>(a.c_str()));
         }
         args.push_back(nullptr);
+        // Ignored signals stay ignored across exec. With SIGPIPE ignored, the
+        // `erl` start script reports an "I/O error" when the REPL ends while it
+        // is still starting, where it should just stop.
+        signal(SIGPIPE, SIG_DFL);
         execvp(args[0], args.data());
         _exit(127);
     }
