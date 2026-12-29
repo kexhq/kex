@@ -450,35 +450,35 @@ private:
         }
         prependDeclarationsOf(program, files);
         buildStdlibUnits(program);
-        resolveBeamDeps(
-            program, m_replProjectRoots, sessionInterfaces(), sourceModulesToLoad(program));
+        mergeSourceModules(program);
         // Again, now that the project modules are in: one may use an opt-in
         // module the input never names (Harmat's `DateTime`), and it ran into
         // `undef` until a later input named that module itself.
         buildStdlibUnits(program);
     }
-    // The modules `program` names that are loaded from source: not one a unit
-    // of the session has, which is used as compiled rather than found again
-    // under the source roots. In Slick, `DB.Store` comes from ebin/, not from
-    // its file expanded and compiled once more on every input. A name may be
-    // a type in a module (`DB.Store.StoreConnection`), so the module is any
-    // of its prefixes.
-    auto sourceModulesToLoad(const kex::ast::Program& program) const
-        -> std::unordered_set<std::string> {
-        auto named = sourceModulesNamedBy(program);
-        std::erase_if(named, [&](std::string name) {
-            while (!m_unitModules.contains(name)) {
-                const auto dot = name.rfind('.');
-                if (dot == std::string::npos) {
-                    return false;
-                }
-                name.resize(dot);
+    // Merges in the source of the modules `program` uses, but not of one a
+    // unit of the session has: that is used as compiled rather than found
+    // again under the source roots, whether a `using` or a qualified name
+    // asks for it. In Slick, `DB.Store` comes from ebin/, not from its file
+    // expanded and compiled once more on every input.
+    auto mergeSourceModules(kex::ast::Program& program) const -> void {
+        resolveBeamDeps(
+            program, m_replProjectRoots, sessionInterfaces(), sourceModulesNamedBy(program),
+            [this](const std::string& name) { return hasUnitOf(name); });
+    }
+    // Whether a unit of the session has the module `name` is in. A name may
+    // be a type in a module (`DB.Store.StoreConnection`), so the module is
+    // any of its prefixes.
+    auto hasUnitOf(std::string name) const -> bool {
+        while (!m_unitModules.contains(name)) {
+            const auto dot = name.rfind('.');
+            if (dot == std::string::npos) {
+                return false;
             }
+            name.resize(dot);
+        }
 
-            return true;
-        });
-
-        return named;
+        return true;
     }
     auto topDefsStr() const -> std::string {
         std::string s;
@@ -914,10 +914,14 @@ auto BeamReplSession::buildStdlibUnits(const kex::ast::Program& program) -> void
                 "the standard library module " + kex::build::unitName(*unit) + " did not build");
         }
         auto& described = unit->described->unit;
-        for (const auto& name : unit->described->names) {
-            m_unitModules.insert(name);
-        }
-        if (m_kexiRegistry.isLoaded(described.entryBeamAtom)) {
+        const auto& names = unit->described->names;
+        // A module the session already has came from a `--beam-dir`: a program
+        // carries the library modules it uses. The registry knows that unit by
+        // its file's atom, not by the module's as here, so it cannot tell.
+        const bool provided = std::ranges::all_of(
+            names, [&](const std::string& name) { return m_unitModules.contains(name); });
+        m_unitModules.insert(names.begin(), names.end());
+        if (provided || m_kexiRegistry.isLoaded(described.entryBeamAtom)) {
             continue;
         }
         // Its own module first, then the companions that forward to it.
@@ -927,7 +931,7 @@ auto BeamReplSession::buildStdlibUnits(const kex::ast::Program& program) -> void
                     "the standard library module " + module.moduleName + " did not load");
             }
         }
-        provide(described.modules.front().chunk.metadata.unitId, unit->described->names);
+        provide(described.modules.front().chunk.metadata.unitId, names);
         const auto display = m_kexiRegistry.generateDisplayRegistration(described);
         m_kexiRegistry.registerUnit(described);
         if (!display.empty()) {
@@ -1313,7 +1317,7 @@ auto BeamReplSession::evaluate(
     // qualified access such as `Units.SI.Meter`. A standard library module
     // is not merged in: it was compiled apart, as for the input's check.
     buildStdlibUnits(program);
-    resolveBeamDeps(program, m_replProjectRoots, sessionInterfaces(), sourceModulesToLoad(program));
+    mergeSourceModules(program);
     auto extMods = sessionExternals();
     kex::semantic::Analyzer replAnalyzer(sessionInterfaces());
     replAnalyzer.setLinkedModules(providerModules(extMods));
@@ -1515,7 +1519,15 @@ auto BeamReplSession::run() -> int {
     m_replProjectRoots = kex::withoutStandardLibraryRoots(m_replRoots);
 
     g_replCompletionContext = [&]() {
-        ReplCompletionContext context{topDefsStr(), {}};
+        ReplCompletionContext context;
+        context.definitions = topDefsStr();
+        context.interfaces = sessionInterfaces();
+        context.check = [this](const std::string& path, const std::string& source) {
+            return checkForCompletionIn(
+                {sessionInterfaces(), [this](const std::string& name) { return hasUnitOf(name); },
+                 m_sessionProviders},
+                path, source);
+        };
         for (const auto& [name, binding] : m_beamSemanticBinds) {
             context.bindings += "  " + binding + "\n";
         }
@@ -1696,8 +1708,8 @@ auto BeamReplSession::run() -> int {
             }
             // The input is spliced into generated source, `IO.inspect(<input>)`
             // among it: a comment closing the input would take the rest of its
-            // line with it.
-            statement = replWithoutTrailingComment(statement);
+            // line with it, and a `;` would end the statement inside the call.
+            statement = replStatementAlone(statement);
             try {
                 if (evaluate(statement, classifyReplInput(statement), pendingWith) ==
                     ReplStep::Stop) {
@@ -2266,7 +2278,8 @@ auto WalkerReplSession::run() -> int {
         moduleRootsFor((std::filesystem::current_path() / "<repl>").string()));
     std::string line;
     g_replCompletionContext = [&]() {
-        ReplCompletionContext context{definitionsSource(), {}};
+        ReplCompletionContext context;
+        context.definitions = definitionsSource();
         for (const auto& [name, binding] : m_replBindings) {
             context.bindings += binding + "\n";
         }

@@ -1,0 +1,8 @@
+# See `Retag.First`.
+module Retag.Second
+
+using Retag.Tab, only: [Tab]
+
+let tab -> Tab do
+  Tab { profile: "eve".as(Retag.Ids.UserId), view: Retag.Tab.Files }
+end

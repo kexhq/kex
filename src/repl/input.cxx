@@ -206,8 +206,11 @@ auto replRootModules(bool wait) -> const std::vector<std::string>& {
 // loaded into the index the first time, so its members complete as the
 // prelude's do; and the next part of every module whose name it begins
 // (`DB.` offers `Repositories`, `Schema`, `Store`) is offered too.
-auto replRootCompletions(const std::string& qualified, const std::string& word, bool wait)
-    -> std::vector<std::string> {
+auto replRootCompletions(
+    const std::string& qualified,
+    const std::string& word,
+    bool wait,
+    const kex::semantic::ImportedInterfaces& interfaces) -> std::vector<std::string> {
     std::vector<std::string> matches;
     if (!g_replCompletionBase) {
         return matches;
@@ -216,15 +219,17 @@ auto replRootCompletions(const std::string& qualified, const std::string& word, 
         const auto module = qualified.substr(0, qualified.size() - 1);
         const auto roots = moduleRootsFor((std::filesystem::current_path() / "<repl>").string());
         kex::module::Resolver resolver(roots);
-        // Its declarations only, as a `using` loads it (kexhq/kex#323).
+        // Its declarations only, as a `using` loads it (kexhq/kex#323). One the
+        // session has compiled is listed from its interface.
         if (const auto resolved = resolver.resolve(module);
-            resolved && !g_replCompletionBase->loaded.contains(resolved->path)) {
+            resolved && !interfaces.modules.contains(module) &&
+            !g_replCompletionBase->loaded.contains(resolved->path)) {
             g_replCompletionBase->loaded[resolved->path] =
                 kex::semantic::symbolsOfFiles({resolved->path}, roots);
         }
         auto base = g_replCompletionBase->symbols();
-        for (auto& match : kex::semantic::completionsFor(
-                 {{"<base>", &base}}, qualified + word, &preludeSemanticInterfaces())) {
+        for (auto& match :
+             kex::semantic::completionsFor({{"<base>", &base}}, qualified + word, &interfaces)) {
             if (match.rfind(qualified, 0) == 0) {
                 matches.push_back(match.substr(qualified.size()));
             }
@@ -249,11 +254,14 @@ auto replCompleteAt(const std::string& line, size_t point, bool waitForModules)
     }
     const auto context =
         g_replCompletionContext ? g_replCompletionContext() : ReplCompletionContext{};
+    const auto& interfaces = context.interfaces ? *context.interfaces : preludeSemanticInterfaces();
+    const kex::semantic::CompletionChecker check =
+        context.check ? context.check : checkForCompletion;
     const auto input = g_replPendingInput.empty() ? line : g_replPendingInput + "\n" + line;
     const bool declaration = replInputIsDeclaration(input);
     auto completion = kex::semantic::completeReplInput(
-        g_replCompletionBase->symbols(), checkForCompletion, context.definitions, context.bindings,
-        input, line, point, declaration, &preludeSemanticInterfaces());
+        g_replCompletionBase->symbols(), check, context.definitions, context.bindings, input, line,
+        point, declaration, &interfaces);
     // A name that is not an expression's member — `DB.`, `DB.Repositories.Us`,
     // `Conf` — may be a module under a source root the index has not loaded.
     if (completion.qualifier.empty()) {
@@ -277,7 +285,7 @@ auto replCompleteAt(const std::string& line, size_t point, bool waitForModules)
         const bool modulePath = qualified.empty() ? !word.empty() && kex::startsUppercase(word)
                                                   : kex::startsUppercase(qualified);
         if (modulePath) {
-            for (auto& match : replRootCompletions(qualified, word, waitForModules)) {
+            for (auto& match : replRootCompletions(qualified, word, waitForModules, interfaces)) {
                 completion.matches.push_back(std::move(match));
             }
             std::sort(completion.matches.begin(), completion.matches.end());
@@ -687,31 +695,42 @@ auto replInputIsBlank(const std::string& source) -> bool {
     }
 }
 
-// `source` without the comment that closes it (`1 + 2 # sum`): what follows
-// its last token when that is a `#` comment and blanks. Anything else after
+// `source` without what stands around its statement: `;` before and after it,
+// and the comment that closes it (`1 + 2 ; # sum`): what follows its last token
+// when that is `;`, blanks and a `#` comment. Anything else after
 // the last token (a heredoc's body) keeps it whole, as does a lexer error.
-auto replWithoutTrailingComment(const std::string& source) -> std::string {
+auto replStatementAlone(const std::string& source) -> std::string {
     try {
         kex::Lexer lexer(source, "<repl>");
+        int start = -1;
         int end = -1;
         for (const auto& token : lexer.tokenizeAll()) {
             if (token.type != kex::TokenType::Newline && token.type != kex::TokenType::Eof) {
+                if (start < 0) {
+                    start = token.location.startOffset;
+                }
                 end = token.location.endOffset;
             }
         }
         if (end < 0 || static_cast<size_t>(end) > source.size()) {
             return source;
         }
-        const auto hash = source.find_first_not_of(" \t", end);
-        if (hash == std::string::npos || source[hash] != '#') {
-            return source;
+        // Only `;` and blanks are left off in front: a comment there keeps its
+        // line.
+        const auto lead = source.find_first_not_of(" \t;");
+        const auto from = lead == static_cast<size_t>(start) ? lead : 0;
+        const auto rest = source.find_first_not_of(" \t;", end);
+        if (rest != std::string::npos) {
+            if (source[rest] != '#') {
+                return source.substr(from);
+            }
+            const auto lineEnd = source.find('\n', rest);
+            if (lineEnd != std::string::npos &&
+                source.find_first_not_of(" \t\r\n", lineEnd) != std::string::npos) {
+                return source.substr(from);
+            }
         }
-        const auto lineEnd = source.find('\n', hash);
-        if (lineEnd != std::string::npos &&
-            source.find_first_not_of(" \t\r\n", lineEnd) != std::string::npos) {
-            return source;
-        }
-        return source.substr(0, end);
+        return source.substr(from, end - from);
     } catch (const std::exception&) {
         return source;
     }
@@ -1075,21 +1094,38 @@ auto replUnwrapMain(const std::string& source) -> std::optional<std::string> {
     return body;
 }
 
-auto replSplitStatements(const std::string& source) -> std::vector<std::string> {
+// `source` with each `;` that ends a statement written as the line break the
+// lexer reads it as, so statements on one line are told apart by their lines.
+static auto replSeparatorsAsLines(std::string source) -> std::string {
     kex::Lexer lexer(source);
-    kex::Parser parser(lexer.tokenizeAll());
+    for (const auto& token : lexer.tokenizeAll()) {
+        const auto at = static_cast<size_t>(token.location.startOffset);
+        if (token.type == kex::TokenType::Newline && at < source.size() && source[at] == ';') {
+            source[at] = '\n';
+        }
+    }
+    return source;
+}
+
+auto replSplitStatements(const std::string& input) -> std::vector<std::string> {
+    std::string source;
     kex::ast::Program program;
+    std::vector<kex::ParseDiagnostic> diagnostics;
     try {
+        source = replSeparatorsAsLines(input);
+        kex::Lexer lexer(source);
+        kex::Parser parser(lexer.tokenizeAll());
         program = parser.parseProgram();
+        diagnostics = parser.diagnostics();
     } catch (const std::exception&) {
-        return {source};
+        return {input};
     }
     // A pasted `main` beside statements is the REPL's own shape: every input
     // runs as main's. Any other error is reported on the input as a whole.
-    for (const auto& diagnostic : parser.diagnostics()) {
+    for (const auto& diagnostic : diagnostics) {
         if (diagnostic.code != kex::diag::Code::DuplicateMain &&
             diagnostic.code != kex::diag::Code::StatementBesideMain) {
-            return {source};
+            return {input};
         }
     }
     // Where each input starts (a line) and whether it is a statement: a
@@ -1107,7 +1143,7 @@ auto replSplitStatements(const std::string& source) -> std::vector<std::string> 
         lastStatement = statement;
     }
     if (!anyStatement || starts.size() < 2) {
-        return {source};
+        return {input};
     }
     std::vector<std::string> lines;
     for (size_t at = 0;;) {
@@ -1122,27 +1158,27 @@ auto replSplitStatements(const std::string& source) -> std::vector<std::string> 
     for (size_t i = 0; i < starts.size(); i++) {
         const auto from = static_cast<size_t>(starts[i] - 1);
         auto to = i + 1 < starts.size() ? static_cast<size_t>(starts[i + 1] - 1) : lines.size();
-        std::string input;
+        std::string statement;
         for (size_t line = from; line < to && line < lines.size(); line++) {
-            input += (line == from ? "" : "\n") + lines[line];
+            statement += (line == from ? "" : "\n") + lines[line];
         }
         // The comments and blank lines before the next input are no part of
         // this one; a line closing a string is, though it starts with `#`.
         while (true) {
-            const auto newline = input.rfind('\n');
+            const auto newline = statement.rfind('\n');
             if (newline == std::string::npos) {
                 break;
             }
-            const auto last = input.substr(newline + 1);
+            const auto last = statement.substr(newline + 1);
             const auto first = last.find_first_not_of(" \t\r");
-            const auto kept = input.substr(0, newline);
+            const auto kept = statement.substr(0, newline);
             if ((first != std::string::npos && last[first] != '#') || replHasOpenDelimiter(kept)) {
                 break;
             }
-            input = kept;
+            statement = kept;
         }
         // Read as typed: the REPL tells a binding by its first word.
-        inputs.push_back(replTrimLeadingIndent(std::move(input)));
+        inputs.push_back(replTrimLeadingIndent(std::move(statement)));
     }
     return inputs;
 }

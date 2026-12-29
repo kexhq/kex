@@ -405,6 +405,10 @@ public:
     auto forEachRecordField(
         const std::function<void(const std::string&, const std::string&, const TypePtr&)>& visit)
         const -> void;
+    // Whether the program declares the record of that identity itself.
+    auto declaresRecord(const std::string& identity) const -> bool {
+        return m_recordFields.contains(identity);
+    }
     // The identity of the distinct type `type` is (`Ids.User.UserId`), or ""
     // when it is not one.
     auto distinctIdentity(const TypePtr& type) const -> std::string;
@@ -659,6 +663,9 @@ private:
     // level (`let LIMIT = 100`). Null when it names none.
     auto constantType(const std::string& name) const -> TypePtr;
     auto constantDeclaration(const std::string& name) const -> std::string;
+    // Whether `receiver` is, or goes on from, a constant in scope by its bare
+    // name (`OPTIONS`, `OPTIONS.first`).
+    auto startsAtConstant(const ast::Expr& receiver) const -> bool;
     // The type of the nullary constructor `name` names here, or null.
     auto nullaryConstructorType(const std::string& name) -> TypePtr;
     // The type a `using` brings in as `name` when the only constructor of

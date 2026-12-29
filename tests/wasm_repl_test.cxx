@@ -9,6 +9,7 @@ auto kex_repl_create() -> KexReplSession*;
 auto kex_repl_destroy(KexReplSession* session) -> void;
 auto kex_repl_set_inspect(KexReplSession* session, int inspect) -> void;
 auto kex_repl_eval(KexReplSession* session, const char* source) -> const char*;
+auto kex_repl_check(KexReplSession* session, const char* source) -> const char*;
 auto kex_repl_complete(KexReplSession* session, const char* line, int start, const char* text)
     -> const char*;
 }
@@ -85,6 +86,72 @@ int main() {
         });
     });
 
+    // kexhq/kex#1683: what `kex -C --json` says, without running the program.
+    describe("Wasm check", []() {
+        const auto check = [](const std::string& source) {
+            auto* session = kex_repl_create();
+            std::string found = kex_repl_check(session, source.c_str());
+            kex_repl_destroy(session);
+            return found;
+        };
+        const auto has = [](const std::string& found, const std::string& part) {
+            assertTrue(found.find(part) != std::string::npos, part + " in " + found);
+        };
+
+        it("answers an empty list for a program with nothing wrong", [check]() {
+            for (const std::string& source :
+                 {std::string(
+                      "let twice(n: Integer) -> Integer = n * 2\n\n"
+                      "main do\n  IO.printLine(twice(21))\nend\n"),
+                  std::string("using JSON\n\nmain do\n  IO.printLine(stringify([1]))\nend\n"),
+                  std::string(
+                      "using Complex\n\nlet size(a: Complex) -> Float = a.abs\n\n"
+                      "main do\n  IO.printLine(size(Complex.of(3.0, 4.0)))\nend\n"),
+                  std::string("trait Shape do\n  area :> Float\nend\n"),
+                  std::string("let x = 1\nx + 1\n")}) {
+                assertEqual(check(source), std::string("[\n]\n"));
+            }
+        });
+
+        it("refuses a side effect in a pure function", [check, has]() {
+            const auto found = check("let hour -> Integer = DateTime.now.hour\n");
+            has(found, "\"code\": \"KEXEF-0001\"");
+            has(found, "\"line\": 1,\n    \"column\": 35");
+        });
+
+        it("reports every error, with the other places it is about", [check, has]() {
+            const auto found = check(
+                "type Shape = Circle(Integer) | Square(Integer)\n"
+                "let area(s: Shape) -> Integer do\n"
+                "  match s do\n    Circle(r) => r\n  end\nend\n"
+                "let two = area(\"a\")\n");
+            has(found, "\"code\": \"KEXET-0107\"");
+            has(found, "`Shape` is declared here");
+            has(found, "\"line\": 7");
+        });
+
+        it("places a syntax error", [check, has]() {
+            const auto found = check("main do\n  IO.printLine(\"a\"\nend\n");
+            has(found, "\"code\": \"KEXEP-0066\"");
+            has(found, "\"line\": 3,\n    \"column\": 1");
+        });
+
+        it("does not run the program or see the session", []() {
+            auto* session = kex_repl_create();
+            kex_repl_set_inspect(session, 0);
+            eval(session, "let one(n: Integer) -> Integer = n");
+            const std::string unseen = kex_repl_check(session, "main do\n  one(1)\nend\n");
+            assertTrue(unseen.find("KEXE") != std::string::npos, unseen);
+            const std::string clean = kex_repl_check(
+                session, "let one(n: Integer) -> Integer = n * 100\n\n"
+                         "main do\n  IO.printLine(\"ran\")\nend\n");
+            assertEqual(clean, std::string("[\n]\n"));
+            const auto printed = eval(session, "IO.printLine(one(1))");
+            kex_repl_destroy(session);
+            assertEqual(printed, std::string("1\n"));
+        });
+    });
+
     describe("Wasm REPL session", []() {
         // A `using` stays with the session, so a later input is checked with
         // the operators it brings: `Integer * Complex` is one of Complex's.
@@ -146,6 +213,32 @@ int main() {
 
         // An input with a syntax error ran as whatever part of it parsed:
         // `let a =` answered `None : Optional`.
+        // Refused as a syntax error: only some words were known to start a
+        // definition, and the rest ran inside a `main` (kexhq/kex#1666).
+        it("takes every kind of definition as an input of its own", []() {
+            kex::color::enabled = false;
+            auto* session = kex_repl_create();
+            for (const auto* definition :
+                 {"trait Sized do\n  area :> Integer\nend", "record Box do\n  side : Integer\nend",
+                  "make Box, implement: Sized do\n  let area = @side * @side\nend",
+                  "compiled do\n  let SEVEN = 7\nend",
+                  "foul hi do\n  IO.printLine(\"hi there\")\nend", "distinct type Id = Integer",
+                  "record Counter do\n  count : Integer = 0\nend",
+                  "serving Counter do\n  slot count -> Integer = @count\nend"}) {
+                const auto out = eval(session, definition);
+                assertTrue(
+                    out.find("rror") == std::string::npos, std::string(definition) + "\n" + out);
+            }
+            const auto area = eval(session, "Box { side: 3 }.area");
+            const auto seven = eval(session, "SEVEN");
+            const auto hi = eval(session, "hi()");
+            kex_repl_destroy(session);
+            kex::color::enabled = true;
+            assertTrue(area.find("=> 9") != std::string::npos, area);
+            assertTrue(seven.find("=> 7") != std::string::npos, seven);
+            assertTrue(hi.find("hi there") != std::string::npos, hi);
+        });
+
         it("names a syntax error instead of running the input", []() {
             kex::color::enabled = false;
             auto* session = kex_repl_create();

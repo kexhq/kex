@@ -1,0 +1,11 @@
+# Two files of one build each have a record literal collapsed whose fields
+# hold distinct types of modules neither names. The second takes the fields'
+# types from the check made for the first, and its literal must say
+# `.as(UserId)` all the same, or it would not check.
+
+main do
+  IO.printLine(Retag.First.tab.profile.as(String))
+  IO.printLine(Retag.Second.tab.profile.as(String))
+  IO.printLine(Retag.Second.tab.people.map(&.as(String)))
+  IO.printLine(Retag.First.tab.view == Retag.Second.tab.view)
+end

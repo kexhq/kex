@@ -15,6 +15,8 @@ int main() {
            []() { assertEqual(jsonEscape("a\nb\rc\td"), std::string("a\\nb\\rc\\td")); });
         it("leaves plain text unchanged",
            []() { assertEqual(jsonEscape("hello"), std::string("hello")); });
+        it("escapes the other control characters",
+           []() { assertEqual(jsonEscape("a\x1b[0m\x01"), std::string("a\\u001b[0m\\u0001")); });
     });
 
     describe("diagnostics::extractHint", []() {

@@ -24,6 +24,8 @@
 #include "compiled/expand.hxx"
 #include "driver/dependencies.hxx"
 #include "interpreter/evaluator.hxx"
+#include "module/resolver.hxx"
+#include "validation/tag_validator.hxx"
 #include "semantic/analyzer.hxx"
 #include "semantic/symbol_info.hxx"
 
@@ -125,6 +127,7 @@ struct KexReplSession {
     // completed so `x.` is typed by analysis (see kex_repl_complete).
     std::string replBindings;
     std::string lastCompletions;
+    std::string lastCheck;
     // Whether a value is echoed as `=> value : Type`; off is the browser's
     // `kex --no-inspect` (kex_repl_set_inspect).
     bool inspect = true;
@@ -198,25 +201,36 @@ namespace {
 // like a function def: name( before any =/do) parse as top-level items
 // directly; everything else (a plain `let x = 5`, or any bare expression
 // like `1 + 2`) gets wrapped so the grammar accepts it as a `main` body.
-auto looksLikeTopLevelDef(const std::string& source) -> bool {
-    auto startsWith = [&](const char* prefix) { return source.rfind(prefix, 0) == 0; };
-    if (startsWith("module ") || startsWith("type ") || startsWith("record ") ||
-        startsWith("make ") || startsWith("foul module ")) {
-        return true;
-    }
-    size_t defOffset = std::string::npos;
-    if (startsWith("let ")) {
-        defOffset = 4;
-    } else if (startsWith("foul ")) {
-        defOffset = 5;
-    }
-    if (defOffset == std::string::npos) {
-        return false;
+// Whether the statement at `first` declares something at the top level, as
+// Parser::parseTopLevelItem tells it: by its first word, and for a `let`, by a
+// parameter list, since one without is a binding of the session.
+auto looksLikeTopLevelDef(
+    std::vector<kex::Token>::const_iterator first,
+    std::vector<kex::Token>::const_iterator last,
+    const std::string& source) -> bool {
+    using kex::TokenType;
+    switch (first->type) {
+        case TokenType::Module:
+        case TokenType::Capability:
+        case TokenType::Type:
+        case TokenType::Record:
+        case TokenType::Trait:
+        case TokenType::Make:
+        case TokenType::Serving:
+        case TokenType::Compiled:
+        case TokenType::Foul: return true;
+        case TokenType::LowerIdent: {
+            const auto next = std::next(first);
+            return first->value == "distinct" && next != last && next->type == TokenType::Type;
+        }
+        case TokenType::Let: break;
+        default: return false;
     }
 
-    auto parenPos = source.find('(', defOffset);
-    auto eqPos = source.find('=', defOffset);
-    auto doPos = source.find(" do", defOffset);
+    const auto start = static_cast<std::size_t>(first->location.startOffset);
+    const auto parenPos = source.find('(', start);
+    const auto eqPos = source.find('=', start);
+    const auto doPos = source.find(" do", start);
     return parenPos != std::string::npos && (eqPos == std::string::npos || parenPos < eqPos) &&
            (doPos == std::string::npos || parenPos < doPos);
 }
@@ -249,7 +263,7 @@ auto isWholeProgram(const std::vector<kex::Token>& tokens, const std::string& so
         return true;
     }
 
-    return looksLikeTopLevelDef(source.substr(static_cast<std::size_t>(first->startOffset)));
+    return looksLikeTopLevelDef(first, tokens.end(), source);
 }
 
 // `tokens` as the body of a `main do ... end`. The wrapper is added as
@@ -466,6 +480,68 @@ EMSCRIPTEN_KEEPALIVE
 const char* kex_repl_eval(KexReplSession* session, const char* source) {
     evaluate(session, source);
     return settled(session->lastResult.c_str());
+}
+
+// Checks a whole program as `kex -C` does, without running it, and answers its
+// diagnostics as `kex -C --json` prints them (kexhq/kex#1683). The program is
+// checked on its own: what the session has evaluated is not seen, and the
+// session is left as it was. The walker is the backend, since it is what
+// kex_repl_eval runs. Expanding `compiled do` blocks runs Kex code: hence
+// settled. The pointer is the session's, valid until its next check.
+EMSCRIPTEN_KEEPALIVE
+const char* kex_repl_check(KexReplSession* session, const char* sourceIn) {
+    using namespace kex;
+
+    const std::string source(sourceIn ? sourceIn : "");
+    const std::string path = "<stdin>";
+    std::vector<semantic::Diagnostic> found;
+    try {
+        const auto tokens = Lexer(source, path).tokenizeAll();
+        Parser parser(tokens, path);
+        ast::Program program = parser.parseProgram();
+        auto parseDiagnostics = parser.diagnostics();
+        // Statements with no `main` around them, which kex_repl_eval runs too.
+        if (!parseDiagnostics.empty()) {
+            Parser bodyParser(wrappedInMain(tokens), path);
+            ast::Program body = bodyParser.parseProgram();
+            if (bodyParser.diagnostics().empty()) {
+                program = std::move(body);
+                parseDiagnostics.clear();
+            }
+        }
+        for (const auto& parsed : parseDiagnostics) {
+            found.push_back(diagnostics::fromParseDiagnostic(parsed));
+        }
+
+        compiled::ExpandOptions options;
+        options.sourcePath = path;
+        options.moduleRoots = standardLibraryModuleRoots();
+        options.interfaces = &replInterfaces();
+        if (compiled::expand(program, found, options)) {
+            semantic::Analyzer analyzer(&replInterfaces());
+            analyzer.setModuleLocator([resolver = module::Resolver(options.moduleRoots)](
+                                          const std::string& name, const std::string& current) {
+                return resolver.resolve(name, current).has_value();
+            });
+            analyzer.setEntryFiles({path});
+            analyzer.setTargetBackends({&interpreter::Evaluator::walkerBackendTable()});
+            const bool ok = analyzer.analyze(program);
+            found.insert(found.end(), analyzer.diagnostics().begin(), analyzer.diagnostics().end());
+            if (ok && parseDiagnostics.empty()) {
+                const auto literals =
+                    validation::validateTaggedLiterals(program, analyzer, options.moduleRoots);
+                found.insert(found.end(), literals.begin(), literals.end());
+            }
+        }
+    } catch (const std::exception& e) {
+        semantic::Diagnostic failed;
+        failed.level = semantic::Diagnostic::Level::Error;
+        failed.message = e.what();
+        failed.location = SourceLocation{path, 1, 1};
+        found.push_back(std::move(failed));
+    }
+    session->lastCheck = diagnostics::diagnosticsJson(found);
+    return settled(session->lastCheck.c_str());
 }
 
 // Tab completion through the same analysis main.cxx's REPLs and the LSP use

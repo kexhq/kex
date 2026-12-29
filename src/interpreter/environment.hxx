@@ -10,6 +10,8 @@ namespace kex::interpreter {
 
 class Environment {
 public:
+    using Imports = std::unordered_map<std::string, ValuePtr>;
+
     explicit Environment(std::shared_ptr<Environment> parent = nullptr);
 
     auto define(const std::string& name, ValuePtr value, bool isMutable = false) -> void;
@@ -24,6 +26,9 @@ public:
     // immutable so callers don't need a separate existence check.
     auto isMutable(const std::string& name) const -> bool;
     auto parent() const -> std::shared_ptr<Environment>;
+    // Names bound here as if defined before any other, in a table every call
+    // of a function shares: a module can import hundreds.
+    auto setImports(std::shared_ptr<const Imports> imports) -> void;
     // Names bound directly in this environment (not parents).
     auto names() const -> std::vector<std::string>;
     // Every `var` binding visible from here, innermost first, the one a name
@@ -45,10 +50,13 @@ private:
         bool isMutable = false;
     };
 
+    auto importNamed(const std::string& name) const -> const ValuePtr*;
+
     std::unordered_map<std::string, Binding> m_bindings;
     // The names in m_bindings that are `var`s: every block made asks for them,
     // and the outermost scope holds the whole standard library's names.
     std::vector<std::string> m_mutableNames;
+    std::shared_ptr<const Imports> m_imports;
     std::shared_ptr<Environment> m_parent;
     std::shared_ptr<bool> m_returnFrame;
 };

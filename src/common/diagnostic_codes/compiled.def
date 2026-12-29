@@ -23,7 +23,7 @@ KEX_DIAGNOSTIC(ConstantNotInlinable, "KEXEC-0021", "compile-time constant `{name
 KEX_DIAGNOSTIC(ConstantNotInlinableNoValue, "KEXEC-0022", "compile-time constant `{name}` cannot be inlined: no value")
 KEX_DIAGNOSTIC(ConstantNotInlinablePlaceholder, "KEXEC-0023", "compile-time constant `{name}` cannot be inlined: `{placeholder}` is not known at compile time and has no expression to fall back on")
 KEX_DIAGNOSTIC(ConstantNotInlinableNoLiteral, "KEXEC-0024", "compile-time constant `{name}` cannot be inlined: a {type} has no literal form")
-KEX_DIAGNOSTIC(CompileTimeEvaluationTimedOut, "KEXEC-0025", "compile-time evaluation timed out after {ms} ms")
+KEX_DIAGNOSTIC(CompileTimeEvaluationTimedOut, "KEXEC-0025", "compile-time evaluation timed out after {ms} ms; it may be endless, or do too much for a `compiled` block")
 KEX_DIAGNOSTIC(CompileTimeEvaluationFailed, "KEXEC-0026", "compile-time evaluation failed: {error}")
 KEX_DIAGNOSTIC(GeneratedDeclarationEmptyName, "KEXEC-0027", "generated declaration has an empty name")
 KEX_DIAGNOSTIC(GeneratedTypeNameNotUpper, "KEXEC-0028", "generated type name `{name}` must start with an upper-case letter")

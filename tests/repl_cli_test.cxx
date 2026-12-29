@@ -307,6 +307,23 @@ int main() {
     });
 
     describe("the algebra traits in a file and the REPL", []() {
+        // kexhq/kex#1651.
+        it("takes `;` around and between statements", []() {
+            const std::string body = "3 ;\n"
+                                     "4 ; ; ;\n"
+                                     "; 5\n"
+                                     "6 ; # six\n"
+                                     "let a = 7 ; let b = a + 1 ; b + 1\n"
+                                     "[10].map { |x| let y = x; y + 1 } ;\n";
+            for (const auto& out : {runRepl(body), runBeamRepl(body)}) {
+                for (const auto* answer : {"3", "4", "5", "6", "9", "[11]"}) {
+                    assertTrue(
+                        out.find(std::string("=> ") + answer + " : ") != std::string::npos,
+                        std::string("no answer ") + answer + " in: " + out);
+                }
+                assertTrue(out.find("Error") == std::string::npos, "an error in: " + out);
+            }
+        });
         // Applicable's `mapWith`, Validation, traverse, Monad's `wrap` and `into`,
         // `is?`, and a trait parameter's typed default: the same answers
         // entered statement by statement as run as a file, on both backends.
@@ -2660,6 +2677,62 @@ int main() {
             assertTrue(
                 out.find("true\nstatus=0") != std::string::npos,
                 "DateTime, which the program uses, was not there: " + out);
+        });
+
+        // Each Tab read the used modules' sources and checked them again.
+        it("completes from what the program compiled, not from its sources", [=]() {
+            const auto area = root / "src" / "shapes" / "area.kex";
+            const auto aside = root / "area.kex.completed";
+            fs::rename(area, aside);
+            std::ofstream(area) << "module Shapes.Area\n\nlet onlyInSource(n: Integer) = n\n";
+            std::ofstream(root / "complete.txt") << "using Shapes.Area\n"
+                                                    "let square = Square { side: 2 }\n"
+                                                    "/complete stam\n"
+                                                    "/complete square.si\n"
+                                                    "/complete Shapes.Area.\n"
+                                                    "/complete onlyIn\n";
+            auto out = runCommand(
+                "cd " + (root / "src").string() + " && " + kex + " --beam-dir " + built +
+                " < ../complete.txt 2>&1");
+            fs::rename(aside, area);
+            for (const auto* expected :
+                 {"  stamped\n", "  square.side\n", "  Shapes.Area.of\n", "  Shapes.Area.stamped\n",
+                  "(no completions for \"onlyIn\")"}) {
+                assertTrue(out.find(expected) != std::string::npos, out);
+            }
+        });
+
+        // From beside its sources, as `tey console` runs: `using` read the
+        // module's file again, where a qualified name took it as compiled.
+        it("takes a module named by `using` as compiled",
+           [=]() {
+               const auto area = root / "src" / "shapes" / "area.kex";
+               const auto aside = root / "area.kex.aside";
+               fs::rename(area, aside);
+               std::ofstream(area)
+                   << "module Shapes.Area\n\nlet of(shape: String) -> String = shape\n";
+               auto out = runCommand(
+                   "cd " + (root / "src").string() + " && " + kex + " --beam-dir " + built +
+                   " -e 'using Shapes.Area' -e 'IO.printLine(of(Circle(1)))' 2>&1; echo "
+                   "\"status=$?\"");
+               fs::rename(aside, area);
+               assertTrue(
+                   out.find("3\nstatus=0") != std::string::npos,
+                   "the module was read from its source: " + out);
+           });
+
+        // `Regex` and `DateTime` both use library modules the program
+        // carries: compiling them a second time was refused as ambiguous
+        // (kexhq/kex#1664).
+        it("takes a library module the program does not use", [=]() {
+            auto out = runCommand(
+                inElsewhere + kex + " --beam-dir " + built +
+                " -e 'using Regex' -e 'IO.printLine(Shapes.Area.stamped(0))' 2>&1; echo "
+                "\"status=$?\"");
+            assertTrue(
+                out.find("ambiguous") == std::string::npos &&
+                    out.find("true\nstatus=0") != std::string::npos,
+                "Regex could not be used beside the program's modules: " + out);
         });
 
         it("refuses a directory that is not there", [kex]() {

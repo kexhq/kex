@@ -1,0 +1,22 @@
+# kex: check-only
+# Two constructors of one name are ambiguous, and so are two types: only a type
+# beside a constructor is not (kexhq/kex#1650).
+module Left do
+  type Shape = Dot | Line
+end
+
+module Right do
+  type Mark = Dot | Cross
+end
+
+module Other do
+  type Shape = Round | Square
+end
+
+using Left
+using Right
+using Other
+
+main do
+  IO.printLine(1)
+end

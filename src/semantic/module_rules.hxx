@@ -105,9 +105,17 @@ auto findModuleRuleViolations(
     const std::vector<std::string>& warnedFiles = {},
     bool missingModuleIsError = true) -> std::vector<Diagnostic>;
 
+// What a name a `using` brings in is there. A type and a constructor may share
+// a name, as they may in one module: where one is written the other cannot be.
+struct ImportedNameKind {
+    bool isMakeFunction = false;
+    bool isType = true;
+    bool isValue = true;
+};
+
 // What `using written` (in module `within`) brings in bare, from a module of
-// the program or one known only by its interface: `visit(name, module,
-// receiverMethod)` for each name. Nothing for an `as:` alone.
+// the program or one known only by its interface: `visit(name, module, kind)`
+// for each name. Nothing for an `as:` alone.
 auto forEachImportedName(
     const ModuleSymbols& modules,
     const ImportedInterfaces* imports,
@@ -117,7 +125,8 @@ auto forEachImportedName(
     const std::vector<std::string>& only,
     const std::vector<std::string>& except,
     const std::function<void(
-        const std::string& name, const std::string& module, bool receiverMethod)>& visit) -> void;
+        const std::string& name, const std::string& module, const ImportedNameKind& kind)>& visit)
+    -> void;
 
 // One `using` as written: a declaration, or one in a body.
 struct WrittenUsing {
