@@ -4949,7 +4949,22 @@ auto exportsOf(const std::string& path, const ExpandOptions& options) -> const M
 struct ModuleSource {
     std::shared_ptr<const std::string> path; // what the program's locations name
     std::shared_ptr<const ast::Program> program;
+    // The modules it names, through `using` or a qualified reference, in order.
+    // Checking the module says which, so it is asked once for all the files
+    // that use it.
+    std::vector<std::string> names;
 };
+
+// The modules `program` names, as `analyzer` found them, in one order every
+// time.
+auto modulesNamedBy(const ast::Program& program, const semantic::Analyzer& analyzer)
+    -> std::vector<std::string> {
+    auto names = module::collectUsingModules(program);
+    names.insert(
+        names.end(), analyzer.referencedModules().begin(), analyzer.referencedModules().end());
+    std::ranges::sort(names);
+    return names;
+}
 
 // Null where it cannot be had: a file that does not parse or expand, which is
 // reported where that file is built, or one being expanded further up.
@@ -4963,7 +4978,7 @@ auto moduleSourceOf(const std::string& path, const ExpandOptions& options) -> co
         return nullptr;
     }
     auto stamp = fileStamp(path);
-    ModuleSource source{std::make_shared<const std::string>(path), nullptr};
+    ModuleSource source{std::make_shared<const std::string>(path), nullptr, {}};
     // Its files are its own expansion's to read, not the asking one's.
     DependencyRecorder recorder;
     // Nor are its constants anyone's exports.
@@ -4980,6 +4995,9 @@ auto moduleSourceOf(const std::string& path, const ExpandOptions& options) -> co
         inner.report = nullptr;
         std::vector<semantic::Diagnostic> ignored;
         if (parser.diagnostics().empty() && expand(*program, ignored, inner)) {
+            semantic::Analyzer analysis(options.interfaces);
+            (void)analysis.analyze(*program);
+            source.names = modulesNamedBy(*program, analysis);
             source.program = std::move(program);
         }
     } catch (const std::exception&) {}
@@ -5004,12 +5022,7 @@ auto checkedWithModules(
     }
     std::vector<ast::TopLevelItem> modules;
     bool complete = true;
-    const auto load = [&](auto&& self, const ast::Program& user,
-                          const semantic::Analyzer& analyzer) -> void {
-        auto names = module::collectUsingModules(user);
-        names.insert(
-            names.end(), analyzer.referencedModules().begin(), analyzer.referencedModules().end());
-        std::ranges::sort(names);
+    const auto load = [&](auto&& self, const std::vector<std::string>& names) -> void {
         for (const auto& name : names) {
             if (semantic::isAutomaticImport(options.interfaces, name)) {
                 continue;
@@ -5024,9 +5037,7 @@ auto checkedWithModules(
                 complete = false;
                 return;
             }
-            semantic::Analyzer analysis(options.interfaces);
-            (void)analysis.analyze(*copy);
-            self(self, *copy, analysis);
+            self(self, source->names);
             for (auto& item : copy->items) {
                 if (ast::isMergedDeclaration(item)) {
                     modules.push_back(std::move(item));
@@ -5034,7 +5045,7 @@ auto checkedWithModules(
             }
         }
     };
-    load(load, program, *checked.analyzer);
+    load(load, modulesNamedBy(program, *checked.analyzer));
     if (!complete) {
         return {false, nullptr};
     }
