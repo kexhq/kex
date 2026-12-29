@@ -2,7 +2,8 @@ trait Shape do
   area :> Float
   perimeter :> Float
 
-  let describe = "area=${this.area}" # default implementation
+  # default implementation
+  let describe = "area=${this.area}, perimeter=${this.perimeter}"
 end
 
 record Circle do
