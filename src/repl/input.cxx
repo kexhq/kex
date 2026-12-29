@@ -206,8 +206,11 @@ auto replRootModules(bool wait) -> const std::vector<std::string>& {
 // loaded into the index the first time, so its members complete as the
 // prelude's do; and the next part of every module whose name it begins
 // (`DB.` offers `Repositories`, `Schema`, `Store`) is offered too.
-auto replRootCompletions(const std::string& qualified, const std::string& word, bool wait)
-    -> std::vector<std::string> {
+auto replRootCompletions(
+    const std::string& qualified,
+    const std::string& word,
+    bool wait,
+    const kex::semantic::ImportedInterfaces& interfaces) -> std::vector<std::string> {
     std::vector<std::string> matches;
     if (!g_replCompletionBase) {
         return matches;
@@ -216,15 +219,17 @@ auto replRootCompletions(const std::string& qualified, const std::string& word, 
         const auto module = qualified.substr(0, qualified.size() - 1);
         const auto roots = moduleRootsFor((std::filesystem::current_path() / "<repl>").string());
         kex::module::Resolver resolver(roots);
-        // Its declarations only, as a `using` loads it (kexhq/kex#323).
+        // Its declarations only, as a `using` loads it (kexhq/kex#323). One the
+        // session has compiled is listed from its interface.
         if (const auto resolved = resolver.resolve(module);
-            resolved && !g_replCompletionBase->loaded.contains(resolved->path)) {
+            resolved && !interfaces.modules.contains(module) &&
+            !g_replCompletionBase->loaded.contains(resolved->path)) {
             g_replCompletionBase->loaded[resolved->path] =
                 kex::semantic::symbolsOfFiles({resolved->path}, roots);
         }
         auto base = g_replCompletionBase->symbols();
-        for (auto& match : kex::semantic::completionsFor(
-                 {{"<base>", &base}}, qualified + word, &preludeSemanticInterfaces())) {
+        for (auto& match :
+             kex::semantic::completionsFor({{"<base>", &base}}, qualified + word, &interfaces)) {
             if (match.rfind(qualified, 0) == 0) {
                 matches.push_back(match.substr(qualified.size()));
             }
@@ -249,11 +254,14 @@ auto replCompleteAt(const std::string& line, size_t point, bool waitForModules)
     }
     const auto context =
         g_replCompletionContext ? g_replCompletionContext() : ReplCompletionContext{};
+    const auto& interfaces = context.interfaces ? *context.interfaces : preludeSemanticInterfaces();
+    const kex::semantic::CompletionChecker check =
+        context.check ? context.check : checkForCompletion;
     const auto input = g_replPendingInput.empty() ? line : g_replPendingInput + "\n" + line;
     const bool declaration = replInputIsDeclaration(input);
     auto completion = kex::semantic::completeReplInput(
-        g_replCompletionBase->symbols(), checkForCompletion, context.definitions, context.bindings,
-        input, line, point, declaration, &preludeSemanticInterfaces());
+        g_replCompletionBase->symbols(), check, context.definitions, context.bindings, input, line,
+        point, declaration, &interfaces);
     // A name that is not an expression's member — `DB.`, `DB.Repositories.Us`,
     // `Conf` — may be a module under a source root the index has not loaded.
     if (completion.qualifier.empty()) {
@@ -277,7 +285,7 @@ auto replCompleteAt(const std::string& line, size_t point, bool waitForModules)
         const bool modulePath = qualified.empty() ? !word.empty() && kex::startsUppercase(word)
                                                   : kex::startsUppercase(qualified);
         if (modulePath) {
-            for (auto& match : replRootCompletions(qualified, word, waitForModules)) {
+            for (auto& match : replRootCompletions(qualified, word, waitForModules, interfaces)) {
                 completion.matches.push_back(std::move(match));
             }
             std::sort(completion.matches.begin(), completion.matches.end());

@@ -1519,7 +1519,15 @@ auto BeamReplSession::run() -> int {
     m_replProjectRoots = kex::withoutStandardLibraryRoots(m_replRoots);
 
     g_replCompletionContext = [&]() {
-        ReplCompletionContext context{topDefsStr(), {}};
+        ReplCompletionContext context;
+        context.definitions = topDefsStr();
+        context.interfaces = sessionInterfaces();
+        context.check = [this](const std::string& path, const std::string& source) {
+            return checkForCompletionIn(
+                {sessionInterfaces(), [this](const std::string& name) { return hasUnitOf(name); },
+                 m_sessionProviders},
+                path, source);
+        };
         for (const auto& [name, binding] : m_beamSemanticBinds) {
             context.bindings += "  " + binding + "\n";
         }
@@ -2270,7 +2278,8 @@ auto WalkerReplSession::run() -> int {
         moduleRootsFor((std::filesystem::current_path() / "<repl>").string()));
     std::string line;
     g_replCompletionContext = [&]() {
-        ReplCompletionContext context{definitionsSource(), {}};
+        ReplCompletionContext context;
+        context.definitions = definitionsSource();
         for (const auto& [name, binding] : m_replBindings) {
             context.bindings += binding + "\n";
         }

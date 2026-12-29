@@ -2662,6 +2662,29 @@ int main() {
                 "DateTime, which the program uses, was not there: " + out);
         });
 
+        // Each Tab read the used modules' sources and checked them again.
+        it("completes from what the program compiled, not from its sources", [=]() {
+            const auto area = root / "src" / "shapes" / "area.kex";
+            const auto aside = root / "area.kex.completed";
+            fs::rename(area, aside);
+            std::ofstream(area) << "module Shapes.Area\n\nlet onlyInSource(n: Integer) = n\n";
+            std::ofstream(root / "complete.txt") << "using Shapes.Area\n"
+                                                    "let square = Square { side: 2 }\n"
+                                                    "/complete stam\n"
+                                                    "/complete square.si\n"
+                                                    "/complete Shapes.Area.\n"
+                                                    "/complete onlyIn\n";
+            auto out = runCommand(
+                "cd " + (root / "src").string() + " && " + kex + " --beam-dir " + built +
+                " < ../complete.txt 2>&1");
+            fs::rename(aside, area);
+            for (const auto* expected :
+                 {"  stamped\n", "  square.side\n", "  Shapes.Area.of\n", "  Shapes.Area.stamped\n",
+                  "(no completions for \"onlyIn\")"}) {
+                assertTrue(out.find(expected) != std::string::npos, out);
+            }
+        });
+
         // From beside its sources, as `tey console` runs: `using` read the
         // module's file again, where a qualified name took it as compiled.
         it("takes a module named by `using` as compiled",
