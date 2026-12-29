@@ -138,7 +138,8 @@ auto forEachImportedName(
     const std::optional<std::string>& alias,
     const std::vector<std::string>& only,
     const std::vector<std::string>& except,
-    const std::function<void(const std::string&, const std::string&, bool)>& visit) -> void {
+    const std::function<void(const std::string&, const std::string&, const ImportedNameKind&)>&
+        visit) -> void {
     if (!resolve_core::usingImportsNames(alias, only)) {
         return;
     }
@@ -149,7 +150,11 @@ auto forEachImportedName(
     if (modules.hasModule(module)) {
         for (const auto* symbol : modules.publicMembers(module)) {
             if (resolve_core::usingSelectsName(symbol->name, only, except)) {
-                visit(symbol->name, module, !symbol->makeTarget.empty());
+                visit(
+                    symbol->name, module,
+                    {.isMakeFunction = !symbol->makeTarget.empty(),
+                     .isType = !symbol->isConstructor,
+                     .isValue = symbol->kind != SymbolKind::Type || symbol->isConstructor});
             }
         }
         return;
@@ -163,13 +168,16 @@ auto forEachImportedName(
     }
     for (const auto& [name, overloads] : interface->second.exports) {
         if (resolve_core::usingSelectsName(name, only, except)) {
+            const auto all = [&](const auto& is) {
+                return !overloads.empty() && std::ranges::all_of(overloads, is);
+            };
+            // Its types are not among an interface's exports.
             visit(
                 name, written,
-                !overloads.empty() &&
-                    std::all_of(
-                        overloads.begin(), overloads.end(), [](const ImportedFunction& function) {
-                            return function.isReceiverMethod;
-                        }));
+                {.isMakeFunction = all(
+                     [](const ImportedFunction& function) { return function.isReceiverMethod; }),
+                 .isType = !all(
+                     [](const ImportedFunction& function) { return function.isConstructor; })});
         }
     }
 }

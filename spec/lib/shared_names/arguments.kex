@@ -1,0 +1,4 @@
+# `Location` is a constructor here, and a type in places.kex.
+module SharedNames.Arguments
+
+type Argument = Location(Integer, Integer) | Nothing

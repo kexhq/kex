@@ -31,6 +31,9 @@ struct SymbolInfo {
     bool isCapability = false;
     bool isServingSlot = false;
     bool isExported = true;
+    // A variant's constructor (kind Type): a value, where the type it is of is
+    // only a type.
+    bool isConstructor = false;
     std::vector<std::pair<std::string, TypePtr>> params;
     // A record's fields in declaration order, each with its type: as written
     // until the file is checked, then as the checker resolved it.

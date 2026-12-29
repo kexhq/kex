@@ -201,25 +201,36 @@ namespace {
 // like a function def: name( before any =/do) parse as top-level items
 // directly; everything else (a plain `let x = 5`, or any bare expression
 // like `1 + 2`) gets wrapped so the grammar accepts it as a `main` body.
-auto looksLikeTopLevelDef(const std::string& source) -> bool {
-    auto startsWith = [&](const char* prefix) { return source.rfind(prefix, 0) == 0; };
-    if (startsWith("module ") || startsWith("type ") || startsWith("record ") ||
-        startsWith("make ") || startsWith("foul module ")) {
-        return true;
-    }
-    size_t defOffset = std::string::npos;
-    if (startsWith("let ")) {
-        defOffset = 4;
-    } else if (startsWith("foul ")) {
-        defOffset = 5;
-    }
-    if (defOffset == std::string::npos) {
-        return false;
+// Whether the statement at `first` declares something at the top level, as
+// Parser::parseTopLevelItem tells it: by its first word, and for a `let`, by a
+// parameter list, since one without is a binding of the session.
+auto looksLikeTopLevelDef(
+    std::vector<kex::Token>::const_iterator first,
+    std::vector<kex::Token>::const_iterator last,
+    const std::string& source) -> bool {
+    using kex::TokenType;
+    switch (first->type) {
+        case TokenType::Module:
+        case TokenType::Capability:
+        case TokenType::Type:
+        case TokenType::Record:
+        case TokenType::Trait:
+        case TokenType::Make:
+        case TokenType::Serving:
+        case TokenType::Compiled:
+        case TokenType::Foul: return true;
+        case TokenType::LowerIdent: {
+            const auto next = std::next(first);
+            return first->value == "distinct" && next != last && next->type == TokenType::Type;
+        }
+        case TokenType::Let: break;
+        default: return false;
     }
 
-    auto parenPos = source.find('(', defOffset);
-    auto eqPos = source.find('=', defOffset);
-    auto doPos = source.find(" do", defOffset);
+    const auto start = static_cast<std::size_t>(first->location.startOffset);
+    const auto parenPos = source.find('(', start);
+    const auto eqPos = source.find('=', start);
+    const auto doPos = source.find(" do", start);
     return parenPos != std::string::npos && (eqPos == std::string::npos || parenPos < eqPos) &&
            (doPos == std::string::npos || parenPos < doPos);
 }
@@ -252,7 +263,7 @@ auto isWholeProgram(const std::vector<kex::Token>& tokens, const std::string& so
         return true;
     }
 
-    return looksLikeTopLevelDef(source.substr(static_cast<std::size_t>(first->startOffset)));
+    return looksLikeTopLevelDef(first, tokens.end(), source);
 }
 
 // `tokens` as the body of a `main do ... end`. The wrapper is added as

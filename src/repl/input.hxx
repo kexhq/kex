@@ -94,7 +94,7 @@ struct ReplClauses {
 auto replAddClause(const std::string& stored, const std::string& source) -> ReplClauses;
 auto replTrimLeadingIndent(std::string source) -> std::string;
 auto replInputIsBlank(const std::string& source) -> bool;
-auto replWithoutTrailingComment(const std::string& source) -> std::string;
+auto replStatementAlone(const std::string& source) -> std::string;
 // `prepare` readies the probe program as the session readies its own (expanding
 // it and merging the modules loaded from source roots), so a type one of
 // those declares (`Shop.Cart.Cart`) is known there too.
@@ -125,8 +125,8 @@ auto replUnwrapMain(const std::string& source) -> std::optional<std::string>;
 // per statement, with the definitions between them kept together. Run whole,
 // a paste of `let a = ...` / `let b = ...` kept only the first binding at run
 // time while the checker saw both. `source` itself when it is one statement
-// or does not parse.
-auto replSplitStatements(const std::string& source) -> std::vector<std::string>;
+// or does not parse. Statements a `;` separates count as lines of their own.
+auto replSplitStatements(const std::string& input) -> std::vector<std::string>;
 auto takeReplInputCancelled() -> bool;
 auto bindReplCancelKeys() -> void;
 extern std::deque<std::string> g_replScript;

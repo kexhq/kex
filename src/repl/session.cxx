@@ -1700,8 +1700,8 @@ auto BeamReplSession::run() -> int {
             }
             // The input is spliced into generated source, `IO.inspect(<input>)`
             // among it: a comment closing the input would take the rest of its
-            // line with it.
-            statement = replWithoutTrailingComment(statement);
+            // line with it, and a `;` would end the statement inside the call.
+            statement = replStatementAlone(statement);
             try {
                 if (evaluate(statement, classifyReplInput(statement), pendingWith) ==
                     ReplStep::Stop) {

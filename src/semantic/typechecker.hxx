@@ -668,6 +668,9 @@ private:
     // level (`let LIMIT = 100`). Null when it names none.
     auto constantType(const std::string& name) const -> TypePtr;
     auto constantDeclaration(const std::string& name) const -> std::string;
+    // Whether `receiver` is, or goes on from, a constant in scope by its bare
+    // name (`OPTIONS`, `OPTIONS.first`).
+    auto startsAtConstant(const ast::Expr& receiver) const -> bool;
     // The type of the nullary constructor `name` names here, or null.
     auto nullaryConstructorType(const std::string& name) -> TypePtr;
     // The type a `using` brings in as `name` when the only constructor of

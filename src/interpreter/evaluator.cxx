@@ -1022,6 +1022,22 @@ auto Evaluator::defineImported(
             m_env->define(bindingName, std::move(value));
             return;
         }
+        // Nor do a type and a constructor, as the checker keeps them
+        // (kexhq/kex#1650): the constructor is what the name is as a value.
+        const auto isType = [&](const std::string& module, const ValuePtr& named) {
+            const auto declared = m_moduleDeclaredTypes.find(module);
+            return named && std::holds_alternative<RecordValue>(named->data) &&
+                   declared != m_moduleDeclaredTypes.end() &&
+                   declared->second.contains(logicalName);
+        };
+        const bool newIsType = isType(sourceModule, value);
+        if (standing && newIsType != isType(existing->module, standing)) {
+            if (!newIsType) {
+                *existing = {sourceModule, explicitImport};
+                m_env->define(bindingName, std::move(value));
+            }
+            return;
+        }
         if (explicitImport && !existing->explicitImport) {
             *existing = {sourceModule, true};
         } else if (!explicitImport && existing->explicitImport) {

@@ -9,6 +9,7 @@
 #include "../common/diagnostics.hxx"
 #include "../common/digest.hxx"
 #include "../common/file_io.hxx"
+#include "../common/mangle.hxx"
 #include "../common/prelude_loader.hxx"
 #include "../common/runtime_dir.hxx"
 #include "../common/string_utils.hxx"
@@ -16,6 +17,8 @@
 #include "../common/well_known.hxx"
 #include "../lexer/lexer.hxx"
 #include "../module/discovery.hxx"
+#include "../semantic/module_rules.hxx"
+#include "../semantic/resolve_core.hxx"
 #include "../module/parts.hxx"
 #include "../module/resolver.hxx"
 #include "../parser/parser.hxx"
@@ -345,6 +348,43 @@ auto loadDependencies(
     // interface; the rest are checked once everything is loaded.
     std::set<std::string> unresolved;
 
+    // Whether `written` starts at a constant one of `prog`'s `using`s brings in.
+    const auto namesUsedConstant = [&](const kex::ast::Program& prog, const std::string& written) {
+        const auto name = kex::mangle::segmentsOf(written).front();
+        const auto declares = [&](const kex::ast::ModuleDef& module) {
+            return std::ranges::any_of(module.body, [&](const auto& item) {
+                const auto* constant = std::get_if<std::unique_ptr<kex::ast::FunctionDef>>(&item);
+                return constant && *constant && (*constant)->name == name &&
+                       std::ranges::all_of((*constant)->clauses, [](const auto& clause) {
+                           return clause.params.empty();
+                       });
+            });
+        };
+        bool found = false;
+        kex::semantic::forEachUsing(prog, [&](const kex::semantic::WrittenUsing& used) {
+            if (found ||
+                !kex::semantic::resolve_core::usingImportsNames(used.alias, used.onlyNames) ||
+                !kex::semantic::resolve_core::usingSelectsName(
+                    name, used.onlyNames, used.exceptNames)) {
+                return;
+            }
+            const auto file = resolver.resolve(used.module.dotted());
+            if (!file) {
+                return;
+            }
+            for (const auto& dep : deps) {
+                if (*dep.path != file->path) {
+                    continue;
+                }
+                for (const auto& item : dep.program->items) {
+                    const auto* module = std::get_if<std::unique_ptr<kex::ast::ModuleDef>>(&item);
+                    found = found || (module && *module && declares(**module));
+                }
+            }
+        });
+        return found;
+    };
+
     // `source` is a dependency file's own text, which keys the discovery cache;
     // the entry program passes nullptr, since its AST is already expanded and
     // may carry a merged `.spec.kex` base, so its bytes are not the whole input.
@@ -409,8 +449,17 @@ auto loadDependencies(
                     modules.push_back(name);
                 }
             }
-            for (const auto& modName : modules) {
+            // A file analyzed alone does not know the constants its `using`s
+            // bring in: `OPTIONS.count` names one, not options.kex
+            // (kexhq/kex#1668). The used modules come first here, so they are
+            // loaded by the time a name is asked about.
+            const auto usedCount = collectUsingModules(prog).size();
+            for (std::size_t at = 0; at < modules.size(); ++at) {
+                const auto& modName = modules[at];
                 if (isCompiled && isCompiled(modName)) {
+                    continue;
+                }
+                if (at >= usedCount && namesUsedConstant(prog, modName)) {
                     continue;
                 }
                 auto resolved = resolver.resolve(modName);
