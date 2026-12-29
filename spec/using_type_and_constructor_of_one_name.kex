@@ -1,0 +1,19 @@
+# Two `using`s may bring in one name as a type and as a constructor, as one
+# module may declare both: the checker called `Location` ambiguous, though the
+# program ran (kexhq/kex#1650).
+using SharedNames.Arguments
+using SharedNames.Places
+
+name : Location -> String
+let name(Top)    = "top"
+let name(Bottom) = "bottom"
+
+size : Argument -> Integer
+let size(Location(bits, _)) = bits
+let size(Nothing)           = 0
+
+main do
+  IO.printLine(name(Top))
+  IO.printLine(size(Location(8, 1)))
+  IO.printLine(Location(8, 1))
+end

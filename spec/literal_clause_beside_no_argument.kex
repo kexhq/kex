@@ -1,0 +1,17 @@
+# In a `make`, only `@` matches the receiver, so `echoes(0)` takes the receiver
+# and an argument. It was counted as taking the receiver alone, and refused
+# beside an `echoes` that takes no argument.
+make Integer do
+  let echoes(0) = "no times"
+  let echoes(n) = "${n} times"
+end
+
+make Integer do
+  let echoes = "once"
+end
+
+main do
+  IO.printLine(3.echoes(0))
+  IO.printLine(3.echoes(2))
+  IO.printLine(3.echoes)
+end

@@ -285,6 +285,7 @@ auto CollectPass::collectType(const ast::TypeDef& def, const std::string& module
                     SymbolInfo ctor;
                     ctor.name = tn->parts[0];
                     ctor.kind = SymbolKind::Type;
+                    ctor.isConstructor = true;
                     ctor.definition = variant->location;
                     ctor.module = module;
                     ctor.type = Type::unknown();
@@ -306,6 +307,7 @@ auto CollectPass::collectType(const ast::TypeDef& def, const std::string& module
                     SymbolInfo ctor;
                     ctor.name = gt->name.parts[0];
                     ctor.kind = SymbolKind::Type;
+                    ctor.isConstructor = true;
                     ctor.definition = variant->location;
                     ctor.module = module;
                     ctor.type = Type::unknown();

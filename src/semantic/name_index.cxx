@@ -81,6 +81,9 @@ auto indexNames(
     struct Imported {
         std::vector<std::string> names;
         std::vector<resolve_core::ImportScope> origins{1};
+        // Names that are only a type there: an expression means a value of the
+        // name first (`Location(8, 1)` beside another module's type).
+        std::vector<resolve_core::ImportScope> types{1};
     };
     const auto& contexts = checker.scopeContexts();
     std::vector<std::optional<Imported>> importedByContext(contexts.size());
@@ -97,10 +100,12 @@ auto indexNames(
             eachImported(
                 contexts[id].module, import.module, import.alias, import.onlyNames,
                 import.exceptNames,
-                [&](const std::string& name, const std::string& module, bool receiver) {
+                [&](const std::string& name, const std::string& module,
+                    const ImportedNameKind& kind) {
                     imported->names.push_back(name);
                     resolve_core::mergeImportOrigin(
-                        imported->origins, name, {module, !import.onlyNames.empty(), receiver});
+                        kind.isValue ? imported->origins : imported->types, name,
+                        {module, !import.onlyNames.empty(), kind.isMakeFunction});
                 });
         }
         return *imported;
@@ -126,7 +131,10 @@ auto indexNames(
         }
         auto* symbol = module.empty() ? nullptr : modules.referenced(module, *name, path);
         if (!symbol) {
-            const auto& origins = importedIn(context).origins.front();
+            const auto& imported = importedIn(context);
+            const auto& origins = imported.origins.front().contains(*name)
+                                      ? imported.origins.front()
+                                      : imported.types.front();
             if (const auto origin = origins.find(*name); !isTopLevel && origin != origins.end()) {
                 // A name of a module known only by its interface has no
                 // declaration here.
@@ -363,7 +371,8 @@ auto indexNames(
     forEachUsing(program, [&](const WrittenUsing& written) {
         eachImported(
             written.within, written.module.dotted(), written.alias, written.onlyNames,
-            written.exceptNames, [&](const std::string& name, const std::string& module, bool) {
+            written.exceptNames,
+            [&](const std::string& name, const std::string& module, const ImportedNameKind&) {
                 if (auto* symbol = modules.referenced(module, name, path)) {
                     references.emplace_back(written.location, symbol);
                 }

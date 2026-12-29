@@ -56,6 +56,11 @@ console.log(await session.eval("x + 10"));
 console.log(await session.complete("IO.printL", 0, "IO.printL"));
 // => ["IO.printLine"]
 
+// Check a whole program without running it, as `kex -C` does. `eval` runs a
+// program even when the type checker would refuse it.
+console.log(await session.check("let double(n: Integer) -> Integer = n * 2\nlet six = double(\"3\")"));
+// => [{ severity: "error", code: "KEXET-0491", line: 2, column: 18, message: … }]
+
 await session.destroy();
 ```
 
@@ -65,7 +70,7 @@ asynchronously. Calls made on one session run one after another, in the
 order they were made, so a `complete` made while an `eval` is still running
 waits for that `eval` to finish.
 
-Ships with TypeScript definitions (`Kex`, `KexModuleOptions`) — no `@types`
+Ships with TypeScript definitions (`Kex`, `KexDiagnostic`, `KexModuleOptions`) — no `@types`
 package needed, and no `new Kex(...)`: the constructor is private, use
 `Kex.create()`.
 

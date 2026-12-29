@@ -307,6 +307,23 @@ int main() {
     });
 
     describe("the algebra traits in a file and the REPL", []() {
+        // kexhq/kex#1651.
+        it("takes `;` around and between statements", []() {
+            const std::string body = "3 ;\n"
+                                     "4 ; ; ;\n"
+                                     "; 5\n"
+                                     "6 ; # six\n"
+                                     "let a = 7 ; let b = a + 1 ; b + 1\n"
+                                     "[10].map { |x| let y = x; y + 1 } ;\n";
+            for (const auto& out : {runRepl(body), runBeamRepl(body)}) {
+                for (const auto* answer : {"3", "4", "5", "6", "9", "[11]"}) {
+                    assertTrue(
+                        out.find(std::string("=> ") + answer + " : ") != std::string::npos,
+                        std::string("no answer ") + answer + " in: " + out);
+                }
+                assertTrue(out.find("Error") == std::string::npos, "an error in: " + out);
+            }
+        });
         // Applicable's `mapWith`, Validation, traverse, Monad's `wrap` and `into`,
         // `is?`, and a trait parameter's typed default: the same answers
         // entered statement by statement as run as a file, on both backends.

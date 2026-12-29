@@ -1983,7 +1983,7 @@ auto Lowering::makeMethodFor(const ast::MethodCall& n) const -> const MakeMethod
                 continue;
             }
             for (const auto& clause : method.def->clauses) {
-                if (ast::methodArity(clause) != signature->params.size()) {
+                if (ast::makeFunctionArity(clause) != signature->params.size()) {
                     continue;
                 }
                 if (chosen && chosen != &method) {
@@ -2000,7 +2000,7 @@ auto Lowering::makeMethodFor(const ast::MethodCall& n) const -> const MakeMethod
     const auto& selected = *selectedClause;
     // Every parameter given, in order: nothing to place.
     const auto positional = n.args.size() + (n.block ? 1 : 0);
-    if (n.namedArgs.empty() && positional + 1 >= ast::methodArity(selected)) {
+    if (n.namedArgs.empty() && positional + 1 >= ast::makeFunctionArity(selected)) {
         return nullptr;
     }
     const auto found = makeMethods.find(n.method);

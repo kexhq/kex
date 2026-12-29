@@ -1,0 +1,48 @@
+spec/error_sized_literal_everywhere.kex:10:13: [KEXET-0493]: Error, Byte literal must be in 0..255
+   |
+10 | let level = 256
+   |             ^^^
+spec/error_sized_literal_everywhere.kex:12:22: [KEXET-0493]: Error, Byte literal must be in 0..255
+   |
+12 | let shade(by: Byte = 257) -> Integer = by
+   |                      ^^^
+spec/error_sized_literal_everywhere.kex:14:22: [KEXET-0493]: Error, Byte literal must be in 0..255
+   |
+14 | let result -> Byte = 258
+   |                      ^^^
+spec/error_sized_literal_everywhere.kex:6:17: [KEXET-0493]: Error, Byte literal must be in 0..255
+  |
+6 |   blue : Byte = 300
+  |                 ^^^
+spec/error_sized_literal_everywhere.kex:17:21: [KEXET-0493]: Error, Byte literal must be in 0..255
+   |
+17 |   let bound: Byte = 259
+   |                     ^^^
+spec/error_sized_literal_everywhere.kex:18:23: [KEXET-0493]: Error, Byte literal must be in 0..255
+   |
+18 |   var changed: Byte = 260
+   |                       ^^^
+spec/error_sized_literal_everywhere.kex:19:13: [KEXET-0493]: Error, Byte literal must be in 0..255
+   |
+19 |   changed = 261
+   |             ^^^
+spec/error_sized_literal_everywhere.kex:20:13: [KEXET-0493]: Error, Byte literal must be in 0..255
+   |
+20 |   changed = -1
+   |             ^^
+spec/error_sized_literal_everywhere.kex:21:28: [KEXET-0493]: Error, Byte literal must be in 0..255
+   |
+21 |   var pixel = Pixel { red: 262 }
+   |                            ^^^
+spec/error_sized_literal_everywhere.kex:22:15: [KEXET-0493]: Error, Byte literal must be in 0..255
+   |
+22 |   pixel.red = 263
+   |               ^^^
+spec/error_sized_literal_everywhere.kex:23:26: [KEXET-0493]: Error, Byte literal must be in 0..255
+   |
+23 |   let many: [Byte] = [1, 264]
+   |                          ^^^
+spec/error_sized_literal_everywhere.kex:24:22: [KEXET-0493]: Error, Byte literal must be in 0..255
+   |
+24 |   IO.printLine(shade(265))
+   |                      ^^^

@@ -1022,6 +1022,22 @@ auto Evaluator::defineImported(
             m_env->define(bindingName, std::move(value));
             return;
         }
+        // Nor do a type and a constructor, as the checker keeps them
+        // (kexhq/kex#1650): the constructor is what the name is as a value.
+        const auto isType = [&](const std::string& module, const ValuePtr& named) {
+            const auto declared = m_moduleDeclaredTypes.find(module);
+            return named && std::holds_alternative<RecordValue>(named->data) &&
+                   declared != m_moduleDeclaredTypes.end() &&
+                   declared->second.contains(logicalName);
+        };
+        const bool newIsType = isType(sourceModule, value);
+        if (standing && newIsType != isType(existing->module, standing)) {
+            if (!newIsType) {
+                *existing = {sourceModule, explicitImport};
+                m_env->define(bindingName, std::move(value));
+            }
+            return;
+        }
         if (explicitImport && !existing->explicitImport) {
             *existing = {sourceModule, true};
         } else if (!explicitImport && existing->explicitImport) {
@@ -2201,10 +2217,7 @@ auto Evaluator::execFunctionDef(
             // fully declare (or do not match) step aside — untyped clauses stay
             // the fallback they always were.
             const auto clauseArgOffset = [&](const ast::FunctionClause& clause) {
-                const bool firstIsThis =
-                    !clause.params.empty() && clause.params[0].pattern &&
-                    *clause.params[0].pattern &&
-                    std::holds_alternative<ast::ThisPattern>((*clause.params[0].pattern)->kind);
+                const bool firstIsThis = ast::takesReceiverPattern(clause);
                 size_t required = 0;
                 for (const auto& param : clause.params) {
                     if (!param.defaultValue) {
@@ -2446,10 +2459,7 @@ auto Evaluator::execFunctionDef(
             for (const auto& [funcDef, clausePtr] : orderedClauses) {
                 {
                     const auto& clause = *clausePtr;
-                    const bool firstParamIsThisPattern =
-                        !clause.params.empty() && clause.params[0].pattern &&
-                        *clause.params[0].pattern &&
-                        std::holds_alternative<ast::ThisPattern>((*clause.params[0].pattern)->kind);
+                    const bool firstParamIsThisPattern = ast::takesReceiverPattern(clause);
                     size_t requiredParams = 0;
                     for (const auto& param : clause.params) {
                         if (!param.defaultValue) {
@@ -2998,7 +3008,7 @@ auto Evaluator::execMakeDefFor(
         if (!fd || fd->clauses.empty()) {
             return 1;
         }
-        return ast::methodArity(fd->clauses[0]);
+        return ast::makeFunctionArity(fd->clauses[0]);
     };
 
     // Collect the make block's own methods keyed by (name, arity).

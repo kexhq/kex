@@ -3343,8 +3343,7 @@ auto TypeChecker::checkConstructorPayloads(
         const auto actual = resolve(argTypes[i]);
         const auto* value = written.size() == argTypes.size() ? written[i] : nullptr;
         if (value) {
-            checkSizedLiterals(*value, expected);
-            noteFloatLiteral(*value, expected);
+            settleLiterals(*value, expected);
         }
         if (isUndetermined(expected) || isUndetermined(actual) ||
             argMatchesParam(actual, expected) || (value && literalCoercesTo(*value, expected))) {
@@ -4922,7 +4921,7 @@ auto TypeChecker::registerMakeSignature(const ast::MakeDef& def, const std::stri
             return;
         }
         for (const auto& clause : function->clauses) {
-            const auto all = ast::methodArity(clause) - 1;
+            const auto all = ast::makeFunctionArity(clause) - 1;
             auto least = all;
             for (auto param = clause.params.rbegin();
                  param != clause.params.rend() && param->defaultValue && least > 0; ++param) {
@@ -4967,9 +4966,7 @@ auto TypeChecker::registerMakeSignature(const ast::MakeDef& def, const std::stri
         // by the body like an untyped name; a constructor or structure pattern,
         // or a type-selector argument (`let to(String)`), is not a parameter
         // type at all, and the method registers when its body is checked.
-        const bool explicitReceiver =
-            !clause.params.empty() && clause.params.front().pattern &&
-            std::holds_alternative<ast::ThisPattern>((*clause.params.front().pattern)->kind);
+        const bool explicitReceiver = ast::takesReceiverPattern(clause);
         // Only THIS type's own `:>` contract for `method.name` at this arity
         // should defer to it — an unrelated type's same-named annotation
         // (Char's `string :> String` vs. Input's own plain `let string(...)`)
@@ -8676,7 +8673,7 @@ auto TypeChecker::checkRecordDef(const ast::RecordDef& def) -> void {
             !literalCoercesTo(**field.defaultValue, declared)) {
             typeMismatch((*field.defaultValue)->location, declared, actual);
         }
-        noteFloatLiteral(**field.defaultValue, declared);
+        settleLiterals(**field.defaultValue, declared);
     }
 }
 
@@ -9093,7 +9090,7 @@ auto TypeChecker::checkFunctionDef(const ast::FunctionDef& def) -> void {
         // declaration, as a free function is, so `let ship(Paid(_), id)` under
         // `ship :> String -> Reply` matches a String (kexhq/kex#1362).
         const auto written =
-            def.clauses.empty() ? size_t(0) : ast::methodArity(def.clauses.front()) - 1;
+            def.clauses.empty() ? size_t(0) : ast::makeFunctionArity(def.clauses.front()) - 1;
         const bool isValue = !def.clauses.empty() && !def.clauses.front().hasParamList &&
                              def.clauses.front().params.empty();
         if (!def.isSlot && def.hook == ast::ServingHook::None && !isValue && !def.clauses.empty() &&
@@ -9572,7 +9569,7 @@ auto TypeChecker::checkFunctionDef(const ast::FunctionDef& def) -> void {
                     !literalCoercesTo(**param.defaultValue, paramType)) {
                     typeMismatch((*param.defaultValue)->location, paramType, actual);
                 }
-                noteFloatLiteral(**param.defaultValue, paramType);
+                settleLiterals(**param.defaultValue, paramType);
             }
         }
         if (declared && declared->params.size() != clause.params.size()) {
@@ -9839,10 +9836,8 @@ auto TypeChecker::checkFunctionDef(const ast::FunctionDef& def) -> void {
                         value ? std::get_if<ast::TrailingIf>(&value->kind) : nullptr) {
                     value = guarded->expr.get();
                 }
-                // A literal returned into a sized integer is checked as one
-                // a typed `let` takes (kexhq/kex#1451).
                 if (value) {
-                    checkSizedLiterals(*value, effectiveReturnType);
+                    settleLiterals(*value, effectiveReturnType);
                 }
                 const auto actual = resolve(type);
                 // An open type can still be judged when no choice for its open
@@ -9863,9 +9858,6 @@ auto TypeChecker::checkFunctionDef(const ast::FunctionDef& def) -> void {
                     std::holds_alternative<MapType>(actual->kind) ||
                     std::holds_alternative<FuncType>(actual->kind) ||
                     (actualNamed && actualNamed->name == kex::names::kResultType);
-                if (value) {
-                    noteFloatLiteral(*value, effectiveReturnType);
-                }
                 // A Result is never one of another shape either, whatever its
                 // open parts: `return Error(Deferred)` from a `-> Reply<Bool>`
                 // slot went unchecked, and BEAM refused the reply the walker
@@ -9900,7 +9892,7 @@ auto TypeChecker::checkFunctionDef(const ast::FunctionDef& def) -> void {
         // the returns above.
         if (effectiveReturnType && !clause.body.empty() && clause.body.back() &&
             !std::holds_alternative<ast::ReturnExpr>(clause.body.back()->kind)) {
-            checkSizedLiterals(*clause.body.back(), effectiveReturnType);
+            settleLiterals(*clause.body.back(), effectiveReturnType);
         }
         // The clause's own letters are still one fixed type while its result is
         // checked: `-> [X]` takes no `["s"]` (kexhq/kex#1235). Restored above,
@@ -9965,7 +9957,7 @@ auto TypeChecker::checkFunctionDef(const ast::FunctionDef& def) -> void {
         // integer literal as a float (decision 2).
         if (effectiveReturnType) {
             if (const ast::Expr* result = resultExpressionOf(clause)) {
-                noteFloatLiteral(*result, effectiveReturnType);
+                settleLiterals(*result, effectiveReturnType);
             }
         }
         // What the body leaves open is the written return type's, as a `let`
@@ -10911,10 +10903,7 @@ auto TypeChecker::checkTraitImplementation(const ast::MakeDef& def) -> void {
                         provided[node->name] = node->isFoul;
                         for (const auto& clause : node->clauses) {
                             const auto& params = clause.params;
-                            const bool receiverPattern = !params.empty() && !params[0].name &&
-                                                         params[0].pattern && *params[0].pattern &&
-                                                         std::holds_alternative<ast::ThisPattern>(
-                                                             (*params[0].pattern)->kind);
+                            const bool receiverPattern = ast::takesReceiverPattern(clause);
                             Takes clauseTakes;
                             for (std::size_t i = receiverPattern ? 1 : 0; i < params.size(); ++i) {
                                 ++clauseTakes.most;
@@ -12741,14 +12730,25 @@ auto TypeChecker::reportAmbiguousImports(
     if (active.empty() || !m_programModules) {
         return;
     }
-    std::vector<resolve_core::ImportScope> origins(1);
+    // A type and a constructor of one name are two names (kexhq/kex#1650).
+    std::vector<resolve_core::ImportScope> types(1);
+    std::vector<resolve_core::ImportScope> values(1);
     for (const auto& import : active) {
         forEachImportedName(
             *m_programModules, m_importedInterfaces, within, import.module, import.alias,
             import.onlyNames, import.exceptNames,
-            [&](const std::string& name, const std::string& module, bool receiverMethod) {
-                const auto merged = resolve_core::mergeImportOrigin(
-                    origins, name, {module, !import.onlyNames.empty(), receiverMethod});
+            [&](const std::string& name, const std::string& module, const ImportedNameKind& kind) {
+                const auto mergeInto = [&](std::vector<resolve_core::ImportScope>& origins) {
+                    return resolve_core::mergeImportOrigin(
+                        origins, name, {module, !import.onlyNames.empty(), kind.isMakeFunction});
+                };
+                auto merged = kind.isType ? mergeInto(types) : resolve_core::MergeOutcome{};
+                if (kind.isValue) {
+                    auto value = mergeInto(values);
+                    if (!merged.ambiguity) {
+                        merged = std::move(value);
+                    }
+                }
                 if (!merged.ambiguity || &import != &active.back()) {
                     return;
                 }

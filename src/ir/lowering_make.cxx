@@ -1053,7 +1053,7 @@ auto Lowering::makeMethodIsFoul(
     return threadsCapabilities() && declared != makeMethods.end() &&
            std::ranges::any_of(declared->second, [&](const MakeMethod& candidate) {
                return candidate.owner == owner && candidate.def->isFoul &&
-                      static_cast<int>(ast::methodArity(*candidate.def)) == arity;
+                      static_cast<int>(ast::makeFunctionArity(*candidate.def)) == arity;
            });
 }
 

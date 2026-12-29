@@ -302,7 +302,7 @@ private:
             return;
         }
         for (const auto& clause : def.clauses) {
-            const auto values = method ? ast::methodArity(clause) : clause.params.size();
+            const auto values = method ? ast::makeFunctionArity(clause) : clause.params.size();
             if (values <= 1) {
                 diagnostics.push_back(makeDiagnostic(
                     Diagnostic::Level::Error, diag::Code::ModuleInfoIsReserved, def.location));
