@@ -1,0 +1,78 @@
+# What the console of the package in `root` prints, with `init` as its init
+# file and `input` as its standard input.
+foul entered(root: String, init: String, input: String) -> String do
+  let checkout = FS.Directory.current
+  FS.File.write("${root}/console.init", init)
+  FS.File.write("${root}/input", input)
+  let ran = System.run("sh", ["-c",
+    "cd \"$1\" && TEY_KEX=\"$2/build/kex\" TEY_EBIN=\"$2/tey/ebin\" TEY_CACHE=\"$1/cache\" \"$2/tey/bin/tey\" console < input 2>&1",
+    "tey-console-spec", root, checkout], 60.second)
+  match ran do
+    Ok(result) => result.stdout
+    Error(why) => why
+  end
+end
+
+# `tey console` as somebody runs it: the launcher, a package built on the
+# way, and the REPL on what was built. The launcher takes Tey from tey/ebin,
+# which `make spec-tey` builds first.
+describe("tey console") do
+  let root = "/tmp/tey_console_spec_${DateTime.epochNanos()}"
+
+  before do
+    FS.Directory.deleteAll(root)
+    FS.Directory.create("${root}/src/shapes")
+    FS.File.write("${root}/package.kex", `
+      package "shapes" do
+        kex(">= 0.4.0")
+        target("shapes", entrypoint: "src/main.kex", default: true)
+        console(init: "console.init")
+      end
+    `)
+    FS.File.write("${root}/src/main.kex", `
+      main do
+        IO.inspect(Shapes.Catalog.square)
+      end
+    `)
+    FS.File.write("${root}/src/shapes/area.kex", `
+      module Shapes.Area
+
+      record Square do
+        side : Integer
+      end
+    `)
+    FS.File.write("${root}/src/shapes/reflect.kex", `
+      module Shapes.Reflect
+
+      built : Type<T> -> {String: Any} -> T or! String
+      let built(kind, values) = Type.of(kind).construct(values)
+    `)
+    FS.File.write("${root}/src/shapes/catalog.kex", `
+      module Shapes.Catalog
+
+      using Shapes.Area, only: [Square]
+
+      let square -> Square or! String = Shapes.Reflect.built(Square, { "side": 4 })
+    `)
+  end
+
+  after { FS.Directory.deleteAll(root) }
+
+  it("builds the package and enters the init file's lines") do
+    let shown = entered(root, "\"from the init file\".upperCase\n", "")
+    assert(shown.contains?("=> \"FROM THE INIT FILE\""), shown)
+  end
+
+  # A type passed by its name calls nothing in the module that declares it, so
+  # the console's VM had not loaded that module (kexhq/kex#1696).
+  it("knows a record passed by its name in the first line") do
+    let shown = entered(root, "Shapes.Catalog.square\n", "")
+    assert(shown.contains?("=> Ok(Shapes.Area.Square { side: 4 })"), shown)
+  end
+
+  it("answers the lines on its standard input") do
+    let shown = entered(root, "", "\"first line\".upperCase\n\"second line\".upperCase\n")
+    assert(shown.contains?("=> \"FIRST LINE\""), shown)
+    assert(shown.contains?("=> \"SECOND LINE\""), shown)
+  end
+end

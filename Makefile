@@ -832,7 +832,9 @@ clean:
 #
 # Not folded into `test-all`: Tey needs erlc, and `make test` is expected to
 # work on a machine that only builds the compiler.
-spec-tey: build
+#
+# console.spec.kex runs Tey through its launcher, from tey/ebin.
+spec-tey: build-tey
 	@echo "Running Tey spec suite through BEAM..."
 	@failed=0; passed=0; \
 	for f in tey/spec/*.spec.kex; do \
