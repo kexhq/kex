@@ -1,0 +1,53 @@
+# The conversions the checker leaves alone: those that can answer a value, and
+# those whose types it does not know (kexhq/kex#1671).
+record Dot do
+  x : Integer
+end
+
+make Dot do
+  to :> Type<Integer> -> Integer?
+  let to(Integer) = Just(@x)
+end
+
+distinct type UserId = Integer
+
+anything : Any -> Integer?
+let anything(value) = value.to(Integer)
+
+generic : A -> Integer?
+let generic(value) = value.to(Integer)
+
+either : (String | [String]) -> Integer?
+let either(value) = value.to(Integer)
+
+let early(count: Integer) -> Late? = count.to(Late)
+let earlyHeld(count: Integer?) -> Late? = count.to(Late)
+
+record Late do
+  count : Integer
+end
+
+make Integer do
+  let to(Late) -> Late? = Just(Late { count: this })
+end
+
+main do
+  IO.printLine(early(5))
+  IO.printLine(Dot { x: 1 }.to(Integer))
+  IO.printLine(["10"].to(String))
+  IO.printLine(anything(["10"]))
+  IO.printLine(anything("10"))
+  IO.printLine(generic(["10"]))
+  IO.printLine(generic("10"))
+  IO.printLine(either("10"))
+  IO.printLine(either(["10"]))
+  IO.printLine(Just("10").to(Integer))
+  IO.printLine(["10"].first.to(Integer))
+  IO.printLine('a'.to(Integer))
+  IO.printLine((1, 2).to(List))
+  IO.printLine((1..3).to(List))
+  IO.printLine(200.to(Byte))
+  IO.printLine(300.to(Byte))
+  IO.printLine("7".to(UserId))
+  IO.printLine("7".to(Type.of(1)))
+end

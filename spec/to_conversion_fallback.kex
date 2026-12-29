@@ -31,6 +31,10 @@ make Badge, implement: Showable do
   let showValue -> String = "badge:${this.kind}"
 end
 
+# Through `Any`, so that the answer is the one the program gets when it runs:
+# the checker refuses a conversion it knows to be `None` (kexhq/kex#1671).
+let held(value: Any) -> Any = value
+
 main do
   # Bound conversions — each of these raised function_clause on BEAM.
   let n = "50".to(Integer)
@@ -45,6 +49,6 @@ main do
   # A conversion with no answer is None, not a crash — this is the clause that
   # used to raise, reached through a receiver that implements Showable.
   let badge = Badge { kind: "gold" }
-  IO.printLine("${badge.to(Integer)}")
+  IO.printLine("${held(badge).to(Integer)}")
   IO.printLine("${badge.showValue}")
 end

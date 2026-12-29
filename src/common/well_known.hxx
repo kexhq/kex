@@ -99,6 +99,8 @@ inline constexpr std::string_view kBeamSpokenName = "BEAM";
 // The reflection record a type is as a value (`String.name`), and the static
 // type of a type named where a value goes: `Type<String>`.
 inline const std::string kTypeRecord = "Type";
+// `value.to(Integer)`: the generic conversion (conversion.kex).
+inline const std::string kConversionFunction = "to";
 
 // The credential-bearing networking records the walker renders redacted
 // wherever they are inspected, as kex_io:inspect_string does on BEAM.

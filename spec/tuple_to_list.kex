@@ -14,6 +14,10 @@ record One do
   a : Int = 1
 end
 
+# Through `Any`, so that the answer is the one the program gets when it runs:
+# the checker refuses a conversion it knows to be `None` (kexhq/kex#1671).
+let held(value: Any) -> Any = value
+
 main do
   # Genuine tuples convert, whatever they hold — including an atom first
   # element, which alone must not read as a tag. The heterogeneous tuple
@@ -30,19 +34,19 @@ main do
   IO.printError(pair[1])
 
   # Variants are not tuples, not even the two-element ones.
-  IO.inspect(Just(1).to(List))
-  IO.inspect(Ok(1).to(List))
+  IO.inspect(held(Just(1)).to(List))
+  IO.inspect(held(Ok(1)).to(List))
 
   # Records are not tuples either — neither a user record nor a prelude one.
-  IO.inspect(One {}.to(List))
-  IO.inspect(1.second.to(List))
+  IO.inspect(held(One {}).to(List))
+  IO.inspect(held(1.second).to(List))
 
   # Neither are the runtime-tagged values.
-  IO.inspect('a'.to(List))
-  IO.inspect(Type.of(1).to(List))
+  IO.inspect(held('a').to(List))
+  IO.inspect(held(Type.of(1)).to(List))
 
   # What already worked still works.
-  IO.inspect("hi".to(List))
+  IO.inspect(held("hi").to(List))
   IO.inspect([1, 2].to(List))
   IO.inspect((1..3).to(List))
 end

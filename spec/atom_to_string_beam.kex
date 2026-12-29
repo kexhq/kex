@@ -1,5 +1,9 @@
 # kex: skip-wasm
 # Atom <-> String through `to` on BEAM (kexhq/kex#92); see atom_to_string.kex.
+# Through `Any`, so that the answer is the one the program gets when it runs:
+# the checker refuses a conversion it knows to be `None` (kexhq/kex#1671).
+let held(value: Any) -> Any = value
+
 main do
   IO.inspect(:hello.to(String))
   IO.inspect(:"b@host.example.com".to(String))
@@ -8,6 +12,6 @@ main do
   # A conversion the per-type `to(String)` does not handle still reaches the
   # generic one, instead of failing to match (it used to raise
   # `function_clause` on BEAM, for Atom and Type alike).
-  IO.inspect(:hello.to(Integer))
-  IO.inspect(Type.of(1).to(Integer))
+  IO.inspect(held(:hello).to(Integer))
+  IO.inspect(held(Type.of(1)).to(Integer))
 end

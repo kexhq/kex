@@ -1,6 +1,7 @@
 // Compile-time intrinsics (intrinsics.hxx): the registry, and the checker's
 // handler for each entry.
 #include "typechecker.hxx"
+#include "typechecker_internal.hxx"
 #include "../common/name_case.hxx"
 #include "../common/well_known.hxx"
 #include "../ast/walk.hxx"
@@ -10,6 +11,8 @@
 
 #include <algorithm>
 #include <functional>
+#include <set>
+#include <tuple>
 
 namespace kex::semantic {
 
@@ -600,6 +603,166 @@ auto TypeChecker::checkSupportsCall(const ast::Expr& expr, const ast::MethodCall
     m_supportsCalls[&call] = atom->name;
     m_decidedCalls[&expr] = {CallKind::Intrinsic, names::kSupportsCall};
     return Type::boolean();
+}
+
+} // namespace kex::semantic
+
+namespace kex::semantic {
+
+namespace {
+
+// The T of a `Type<T>`; null for any other type.
+auto typeValueSubject(const TypePtr& type) -> TypePtr {
+    const auto* named = type ? std::get_if<NamedType>(&type->kind) : nullptr;
+    return named && named->name == kex::names::kTypeRecord && named->typeArgs.size() == 1
+               ? named->typeArgs.front()
+               : nullptr;
+}
+
+} // namespace
+
+// Whether `source.to(target)` can answer anything but `None` for some value of
+// `source`: by a `to` a `make` declares, or by the built-in conversions, which
+// `Kex.Intrinsic.Fun.convertTo` does on both backends. True wherever either type
+// is not known.
+auto TypeChecker::mayConvert(const TypePtr& source, const TypePtr& target) -> bool {
+    const auto from = distinctBacking(expandTypeAliases(resolve(source)));
+    const auto to = distinctBacking(expandTypeAliases(resolve(target)));
+    const auto unknown = [](const TypePtr& type) {
+        return !type || isUndetermined(type) || isThisPlaceholder(type) ||
+               std::holds_alternative<ConstrainedType>(type->kind) ||
+               std::holds_alternative<TypeApp>(type->kind) ||
+               std::holds_alternative<IntersectionType>(type->kind) ||
+               std::holds_alternative<RecordType>(type->kind) ||
+               std::holds_alternative<NeverType>(type->kind);
+    };
+    if (unknown(from) || unknown(to)) {
+        return true;
+    }
+    if (declaresConversion(from, to)) {
+        return true;
+    }
+    // A value of a trait's type is of whatever type implements it.
+    for (const auto& type : {from, to}) {
+        const auto* named = std::get_if<NamedType>(&type->kind);
+        if (named && (named->name == kex::names::kAnyType || m_traits.get(named->name))) {
+            return true;
+        }
+    }
+    if (const auto* members = std::get_if<UnionType>(&from->kind)) {
+        return std::any_of(members->members.begin(), members->members.end(), [&](const auto& type) {
+            return mayConvert(type, target);
+        });
+    }
+    if (std::holds_alternative<UnionType>(to->kind)) {
+        return true;
+    }
+    // An optional converts what it holds: `Just("10").to(Integer)`.
+    if (const auto* optional = std::get_if<OptionalType>(&from->kind)) {
+        return mayConvert(optional->inner, target);
+    }
+    const auto primitive = [](const TypePtr& type, PrimitiveType::Kind kind) {
+        const auto* found = std::get_if<PrimitiveType>(&type->kind);
+        return found && found->kind == kind;
+    };
+    const auto named = [](const TypePtr& type, const std::string& name) {
+        const auto* found = std::get_if<NamedType>(&type->kind);
+        return found && found->name == name;
+    };
+    if (primitive(to, PrimitiveType::String)) {
+        return true;
+    }
+    const bool text = primitive(from, PrimitiveType::String);
+    const bool integer =
+        primitive(from, PrimitiveType::Integer) || std::holds_alternative<SizedIntType>(from->kind);
+    const bool floating = std::holds_alternative<SizedFloatType>(from->kind);
+    if (primitive(to, PrimitiveType::Integer)) {
+        return text || integer || floating || primitive(from, PrimitiveType::Char);
+    }
+    if (std::holds_alternative<SizedIntType>(to->kind)) {
+        return integer;
+    }
+    if (const auto* sized = std::get_if<SizedFloatType>(&to->kind)) {
+        return !sized->written && sized->bits == 64 && (text || integer || floating);
+    }
+    if (primitive(to, PrimitiveType::Bool)) {
+        return primitive(from, PrimitiveType::Bool);
+    }
+    if (primitive(to, PrimitiveType::Atom)) {
+        return text || primitive(from, PrimitiveType::Atom);
+    }
+    if (named(to, kex::names::kBinaryType)) {
+        return text || named(from, kex::names::kBinaryType);
+    }
+    if (std::holds_alternative<ListType>(to->kind)) {
+        return std::holds_alternative<ListType>(from->kind) ||
+               std::holds_alternative<TupleType>(from->kind) || named(from, kex::names::kRangeType);
+    }
+    return false;
+}
+
+auto TypeChecker::declaresConversion(const TypePtr& source, const TypePtr& target) -> bool {
+    auto candidates = importedCandidateSignatures(kex::names::kConversionFunction);
+    if (const auto own = m_methodSignatures.find(kex::names::kConversionFunction);
+        own != m_methodSignatures.end()) {
+        candidates.insert(candidates.end(), own->second.begin(), own->second.end());
+    }
+    const auto sameHead = [&](const TypePtr& left, const TypePtr& right) {
+        return typesEqual(detail::headShapeOf(resolve(left)), detail::headShapeOf(resolve(right)));
+    };
+    return std::any_of(candidates.begin(), candidates.end(), [&](const Signature& candidate) {
+        if (candidate.params.size() != 2 || isOpenType(candidate.params.front()) ||
+            !sameHead(candidate.params.front(), source)) {
+            return false;
+        }
+        const auto wanted = typeValueSubject(candidate.params.back());
+        return !wanted || isOpenType(wanted) || sameHead(wanted, target);
+    });
+}
+
+auto TypeChecker::noteConversion(
+    const ast::Expr* call,
+    SourceLocation loc,
+    const Signature& matched,
+    const Signature& selected,
+    const std::vector<TypePtr>& argTypes) -> void {
+    // Only the prelude's `to` for every target: one a `make` declares for a
+    // type it names is that type's conversion, and one of the program's own
+    // may answer whatever it says.
+    if (matched.clause || !matched.declaringModule.empty() || !matched.makeModule.empty() ||
+        matched.params.size() != 2 || argTypes.size() != 2) {
+        return;
+    }
+    const auto declared = typeValueSubject(matched.params.back());
+    const auto target = typeValueSubject(selected.params.back());
+    if (!declared || !target || !std::holds_alternative<TypeVar>(declared->kind) ||
+        mayConvert(argTypes.front(), target)) {
+        return;
+    }
+    m_conversionCalls.push_back({call, argTypes.front(), target, loc});
+}
+
+auto TypeChecker::reportNeverConverting() -> void {
+    std::set<std::tuple<std::string, int, int>> reported;
+    for (const auto& [call, source, target, loc] : m_conversionCalls) {
+        if ((call && !m_selectedCallSignatures.contains(call)) || mayConvert(source, target) ||
+            !reported.emplace(std::string(loc.file), loc.line, loc.column).second) {
+            continue;
+        }
+        const auto from = resolve(source);
+        const auto known = expandTypeAliases(from);
+        const auto* list = std::get_if<ListType>(&known->kind);
+        // `to(List)` names no element.
+        const auto* wantedList = std::get_if<ListType>(&target->kind);
+        const auto wanted = wantedList && isUndetermined(resolve(wantedList->element))
+                                ? kex::names::kListType
+                                : typeToString(target);
+        const bool elementsDo =
+            list && !isUndetermined(resolve(list->element)) && mayConvert(list->element, target);
+        error(
+            elementsDo ? diag::Code::NeverConvertsElement : diag::Code::NeverConverts, loc,
+            {{"source", typeToString(from)}, {"target", wanted}});
+    }
 }
 
 } // namespace kex::semantic

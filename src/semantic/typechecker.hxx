@@ -1492,6 +1492,18 @@ private:
     friend auto findCompileTimeIntrinsic(std::string_view, std::size_t)
         -> const CompileTimeIntrinsic*;
     auto checkAs(const ast::Expr& expr, const ast::MethodCall& call) -> TypePtr;
+    // Notes a call of `value.to(T)` between two types no conversion joins:
+    // `matched` is the declaration it chose, `selected` that one with this
+    // call's types.
+    auto noteConversion(
+        const ast::Expr* call,
+        SourceLocation loc,
+        const Signature& matched,
+        const Signature& selected,
+        const std::vector<TypePtr>& argTypes) -> void;
+    auto mayConvert(const TypePtr& source, const TypePtr& target) -> bool;
+    // Whether a `make` of `source` declares a `to` for `target`.
+    auto declaresConversion(const TypePtr& source, const TypePtr& target) -> bool;
     auto checkIs(const ast::Expr& expr, const ast::MethodCall& call) -> TypePtr;
     auto checkTypeReturnedBy(const ast::Expr& expr, const ast::MethodCall& call) -> TypePtr;
     auto checkTypeOf(const ast::Expr& expr, const ast::MethodCall& call) -> TypePtr;
@@ -2342,6 +2354,16 @@ private:
     auto noClauseMatches(const Signature& signature, const std::vector<TypePtr>& argTypes) const
         -> bool;
     auto reportUnmatchedCalls() -> void;
+    // The calls of the prelude's `to` that no built-in conversion answers:
+    // judged once every `make` has declared its own.
+    struct ConversionCall {
+        const ast::Expr* call = nullptr;
+        TypePtr source;
+        TypePtr target;
+        SourceLocation location;
+    };
+    std::vector<ConversionCall> m_conversionCalls;
+    auto reportNeverConverting() -> void;
     // Whether `type` has a function or field `name`: a field of its record,
     // or a function whose first parameter takes it.
     auto typeHasFunction(const TypePtr& type, const std::string& name) -> bool;

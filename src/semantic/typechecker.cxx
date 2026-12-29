@@ -102,6 +102,7 @@ auto TypeChecker::check(
     m_parameterDemands.clear();
     m_demandedCalls.clear();
     m_patternCalls.clear();
+    m_conversionCalls.clear();
     m_definitionOfClause.clear();
     m_nameUses.clear();
     m_scopeNames.clear();
@@ -1172,6 +1173,7 @@ auto TypeChecker::check(
     reportUnknownMethods();
     reportUnmetDemands();
     reportUnmatchedCalls();
+    reportNeverConverting();
     checkUnannotatedCalls(program);
     recordTypeArguments(program);
 }
@@ -15089,6 +15091,7 @@ auto TypeChecker::checkBodyAt(const ast::FunctionDef& def, const std::vector<Typ
         m_scopeContexts.size(), m_typeReferences.size(), m_recordKeys.size(),
         m_clauseCoverageGaps.size());
     const auto patternCalls = m_patternCalls.size();
+    const auto conversionCalls = m_conversionCalls.size();
 
     bool unknownClause = false;
     for (const auto& clause : copy->clauses) {
@@ -15145,6 +15148,7 @@ auto TypeChecker::checkBodyAt(const ast::FunctionDef& def, const std::vector<Typ
     checked.calls.assign(m_demandedCalls.begin() + std::get<0>(marks), m_demandedCalls.end());
     m_demandedCalls.resize(std::get<0>(marks));
     m_patternCalls.resize(patternCalls);
+    m_conversionCalls.resize(conversionCalls);
     m_unresolvedMethods.resize(std::get<1>(marks));
     m_unresolvedMethodImports.resize(std::get<2>(marks));
     m_pendingCaptureCalls.resize(std::get<3>(marks));

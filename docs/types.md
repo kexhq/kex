@@ -38,6 +38,14 @@ signature to see whether a conversion needs optional handling:
 "x".to(Integer)              # None      : Integer?
 ```
 
+A conversion that could never answer a value is a type error, as long as the
+checker knows both types:
+
+```kex
+["10"].to(Integer)           # type error: a [String] is never an Integer
+["10"].first.to(Integer)     # Just(10)
+```
+
 `+` can concatenate characters and strings without an explicit conversion:
 
 ```kex

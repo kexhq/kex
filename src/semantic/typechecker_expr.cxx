@@ -12411,6 +12411,9 @@ auto TypeChecker::checkCallCore(
                 m_decidedCalls[callExpr] = {
                     CallKind::Builtin, names::testIntrinsicPath(*names::testBuiltinNamed(name))};
             }
+            if (methodCall && name == names::kConversionFunction) {
+                noteConversion(callExpr, loc, matched, selected, argTypes);
+            }
             m_selectedCallSignatures[callExpr] = std::move(selected);
             // A higher-kinded trait's requirement (`map` on an `F<Integer>`,
             // §8.2) names no function: the value it is called on picks the

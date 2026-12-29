@@ -1,0 +1,18 @@
+# `value.to(Type)` between two types that no conversion joins is always
+# `None`, so it is refused where both are known (kexhq/kex#1671).
+record Dot do
+  x : Integer
+end
+
+main do
+  IO.printLine(["10"].to(Integer))
+  IO.printLine({ "a": 1 }.to(Integer))
+  IO.printLine((1, 2).to(Integer))
+  IO.printLine(true.to(Integer))
+  IO.printLine(Dot { x: 1 }.to(Integer))
+  IO.printLine(Just(["10"]).to(Integer))
+  IO.printLine(Just(1).to(List))
+  IO.printLine(5.to(Dot))
+  IO.printLine("5".to(Byte))
+  IO.printLine("yes".to(Bool))
+end
