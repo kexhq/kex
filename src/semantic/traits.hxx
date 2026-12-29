@@ -48,6 +48,9 @@ struct Signature {
     // module member (spec/module_scoped_make.kex), so a call site
     // may only see it with a matching `using` in scope.
     std::string makeModule;
+    // For a function of a `make Type<Point>`: the owner it is kept under, that
+    // type's alone (TypeChecker::typeValueOwner). "" for any other.
+    std::string typeValueOwner;
     // The module whose body declares this free function, "" for a top-level
     // one or one known only through an imported interface. The bare-name
     // table holds every module's functions, so a plain call keeps only the

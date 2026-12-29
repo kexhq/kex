@@ -1,0 +1,9 @@
+spec/error_make_type_function_twice.kex:12:3: [KEXES-0004]: Error, `zero` is defined twice for receiver `Type<Point>`. The declaration form gives neither definition priority, so the call is ambiguous
+   |
+12 |   let zero = Point { x: 1 }
+   |   ^^^^^^^^^^^^^^^^^^^^^^^^^
+spec/error_make_type_function_twice.kex:8:3: note: the other definition is here
+  |
+8 |   let zero = Point { x: 0 }
+  |   -------------------------
+Aborted: 1 type error. Fix them before running, or skip the check with --no-check.

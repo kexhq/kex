@@ -1,0 +1,9 @@
+module Typeful.Colors
+
+record Color do
+  c : String
+end
+
+make Type<Color> do
+  let zero -> Color = Color { c: "black" }
+end

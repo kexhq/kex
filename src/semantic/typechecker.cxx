@@ -39,8 +39,12 @@ namespace {
 // alias is the type it stands for, named as that type written directly would
 // be: `make Name` (`type Name = String`) is `String`, an alias of a list or a
 // map is `List` or `Map`, and one of a tuple has no name, as `make (A, B)`.
-auto makeOwnerNames(const ast::TypeExprPtr& written, const TypePtr& target)
-    -> std::vector<std::string> {
+// `typeValueOwner` names the owner of a `make Type<Point>` (empty when the
+// target is no type value of one type).
+auto makeOwnerNames(
+    const ast::TypeExprPtr& written,
+    const TypePtr& target,
+    const std::function<std::string(const TypePtr&)>& typeValueOwner) -> std::vector<std::string> {
     auto names = kex::makeTargetNames(written);
     std::vector<TypePtr> members;
     const auto flatten = [&](const auto& self, const TypePtr& type) -> void {
@@ -59,7 +63,8 @@ auto makeOwnerNames(const ast::TypeExprPtr& written, const TypePtr& target)
                 continue;
             }
             if (const auto* named = std::get_if<NamedType>(&members[i]->kind)) {
-                names[i] = named->name;
+                const auto owner = typeValueOwner(members[i]);
+                names[i] = owner.empty() ? named->name : owner;
             } else if (std::holds_alternative<PrimitiveType>(members[i]->kind)) {
                 names[i] = typeToString(members[i]);
             } else if (std::holds_alternative<ListType>(members[i]->kind)) {
@@ -92,6 +97,7 @@ auto TypeChecker::check(
     m_clauseCoverageGaps.clear();
     m_clauseCoverageSites.clear();
     m_makeTargetIdentities.clear();
+    m_typeValueOwners.clear();
     m_unannotatedParamOwner.clear();
     m_parameterDemands.clear();
     m_demandedCalls.clear();
@@ -4877,6 +4883,7 @@ auto TypeChecker::registerMakeSignature(const ast::MakeDef& def, const std::stri
                     return sameParameters(other, *sig) && other.makeModule == modulePath;
                 });
             sig->makeModule = modulePath;
+            sig->typeValueOwner = typeValueOwner(receiver);
             sig->receiverBounds = receiverBounds;
             if (!duplicate) {
                 existing.push_back(*sig);
@@ -5053,6 +5060,7 @@ auto TypeChecker::registerMakeSignature(const ast::MakeDef& def, const std::stri
         }
         signature.requiredParams = required + (explicitReceiver ? 0 : 1);
         signature.makeModule = modulePath;
+        signature.typeValueOwner = typeValueOwner(receiver);
         signature.receiverBounds = receiverBounds;
         generalizeTargetVariables(signature, receiver);
         auto& existing = m_methodSignatures[method.name];
@@ -5218,6 +5226,7 @@ auto TypeChecker::registerMakeSignature(const ast::MakeDef& def, const std::stri
                         signature->paramNames.push_back(param.name.value_or(""));
                     }
                     signature->makeModule = modulePath;
+                    signature->typeValueOwner = typeValueOwner(receiver);
                     signature->receiverBounds = receiverBounds;
                     // Its letters are each call's own.
                     generalizeSignature(*signature, varMark, nullptr, true);
@@ -10168,6 +10177,7 @@ auto TypeChecker::checkFunctionDef(const ast::FunctionDef& def) -> void {
         for (const auto& signature : signatures) {
             Signature withReceiver = signature;
             withReceiver.makeModule = m_currentMakeModule;
+            withReceiver.typeValueOwner = typeValueOwner(m_currentMakeType);
             withReceiver.receiverBounds = m_currentMakeBounds;
             if (!receiverIsFirstParam) {
                 withReceiver.params.insert(withReceiver.params.begin(), m_currentMakeType);
@@ -10774,7 +10784,10 @@ auto TypeChecker::checkMakeDef(const ast::MakeDef& def) -> void {
     }
     if (def.target) {
         m_currentMakeType = resolveTypeExpr(*def.target, m_currentMakeTargetVars);
-        m_makeTargetIdentities[&def] = makeOwnerNames(def.target, resolve(m_currentMakeType));
+        m_makeTargetIdentities[&def] =
+            makeOwnerNames(def.target, resolve(m_currentMakeType), [this](const TypePtr& type) {
+                return typeValueOwner(type);
+            });
         rejectUndeclaredMakeTarget(def);
     }
     rejectRedefinedImports(def);

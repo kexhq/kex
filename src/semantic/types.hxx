@@ -361,6 +361,11 @@ struct StaticTypeAnswer {
 // source and the runtime fallback should answer instead).
 auto structuredTypeOf(const TypePtr& type) -> std::optional<StructuredType>;
 
+// The name the type value of `type` carries: `Point`, `List` of `[A]`,
+// `Number` of the trait. Empty where no one name stands for it: a type
+// parameter, a union.
+auto typeValueName(const TypePtr& type) -> std::string;
+
 // True for the language's built-in type names — the spellings typeToString
 // produces for primitives, plus the structural types that have no source
 // declaration. These are the type names that resolve without any `type`

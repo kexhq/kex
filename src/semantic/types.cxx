@@ -483,6 +483,39 @@ auto typeToString(const TypePtr& type) -> std::string {
         type->kind);
 }
 
+auto typeValueName(const TypePtr& type) -> std::string {
+    if (!type) {
+        return {};
+    }
+    return std::visit(
+        [&](const auto& t) -> std::string {
+            using T = std::decay_t<decltype(t)>;
+            if constexpr (std::is_same_v<T, ConstrainedType>) {
+                return t.traitName;
+            } else if constexpr (
+                std::is_same_v<T, SizedIntType> || std::is_same_v<T, SizedFloatType>) {
+                // A Byte is named as one, though its values are Integers.
+                return typeToString(type);
+            } else if constexpr (std::is_same_v<T, NamedType>) {
+                return t.name;
+            } else if constexpr (std::is_same_v<T, ListType>) {
+                return kex::names::kListType;
+            } else if constexpr (std::is_same_v<T, MapType>) {
+                return kex::names::kMapType;
+            } else if constexpr (std::is_same_v<T, OptionalType>) {
+                return kex::names::kOptionalType;
+            } else if constexpr (std::is_same_v<T, TupleType>) {
+                return t.elements.empty() ? typeToString(Type::voidType()) : "Tuple";
+            } else if constexpr (std::is_same_v<T, FuncType>) {
+                return "Function";
+            } else {
+                const auto structured = structuredTypeOf(type);
+                return structured ? structured->name : std::string{};
+            }
+        },
+        type->kind);
+}
+
 auto structuredTypeOf(const TypePtr& type) -> std::optional<StructuredType> {
     if (!type) {
         return std::nullopt;

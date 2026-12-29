@@ -246,7 +246,7 @@ auto findReceiverConflicts(const ast::Program& program, const TypeChecker& check
                 }
                 auto diagnostic = makeDiagnostic(
                     Diagnostic::Level::Error, diag::Code::AmbiguousReceiverDefinition,
-                    sites[i].location, {{"method", method}, {"type", type}});
+                    sites[i].location, {{"method", method}, {"type", checker.ownerSpelling(type)}});
                 diagnostic.notes.push_back({sites[j].location, "the other definition is here"});
                 diagnostics.push_back(std::move(diagnostic));
                 reported = true; // one report per (type, method, arity)
