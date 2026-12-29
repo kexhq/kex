@@ -405,6 +405,10 @@ public:
     auto forEachRecordField(
         const std::function<void(const std::string&, const std::string&, const TypePtr&)>& visit)
         const -> void;
+    // Whether the program declares the record of that identity itself.
+    auto declaresRecord(const std::string& identity) const -> bool {
+        return m_recordFields.contains(identity);
+    }
     // The identity of the distinct type `type` is (`Ids.User.UserId`), or ""
     // when it is not one.
     auto distinctIdentity(const TypePtr& type) const -> std::string;

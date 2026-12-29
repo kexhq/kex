@@ -1,0 +1,9 @@
+# Builds a `Tab` while compiling. `Retag.Second` builds another in the same
+# build, whose fields are known from checking this file's modules.
+module Retag.First
+
+using Retag.Tab, only: [Tab]
+
+let tab -> Tab do
+  Tab { profile: "ann".as(Retag.Ids.UserId), view: Retag.Tab.Files }
+end

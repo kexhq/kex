@@ -9,6 +9,7 @@
 #include "../common/digest.hxx"
 #include "../common/mangle.hxx"
 #include "../common/prelude_loader.hxx"
+#include "../common/runtime_dir.hxx"
 #include "../common/type_def_utils.hxx"
 #include "../common/well_known.hxx"
 #include "../hir/compile_time.hxx"
@@ -4290,6 +4291,8 @@ struct WholeCheck {
     bool complete = true;
     // Null when it uses no module: the check without them is the whole check.
     std::unique_ptr<hir::CheckedProgram> checked;
+    // The files of the modules lent to it.
+    std::vector<std::string> files;
 };
 
 auto checkedWithModules(
@@ -4949,7 +4952,22 @@ auto exportsOf(const std::string& path, const ExpandOptions& options) -> const M
 struct ModuleSource {
     std::shared_ptr<const std::string> path; // what the program's locations name
     std::shared_ptr<const ast::Program> program;
+    // The modules it names, through `using` or a qualified reference, in order.
+    // Checking the module says which, so it is asked once for all the files
+    // that use it.
+    std::vector<std::string> names;
 };
+
+// The modules `program` names, as `analyzer` found them, in one order every
+// time.
+auto modulesNamedBy(const ast::Program& program, const semantic::Analyzer& analyzer)
+    -> std::vector<std::string> {
+    auto names = module::collectUsingModules(program);
+    names.insert(
+        names.end(), analyzer.referencedModules().begin(), analyzer.referencedModules().end());
+    std::ranges::sort(names);
+    return names;
+}
 
 // Null where it cannot be had: a file that does not parse or expand, which is
 // reported where that file is built, or one being expanded further up.
@@ -4963,7 +4981,7 @@ auto moduleSourceOf(const std::string& path, const ExpandOptions& options) -> co
         return nullptr;
     }
     auto stamp = fileStamp(path);
-    ModuleSource source{std::make_shared<const std::string>(path), nullptr};
+    ModuleSource source{std::make_shared<const std::string>(path), nullptr, {}};
     // Its files are its own expansion's to read, not the asking one's.
     DependencyRecorder recorder;
     // Nor are its constants anyone's exports.
@@ -4980,6 +4998,9 @@ auto moduleSourceOf(const std::string& path, const ExpandOptions& options) -> co
         inner.report = nullptr;
         std::vector<semantic::Diagnostic> ignored;
         if (parser.diagnostics().empty() && expand(*program, ignored, inner)) {
+            semantic::Analyzer analysis(options.interfaces);
+            (void)analysis.analyze(*program);
+            source.names = modulesNamedBy(*program, analysis);
             source.program = std::move(program);
         }
     } catch (const std::exception&) {}
@@ -5003,13 +5024,9 @@ auto checkedWithModules(
         loaded.insert(canonical(companion));
     }
     std::vector<ast::TopLevelItem> modules;
+    std::vector<std::string> files;
     bool complete = true;
-    const auto load = [&](auto&& self, const ast::Program& user,
-                          const semantic::Analyzer& analyzer) -> void {
-        auto names = module::collectUsingModules(user);
-        names.insert(
-            names.end(), analyzer.referencedModules().begin(), analyzer.referencedModules().end());
-        std::ranges::sort(names);
+    const auto load = [&](auto&& self, const std::vector<std::string>& names) -> void {
         for (const auto& name : names) {
             if (semantic::isAutomaticImport(options.interfaces, name)) {
                 continue;
@@ -5018,15 +5035,20 @@ auto checkedWithModules(
             if (!resolved || !loaded.insert(canonical(resolved->path)).second) {
                 continue;
             }
+            // A module of the standard library is checked with the compiler:
+            // its interface says all that is asked of it.
+            if (options.interfaces->modules.contains(resolved->moduleName) &&
+                isStandardLibrarySource(resolved->path)) {
+                continue;
+            }
+            files.push_back(resolved->path);
             const auto* source = moduleSourceOf(resolved->path, options);
             auto copy = source ? ast::clone(*source->program) : std::nullopt;
             if (!copy) {
                 complete = false;
                 return;
             }
-            semantic::Analyzer analysis(options.interfaces);
-            (void)analysis.analyze(*copy);
-            self(self, *copy, analysis);
+            self(self, source->names);
             for (auto& item : copy->items) {
                 if (ast::isMergedDeclaration(item)) {
                     modules.push_back(std::move(item));
@@ -5034,14 +5056,16 @@ auto checkedWithModules(
             }
         }
     };
-    load(load, program, *checked.analyzer);
+    load(load, modulesNamedBy(program, *checked.analyzer));
     if (!complete) {
-        return {false, nullptr};
+        return {false, nullptr, {}};
     }
     if (modules.empty()) {
         return {};
     }
-    return {true, hir::checkCompileTime(program, options.interfaces, std::move(modules))};
+    return {
+        true, hir::checkCompileTime(program, options.interfaces, std::move(modules)),
+        std::move(files)};
 }
 
 // The errors in the constants of `program` once the modules it uses are known,
@@ -5057,58 +5081,125 @@ auto errorsWithModules(
     return whole.checked ? whole.checked->constantErrors : checked.constantErrors;
 }
 
+// Collects the identity of each record in `value`.
+auto collectRecords(const interpreter::ValuePtr& value, std::unordered_set<std::string>& into)
+    -> void {
+    if (!value) {
+        return;
+    }
+    const auto all = [&](const auto& parts) {
+        for (const auto& part : parts) {
+            collectRecords(part, into);
+        }
+    };
+    std::visit(
+        [&](const auto& node) {
+            using T = std::decay_t<decltype(node)>;
+            if constexpr (std::is_same_v<T, interpreter::RecordValue>) {
+                into.insert(node.typeName);
+                for (const auto& [name, field] : node.fields) {
+                    collectRecords(field, into);
+                }
+            } else if constexpr (
+                std::is_same_v<T, interpreter::ListValue> ||
+                std::is_same_v<T, interpreter::TupleValue>) {
+                all(node.elements);
+            } else if constexpr (std::is_same_v<T, interpreter::VariantValue>) {
+                all(node.args);
+            } else if constexpr (std::is_same_v<T, interpreter::MapValue>) {
+                for (const auto& [key, held] : node.entries) {
+                    collectRecords(key, into);
+                    collectRecords(held, into);
+                }
+            }
+        },
+        value->data);
+}
+
+// The records of the modules one whole check had, with their retags. A
+// record's fields are the same for every file that builds one, so the next
+// file asks here: checking all the modules again for each took most of the
+// time Slick was built in.
+struct ModuleRecords {
+    std::vector<std::string> roots;
+    const semantic::ImportedInterfaces* interfaces = nullptr;
+    std::map<std::string, std::string> stamps;
+    std::unordered_set<std::string> records;
+    RecordRetags retags;
+};
+
+auto keptModuleRecords() -> std::vector<ModuleRecords>& {
+    static std::vector<ModuleRecords> kept;
+    return kept;
+}
+
 auto retagsFor(
     ast::Program& program,
     const hir::CheckedProgram& checked,
     const std::vector<interpreter::ValuePtr>& values,
     const ExpandOptions& options,
     std::optional<WholeCheck>& whole) -> RecordRetags {
-    std::unordered_set<std::string> known;
-    checked.analyzer->checker().forEachRecordField(
-        [&](const std::string& record, const std::string&, const semantic::TypePtr&) {
-            known.insert(record);
-        });
-    const auto unknownRecord = [&](auto&& self, const interpreter::ValuePtr& value) -> bool {
-        if (!value) {
-            return false;
-        }
-        const auto any = [&](const auto& parts) {
-            return std::ranges::any_of(parts, [&](const auto& part) { return self(self, part); });
-        };
-        return std::visit(
-            [&](const auto& node) -> bool {
-                using T = std::decay_t<decltype(node)>;
-                if constexpr (std::is_same_v<T, interpreter::RecordValue>) {
-                    return !known.contains(node.typeName) ||
-                           std::ranges::any_of(node.fields, [&](const auto& field) {
-                               return self(self, field.second);
-                           });
-                } else if constexpr (
-                    std::is_same_v<T, interpreter::ListValue> ||
-                    std::is_same_v<T, interpreter::TupleValue>) {
-                    return any(node.elements);
-                } else if constexpr (std::is_same_v<T, interpreter::VariantValue>) {
-                    return any(node.args);
-                } else if constexpr (std::is_same_v<T, interpreter::MapValue>) {
-                    return std::ranges::any_of(node.entries, [&](const auto& entry) {
-                        return self(self, entry.first) || self(self, entry.second);
-                    });
-                } else {
-                    return false;
-                }
-            },
-            value->data);
+    const auto& checker = checked.analyzer->checker();
+    const auto recordsOf = [](const semantic::TypeChecker& of) {
+        std::unordered_set<std::string> records;
+        of.forEachRecordField([&](const std::string& record, const std::string&,
+                                  const semantic::TypePtr&) { records.insert(record); });
+        return records;
     };
-    if (std::ranges::any_of(
-            values, [&](const auto& value) { return unknownRecord(unknownRecord, value); })) {
-        if (!whole) {
-            whole = checkedWithModules(program, checked, options);
+    const auto known = recordsOf(checker);
+    std::unordered_set<std::string> built;
+    for (const auto& value : values) {
+        collectRecords(value, built);
+    }
+    const auto unknown = [&](const std::string& record) { return !known.contains(record); };
+    if (std::ranges::none_of(built, unknown)) {
+        return recordRetags(checker);
+    }
+    const auto roots = effectiveModuleRoots(options.moduleRoots);
+    auto& kept = keptModuleRecords();
+    if (!whole) {
+        std::erase_if(kept, [](const ModuleRecords& modules) {
+            return std::ranges::any_of(modules.stamps, [](const auto& stamp) {
+                return fileStamp(stamp.first) != stamp.second;
+            });
+        });
+        // A record of the program's own may have a field of a type only the
+        // modules know, so it takes the whole check.
+        const auto found = std::ranges::find_if(kept, [&](const ModuleRecords& modules) {
+            return modules.interfaces == options.interfaces && modules.roots == roots &&
+                   std::ranges::all_of(built, [&](const std::string& record) {
+                       return unknown(record) ? modules.records.contains(record)
+                                              : !checker.declaresRecord(record);
+                   });
+        });
+        if (found != kept.end()) {
+            auto retags = recordRetags(checker);
+            for (const auto& [record, fields] : found->retags) {
+                retags.try_emplace(record, fields);
+            }
+            return retags;
         }
-        if (whole->checked) {
-            return recordRetags(whole->checked->analyzer->checker());
+        whole = checkedWithModules(program, checked, options);
+    }
+    if (!whole->checked) {
+        return recordRetags(checker);
+    }
+    const auto& everything = whole->checked->analyzer->checker();
+    auto retags = recordRetags(everything);
+    ModuleRecords modules{roots, options.interfaces, {}, {}, {}};
+    for (const auto& file : whole->files) {
+        modules.stamps.emplace(file, fileStamp(file));
+    }
+    for (auto& record : recordsOf(everything)) {
+        if (unknown(record)) {
+            if (const auto fields = retags.find(record); fields != retags.end()) {
+                modules.retags.insert(*fields);
+            }
+            modules.records.insert(record);
         }
     }
-    return recordRetags(checked.analyzer->checker());
+    kept.push_back(std::move(modules));
+    return retags;
 }
 
 // Substitutes, in `program`, every reference to another module's compile-time
