@@ -1,7 +1,14 @@
+# Runs `tey build` in `root`, with this checkout's Tey.
+foul buildPackage(root: String) -> RunResult or! String do
+  let checkout = FS.Directory.current
+  System.run("sh", ["-c",
+    "cd \"$1\" && exec \"$2\" --no-colors --source-root \"$3\" \"$4\"",
+    "tey-targets-spec", root, FS.Path.join(checkout, "build/kex"),
+    FS.Path.join(checkout, "tey/src"), "${root}/run-build.kex"])
+end
+
 describe("Tey build targets") do
   let root = "/tmp/tey_targets_spec_${DateTime.epochNanos()}"
-  let checkout = FS.Directory.current
-  let compiler = FS.Path.join(checkout, "build/kex")
 
   before do
     FS.Directory.deleteAll(root)
@@ -26,7 +33,7 @@ describe("Tey build targets") do
         System.exit(Tey.Commands.buildSelected("", false, "2"))
       end
     `)
-    ENV.set("TEY_KEX", compiler)
+    ENV.set("TEY_KEX", FS.Path.join(FS.Directory.current, "build/kex"))
   end
 
   after { FS.Directory.deleteAll(root) }
@@ -34,13 +41,31 @@ describe("Tey build targets") do
   # kexhq/kex#406: `escript` hands `main` charlists, while `kex --run` hands it
   # binaries. The target sees `[String]` either way.
   it("passes the escript's arguments to main as strings") do
-    let build = System.run("sh", ["-c",
-      "cd \"$1\" && exec \"$2\" --no-colors --source-root \"$3\" \"$4\"",
-      "tey-targets-spec", root, compiler,
-      FS.Path.join(checkout, "tey/src"), "${root}/run-build.kex"]).try
-    assert(build.exitCode == 0, build.stderr)
+    let built = buildPackage(root).try
+    assert(built.exitCode == 0, built.stderr)
     let run = System.run("${root}/ebin/args-tool", ["héllo", "two words"]).try
     assert(run.exitCode == 0, run.stderr)
     assert(run.stdout == "héllo:5\ntwo words:9\n", run.stdout)
+  end
+
+  # The package's own entrypoint is compiled into `ebin/` by the build itself.
+  it("packs the target of the package's entrypoint without compiling it again") do
+    let built = buildPackage(root).try
+    assert(built.exitCode == 0, built.stderr)
+    assert(FS.File.file?("${root}/ebin/kex_tool.beam"))
+    assert(!FS.Directory.directory?("${root}/ebin/.args-tool"))
+  end
+
+  it("packs a target again only when its program changed") do
+    let tool = "${root}/ebin/args-tool"
+    assert(buildPackage(root).try.exitCode == 0)
+    # Something only a new packing would replace.
+    FS.File.write(tool, "as it was").try
+    assert(buildPackage(root).try.exitCode == 0)
+    assert(FS.File.read(tool).try == "as it was")
+    FS.File.write("${root}/src/tool.kex", "main do\n  IO.printLine(\"changed\")\nend\n").try
+    assert(buildPackage(root).try.exitCode == 0)
+    let run = System.run(tool, []).try
+    assert(run.stdout == "changed\n", run.stdout)
   end
 end
