@@ -1374,11 +1374,13 @@ private:
     using LiteralPart = std::pair<const ast::Expr*, TypePtr>;
     auto literalParts(const ast::Expr& value, const TypePtr& target) const
         -> std::optional<std::vector<LiteralPart>>;
-    // Records the integer literals in `value` that `target` takes as floats
-    // (decision 2: `let x: Float = 1`), for both backends to emit as floats.
-    // Called only where the target is final: literalCoercesTo is also asked
-    // while overloads are still being chosen, and must stay a question.
-    auto noteFloatLiteral(const ast::Expr& value, const TypePtr& target) -> void;
+    // What follows from `value` going where a `target` is expected, for each
+    // literal in it: an error when a sized integer cannot hold it, and a note
+    // for both backends when it is a float there (decision 2: `let x: Float =
+    // 1`). Every place that takes a value calls it, once the target is final:
+    // literalCoercesTo is also asked while overloads are still being chosen,
+    // and must stay a question.
+    auto settleLiterals(const ast::Expr& value, const TypePtr& target) -> void;
     // Whether `send`/`sendFrom` on this receiver is process messaging. A
     // user type with its own `send` (a WebSocket `Connection`, say) goes
     // through ordinary overload resolution instead (kexhq/kex#398).
@@ -1577,8 +1579,11 @@ private:
         const TypePtr& valueType,
         SourceLocation loc,
         const ast::Expr* value = nullptr) -> TypePtr;
-    auto declaredConstantType(const std::string& name, const TypePtr& valueType, SourceLocation loc)
-        -> TypePtr;
+    auto declaredConstantType(
+        const std::string& name,
+        const TypePtr& valueType,
+        SourceLocation loc,
+        const ast::Expr* value) -> TypePtr;
     bool m_inSyntheticMain = false;
     // Trait conformance for a value type, lifting a nullary ADT constructor
     // (`Dog`) to the ADT that declares the conformance (`Animal`).
@@ -2256,8 +2261,6 @@ private:
     auto emptyVarAsKnown(const TypePtr& type) const -> TypePtr;
     // The variables emptyVarType made.
     std::unordered_set<int> m_emptyVarHoles;
-    // Errors when an integer literal where a sized integer goes is out of its range.
-    auto checkSizedLiterals(const ast::Expr& value, const TypePtr& expected) -> void;
     auto checkConstructorPayloads(
         const std::string& name,
         const std::vector<TypePtr>& argTypes,

@@ -2201,10 +2201,7 @@ auto Evaluator::execFunctionDef(
             // fully declare (or do not match) step aside — untyped clauses stay
             // the fallback they always were.
             const auto clauseArgOffset = [&](const ast::FunctionClause& clause) {
-                const bool firstIsThis =
-                    !clause.params.empty() && clause.params[0].pattern &&
-                    *clause.params[0].pattern &&
-                    std::holds_alternative<ast::ThisPattern>((*clause.params[0].pattern)->kind);
+                const bool firstIsThis = ast::takesReceiverPattern(clause);
                 size_t required = 0;
                 for (const auto& param : clause.params) {
                     if (!param.defaultValue) {
@@ -2446,10 +2443,7 @@ auto Evaluator::execFunctionDef(
             for (const auto& [funcDef, clausePtr] : orderedClauses) {
                 {
                     const auto& clause = *clausePtr;
-                    const bool firstParamIsThisPattern =
-                        !clause.params.empty() && clause.params[0].pattern &&
-                        *clause.params[0].pattern &&
-                        std::holds_alternative<ast::ThisPattern>((*clause.params[0].pattern)->kind);
+                    const bool firstParamIsThisPattern = ast::takesReceiverPattern(clause);
                     size_t requiredParams = 0;
                     for (const auto& param : clause.params) {
                         if (!param.defaultValue) {

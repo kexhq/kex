@@ -66,31 +66,6 @@ auto typeNameOf(const ast::TypeExprPtr& type) -> std::string {
     return {};
 }
 
-// A make-block method reaches its receiver implicitly through `this`, or as a
-// first parameter that MATCHES it (`let head(@[x | _])`, `let rangeStart(x.._)`).
-// Only the implicit form needs the receiver added to the arity — the same rule
-// the type checker applies (receiverIsFirstParam).
-auto receiverIsFirstParam(const ast::FunctionDef& def) -> bool {
-    if (def.clauses.empty() || def.clauses[0].params.empty()) {
-        return false;
-    }
-    const auto& first = def.clauses[0].params[0];
-    if (!first.pattern) {
-        return false;
-    }
-    const auto& kind = (*first.pattern)->kind;
-    if (std::holds_alternative<ast::ListPattern>(kind) ||
-        std::holds_alternative<ast::TuplePattern>(kind)) {
-        return false;
-    }
-    return !std::holds_alternative<ast::VarPattern>(kind) &&
-           !std::holds_alternative<ast::ConstructorPattern>(kind);
-}
-
-auto paramCount(const ast::FunctionDef& def) -> size_t {
-    return def.clauses.empty() ? 0 : def.clauses[0].params.size();
-}
-
 class Collector {
 public:
     explicit Collector(const TypeChecker& checker) : m_checker(checker) {}
@@ -147,7 +122,7 @@ private:
         }
         for (const auto& target : found->second) {
             auto method = [&](const ast::FunctionDef& def) {
-                const auto arity = paramCount(def) + (receiverIsFirstParam(def) ? 0u : 1u);
+                const auto arity = ast::methodArity(def);
                 const auto shape = def.clauses.empty()
                                        ? std::string{}
                                        : overloadShape(make.target.get(), def.clauses.front());

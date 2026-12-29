@@ -1,0 +1,26 @@
+# kex: check-only
+# A literal is held to its type's range wherever a value goes: only some of
+# these places checked it, so a `Byte` could hold 300.
+record Pixel do
+  red : Byte
+  blue : Byte = 300
+end
+
+level : Byte
+let level = 256
+
+let shade(by: Byte = 257) -> Integer = by
+
+let result -> Byte = 258
+
+main do
+  let bound: Byte = 259
+  var changed: Byte = 260
+  changed = 261
+  changed = -1
+  var pixel = Pixel { red: 262 }
+  pixel.red = 263
+  let many: [Byte] = [1, 264]
+  IO.printLine(shade(265))
+  IO.printLine(result)
+end

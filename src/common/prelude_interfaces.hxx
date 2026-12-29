@@ -822,10 +822,7 @@ inline auto sourceSemanticInterfaces(
         // receiver matched against a pattern, which selfType already is. As
         // a parameter of its own, `Watt * TimeUnit.Hour` met a three-argument `*` and
         // was "not defined" wherever Units.SI was known by its interface.
-        const bool receiverPattern =
-            selfType && !clause.params.empty() && clause.params.front().pattern &&
-            *clause.params.front().pattern &&
-            std::holds_alternative<ast::ThisPattern>((*clause.params.front().pattern)->kind);
+        const bool receiverPattern = selfType && ast::takesReceiverPattern(clause);
         const auto first = receiverPattern ? std::size_t{1} : std::size_t{0};
         for (auto i = first; i < clause.params.size(); ++i) {
             const auto& param = clause.params[i];
@@ -1063,9 +1060,7 @@ inline auto sourceSemanticInterfaces(
                                     std::vector<std::string> paramNames;
                                     for (const auto& param : clause->params) {
                                         if (&param == &clause->params.front() && selfType &&
-                                            param.pattern && *param.pattern &&
-                                            std::holds_alternative<ast::ThisPattern>(
-                                                (*param.pattern)->kind)) {
+                                            ast::takesReceiverPattern(*clause)) {
                                             continue;
                                         }
                                         paramNames.push_back(param.name ? *param.name : "");
