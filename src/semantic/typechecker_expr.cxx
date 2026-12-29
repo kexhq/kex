@@ -2875,7 +2875,9 @@ auto TypeChecker::inferExpr(const ast::Expr& expr) -> TypePtr {
                 // example, `Tey.Git.execute()` must cause tey/git.kex to load).
                 // The module resolver later discards paths that do not map to a
                 // source module, so ordinary static/type namespaces remain safe.
-                if (importedPath) {
+                // A constant is a value, whatever file has its name:
+                // `OPTIONS.count` loaded options.kex (kexhq/kex#1668).
+                if (importedPath && !startsAtConstant(*node.receiver)) {
                     auto dependencyPath = *importedPath;
                     // A receiver chain can continue past the module into a
                     // constant or record field (`Kex.VERSION.number`). If
@@ -14219,6 +14221,18 @@ auto TypeChecker::traitWrittenAs(const std::string& scope, const std::string& wr
 } // namespace kex::semantic
 
 namespace kex::semantic {
+
+auto TypeChecker::startsAtConstant(const ast::Expr& receiver) const -> bool {
+    const auto* root = &receiver;
+    while (const auto* call = std::get_if<ast::MethodCall>(&root->kind)) {
+        if (!call->receiver) {
+            return false;
+        }
+        root = call->receiver.get();
+    }
+    const auto* name = std::get_if<ast::UpperIdentifier>(&root->kind);
+    return name && !m_localModules.contains(name->name) && constantType(name->name);
+}
 
 // The module constant (a parameterless member) a bare `name` means here, by
 // its qualified name: one an enclosing module declares, else none when the
