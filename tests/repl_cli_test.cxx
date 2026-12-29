@@ -2432,6 +2432,22 @@ int main() {
             }
         });
 
+        it("prints no value for its lines, only for the ones typed after", [kex, init]() {
+            const auto quiet = init(
+                "quiet", "using FS\n6 * 7\nlet z = 41\nlet twice(n: Integer) -> Integer = n * 2\n"
+                         "IO.printLine(\"booted\")\n");
+            for (const std::string repl : {"", " -i"}) {
+                auto out = runCommand("echo 'twice(z)' | " + kex + repl + quiet + " 2>&1");
+                assertTrue(
+                    out.find("booted") != std::string::npos,
+                    "what a boot line prints itself is missing: " + out);
+                const auto echo = out.find("=> ");
+                assertTrue(
+                    echo != std::string::npos && out.compare(echo, 5, "=> 82") == 0,
+                    "a boot line was echoed, or the typed one was not: " + out);
+            }
+        });
+
         it("runs -e in the booted session, then exits", [kex, boot]() {
             for (const std::string repl : {"", " -i"}) {
                 auto out = runCommand(

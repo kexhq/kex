@@ -326,6 +326,10 @@ private:
     bool m_skipPrelude;
     // Whether an input's value is echoed as `=> value` (off: `--no-inspect`).
     bool m_inspect;
+    // A line of `--init` or `--using` is not echoed: nobody typed it.
+    auto inspects() const -> bool {
+        return m_inspect && !g_replLineFromScript;
+    }
     // Directories of compiled modules the session starts on (`--beam-dir`).
     std::vector<std::string> m_beamDirs;
     // Writable directory for each evaluation's beams, and the prebuilt runtime.
@@ -698,7 +702,7 @@ auto BeamReplSession::define(const std::string& source) -> void {
 
     // `using M` is an import, not a definition — it is kept in m_topDefs
     // so it persists across inputs, but saying "defined M" is wrong.
-    if (!m_inspect) {
+    if (!inspects()) {
         return;
     }
     const bool isImport = source.rfind("using ", 0) == 0;
@@ -1043,7 +1047,7 @@ auto BeamReplSession::evaluate(
             return ReplCheckContext{sessionInterfaces(), m_sessionProviders};
         });
         m_signatures[*declared] = source;
-        if (m_inspect) {
+        if (inspects()) {
             showReplDeclared(*declared);
         }
         return ReplStep::Next;
@@ -1148,7 +1152,7 @@ auto BeamReplSession::evaluate(
                                       source, withClose, patternLetNames);
     // `--no-inspect`: the value is still computed, just not echoed.
     const auto inspectCall = [&](const std::string& expression) {
-        if (!m_inspect) {
+        if (!inspects()) {
             return expression;
         }
         if (!beamSemanticType) {
@@ -1750,6 +1754,10 @@ private:
     bool m_skipPrelude;
     // Whether an input's value is echoed as `=> value` (off: `--no-inspect`).
     bool m_inspect;
+    // A line of `--init` or `--using` is not echoed: nobody typed it.
+    auto inspects() const -> bool {
+        return m_inspect && !g_replLineFromScript;
+    }
     // Completion's index (prelude loaded once, updated on each input) and the
     // one inputs are checked in.
     ReplCompletionBase m_completionBase;
@@ -1883,7 +1891,7 @@ private:
     auto showResult(
         const kex::interpreter::ValuePtr& result,
         const std::optional<std::string>& semanticType = std::nullopt) -> void {
-        if (m_inspect && result &&
+        if (inspects() && result &&
             !std::holds_alternative<kex::interpreter::UnitValue>(result->data)) {
             std::cout << kex::color::apply(kex::color::gray) << "=> "
                       << kex::color::apply(kex::color::reset) << result->inspect();
@@ -2071,7 +2079,7 @@ auto WalkerReplSession::define(std::string source, bool implicitDo) -> void {
         earlier->programs.push_back(program);
     }
     const bool isImport = source.rfind("using ", 0) == 0;
-    if (m_inspect) {
+    if (inspects()) {
         std::cout << kex::color::apply(kex::color::gray) << "=> "
                   << kex::color::apply(kex::color::reset) << (isImport ? "using " : "defined ")
                   << name << "\n";
@@ -2088,7 +2096,7 @@ auto WalkerReplSession::evaluate(
             return ReplCheckContext{&preludeSemanticInterfaces(), std::nullopt};
         });
         m_signatures[*declared] = source;
-        if (m_inspect) {
+        if (inspects()) {
             showReplDeclared(*declared);
         }
         return;

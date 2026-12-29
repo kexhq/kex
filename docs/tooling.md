@@ -138,9 +138,11 @@ kex -U Regex                # a REPL with Regex's names in scope
 
 `--init <file>` boots a REPL session from a file: its lines are entered as if
 typed, before the first prompt, so its bindings, definitions and spawned
-processes are there when the session starts. A failing line ends the session
-with status 1 rather than leaving it half booted. Add `-i` for the tree-walk
-REPL. `-e` after `--init` runs its code in the booted session, then exits.
+processes are there when the session starts. Their values are not printed, as
+a typed line's is: a boot file shows only what it prints itself, its `/with`
+lines and its errors. A failing line ends the session with status 1 rather than
+leaving it half booted. Add `-i` for the tree-walk REPL. `-e` after `--init`
+runs its code in the booted session, then exits.
 
 `/with` keeps a capability replaced for the rest of the session, as if every
 later input were inside `with Capability = value do ... end`. The value is
