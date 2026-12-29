@@ -4919,7 +4919,7 @@ auto TypeChecker::registerMakeSignature(const ast::MakeDef& def, const std::stri
             return;
         }
         for (const auto& clause : function->clauses) {
-            const auto all = ast::methodArity(clause) - 1;
+            const auto all = ast::makeFunctionArity(clause) - 1;
             auto least = all;
             for (auto param = clause.params.rbegin();
                  param != clause.params.rend() && param->defaultValue && least > 0; ++param) {
@@ -9088,7 +9088,7 @@ auto TypeChecker::checkFunctionDef(const ast::FunctionDef& def) -> void {
         // declaration, as a free function is, so `let ship(Paid(_), id)` under
         // `ship :> String -> Reply` matches a String (kexhq/kex#1362).
         const auto written =
-            def.clauses.empty() ? size_t(0) : ast::methodArity(def.clauses.front()) - 1;
+            def.clauses.empty() ? size_t(0) : ast::makeFunctionArity(def.clauses.front()) - 1;
         const bool isValue = !def.clauses.empty() && !def.clauses.front().hasParamList &&
                              def.clauses.front().params.empty();
         if (!def.isSlot && def.hook == ast::ServingHook::None && !isValue && !def.clauses.empty() &&

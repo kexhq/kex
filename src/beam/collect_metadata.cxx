@@ -475,7 +475,7 @@ auto receiverBeamArity(
     if (firstParamIsReceiver) {
         return static_cast<int>(params.size());
     }
-    return static_cast<int>(kex::ast::methodArity(fd.clauses[clause]));
+    return static_cast<int>(kex::ast::makeFunctionArity(fd.clauses[clause]));
 }
 
 // A default as written: the bytes its expression spans in its file, "" for

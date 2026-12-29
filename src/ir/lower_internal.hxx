@@ -178,7 +178,7 @@ inline auto patternBoundNames(const ast::PatternPtr& p, std::vector<std::string>
 }
 
 inline auto beamArity(const ast::FunctionDef* fd) -> size_t {
-    return fd ? ast::methodArity(*fd) : 1;
+    return fd ? ast::makeFunctionArity(*fd) : 1;
 }
 
 inline auto unguardedCatchAll(const FunClause& c) -> bool {

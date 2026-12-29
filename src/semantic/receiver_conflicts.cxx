@@ -121,8 +121,8 @@ private:
             return;
         }
         for (const auto& target : found->second) {
-            auto method = [&](const ast::FunctionDef& def) {
-                const auto arity = ast::methodArity(def);
+            auto collectMakeFunction = [&](const ast::FunctionDef& def) {
+                const auto arity = ast::makeFunctionArity(def);
                 const auto shape = def.clauses.empty()
                                        ? std::string{}
                                        : overloadShape(make.target.get(), def.clauses.front());
@@ -131,7 +131,7 @@ private:
             for (const auto& item : make.body) {
                 if (const auto* fn = std::get_if<std::unique_ptr<ast::FunctionDef>>(&item)) {
                     if (*fn) {
-                        method(**fn);
+                        collectMakeFunction(**fn);
                     }
                 } else if (
                     const auto* visibility =
@@ -143,7 +143,7 @@ private:
                         if (const auto* fn =
                                 std::get_if<std::unique_ptr<ast::FunctionDef>>(&inner)) {
                             if (*fn) {
-                                method(**fn);
+                                collectMakeFunction(**fn);
                             }
                         }
                     }

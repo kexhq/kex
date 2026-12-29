@@ -87,19 +87,19 @@ auto takesReceiverPattern(const FunctionClause& clause) -> bool {
            std::holds_alternative<ThisPattern>((*first.pattern)->kind);
 }
 
-auto methodArity(const FunctionClause& clause) -> size_t {
+auto makeFunctionArity(const FunctionClause& clause) -> size_t {
     // Implicit `this` only (`let reverse = …`), or before the parameters.
     return takesReceiverPattern(clause) ? clause.params.size() : clause.params.size() + 1;
 }
 
-auto methodArity(const FunctionDef& function) -> size_t {
+auto makeFunctionArity(const FunctionDef& function) -> size_t {
     if (function.clauses.empty()) {
         return 1;
     }
-    return methodArity(function.clauses.front());
+    return makeFunctionArity(function.clauses.front());
 }
 
-// A free function never gets an implicit receiver slot, so `methodArity`'s
+// A free function never gets an implicit receiver slot, so `makeFunctionArity`'s
 // "an unnamed first pattern is the receiver" reading is wrong for it: it made
 // `respond(reply: String, route: String)` and `respond(JSON { status, body },
 // route: String)` look like functions of different arity (kexhq/kex#347).
@@ -301,7 +301,7 @@ struct GroupContext {
 };
 
 auto arityIn(const GroupContext& context, const FunctionDef& function) -> size_t {
-    return context.methods ? methodArity(function) : freeFunctionArity(function);
+    return context.methods ? makeFunctionArity(function) : freeFunctionArity(function);
 }
 
 auto continuesGroup(const GroupContext& context, const FunctionDef& open, const FunctionDef& next)
@@ -507,7 +507,8 @@ auto collectOverloads(
             if (!*function) {
                 continue;
             }
-            const auto key = (*function)->name + "/" + std::to_string(methodArity(**function));
+            const auto key =
+                (*function)->name + "/" + std::to_string(makeFunctionArity(**function));
             for (const auto& clause : (*function)->clauses) {
                 auto types = methodDispatchTypes(clause, "");
                 std::string signature;

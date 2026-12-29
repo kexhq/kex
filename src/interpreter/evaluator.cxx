@@ -2992,7 +2992,7 @@ auto Evaluator::execMakeDefFor(
         if (!fd || fd->clauses.empty()) {
             return 1;
         }
-        return ast::methodArity(fd->clauses[0]);
+        return ast::makeFunctionArity(fd->clauses[0]);
     };
 
     // Collect the make block's own methods keyed by (name, arity).
