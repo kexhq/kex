@@ -1,0 +1,41 @@
+spec/error_to_never_converts.kex:8:25: [KEXET-0617]: Error, [String] never converts to Integer, so `.to(Integer)` is always `None`. Its elements do: convert one of them, as in `.first.to(Integer)`
+  |
+8 |   IO.printLine(["10"].to(Integer))
+  |                ^^^^^^^^^^^^^^^^^^
+spec/error_to_never_converts.kex:9:29: [KEXET-0616]: Error, {String: Integer} never converts to Integer, so `.to(Integer)` is always `None`
+  |
+9 |   IO.printLine({ "a": 1 }.to(Integer))
+  |                ^^^^^^^^^^^^^^^^^^^^^^
+spec/error_to_never_converts.kex:10:25: [KEXET-0616]: Error, (Integer, Integer) never converts to Integer, so `.to(Integer)` is always `None`
+   |
+10 |   IO.printLine((1, 2).to(Integer))
+   |                ^^^^^^^^^^^^^^^^^^
+spec/error_to_never_converts.kex:11:23: [KEXET-0616]: Error, Bool never converts to Integer, so `.to(Integer)` is always `None`
+   |
+11 |   IO.printLine(true.to(Integer))
+   |                ^^^^^^^^^^^^^^^^
+spec/error_to_never_converts.kex:12:31: [KEXET-0616]: Error, Dot never converts to Integer, so `.to(Integer)` is always `None`
+   |
+12 |   IO.printLine(Dot { x: 1 }.to(Integer))
+   |                ^^^^^^^^^^^^^^^^^^^^^^^^
+spec/error_to_never_converts.kex:13:31: [KEXET-0616]: Error, [String]? never converts to Integer, so `.to(Integer)` is always `None`
+   |
+13 |   IO.printLine(Just(["10"]).to(Integer))
+   |                ^^^^^^^^^^^^^^^^^^^^^^^^
+spec/error_to_never_converts.kex:14:29: [KEXET-0616]: Error, Bool? never converts to List, so `.to(List)` is always `None`
+   |
+14 |   IO.printLine(Just(true).to(List))
+   |                ^^^^^^^^^^^^^^^^^^^
+spec/error_to_never_converts.kex:15:23: [KEXET-0616]: Error, Bool never converts to Dot, so `.to(Dot)` is always `None`
+   |
+15 |   IO.printLine(true.to(Dot))
+   |                ^^^^^^^^^^^^
+spec/error_to_never_converts.kex:16:22: [KEXET-0616]: Error, String never converts to Byte, so `.to(Byte)` is always `None`
+   |
+16 |   IO.printLine("5".to(Byte))
+   |                ^^^^^^^^^^^^
+spec/error_to_never_converts.kex:17:24: [KEXET-0616]: Error, String never converts to Bool, so `.to(Bool)` is always `None`
+   |
+17 |   IO.printLine("yes".to(Bool))
+   |                ^^^^^^^^^^^^^^
+Aborted: 10 type errors. Fix them before running, or skip the check with --no-check.

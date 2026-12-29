@@ -1,7 +1,6 @@
 // Compile-time intrinsics (intrinsics.hxx): the registry, and the checker's
 // handler for each entry.
 #include "typechecker.hxx"
-#include "typechecker_internal.hxx"
 #include "../common/name_case.hxx"
 #include "../common/well_known.hxx"
 #include "../ast/walk.hxx"
@@ -639,7 +638,8 @@ auto TypeChecker::mayConvert(const TypePtr& source, const TypePtr& target) -> bo
     if (unknown(from) || unknown(to)) {
         return true;
     }
-    if (declaresConversion(from, to)) {
+    // A distinct type's own `to`, or one for it, before those of its backing.
+    if (declaresConversion(source, target) || declaresConversion(from, to)) {
         return true;
     }
     // A value of a trait's type is of whatever type implements it.
@@ -707,8 +707,12 @@ auto TypeChecker::declaresConversion(const TypePtr& source, const TypePtr& targe
         own != m_methodSignatures.end()) {
         candidates.insert(candidates.end(), own->second.begin(), own->second.end());
     }
+    // By the name a type value carries: `Optional` and `A?` are one type.
     const auto sameHead = [&](const TypePtr& left, const TypePtr& right) {
-        return typesEqual(detail::headShapeOf(resolve(left)), detail::headShapeOf(resolve(right)));
+        const auto name = typeValueName(expandTypeAliases(resolve(left)));
+        return !name.empty() &&
+               resolveRecordName(name) ==
+                   resolveRecordName(typeValueName(expandTypeAliases(resolve(right))));
     };
     return std::any_of(candidates.begin(), candidates.end(), [&](const Signature& candidate) {
         if (candidate.params.size() != 2 || isOpenType(candidate.params.front()) ||
@@ -724,7 +728,6 @@ auto TypeChecker::noteConversion(
     const ast::Expr* call,
     SourceLocation loc,
     const Signature& matched,
-    const Signature& selected,
     const std::vector<TypePtr>& argTypes) -> void {
     // Only the prelude's `to` for every target: one a `make` declares for a
     // type it names is that type's conversion, and one of the program's own
@@ -733,10 +736,14 @@ auto TypeChecker::noteConversion(
         matched.params.size() != 2 || argTypes.size() != 2) {
         return;
     }
+    // An interface read from source does not know the type of an unannotated
+    // `to(String)`'s target, so the target is the one the call passes.
     const auto declared = typeValueSubject(matched.params.back());
-    const auto target = typeValueSubject(selected.params.back());
-    if (!declared || !target || !std::holds_alternative<TypeVar>(declared->kind) ||
-        mayConvert(argTypes.front(), target)) {
+    const bool everyTarget = declared
+                                 ? std::holds_alternative<TypeVar>(declared->kind)
+                                 : std::holds_alternative<UnknownType>(matched.params.back()->kind);
+    const auto target = typeValueSubject(resolve(argTypes.back()));
+    if (!everyTarget || !target || mayConvert(argTypes.front(), target)) {
         return;
     }
     m_conversionCalls.push_back({call, argTypes.front(), target, loc});

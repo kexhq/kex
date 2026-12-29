@@ -11,8 +11,8 @@ main do
   IO.printLine(true.to(Integer))
   IO.printLine(Dot { x: 1 }.to(Integer))
   IO.printLine(Just(["10"]).to(Integer))
-  IO.printLine(Just(1).to(List))
-  IO.printLine(5.to(Dot))
+  IO.printLine(Just(true).to(List))
+  IO.printLine(true.to(Dot))
   IO.printLine("5".to(Byte))
   IO.printLine("yes".to(Bool))
 end

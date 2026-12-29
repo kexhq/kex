@@ -12412,7 +12412,7 @@ auto TypeChecker::checkCallCore(
                     CallKind::Builtin, names::testIntrinsicPath(*names::testBuiltinNamed(name))};
             }
             if (methodCall && name == names::kConversionFunction) {
-                noteConversion(callExpr, loc, matched, selected, argTypes);
+                noteConversion(callExpr, loc, matched, argTypes);
             }
             m_selectedCallSignatures[callExpr] = std::move(selected);
             // A higher-kinded trait's requirement (`map` on an `F<Integer>`,

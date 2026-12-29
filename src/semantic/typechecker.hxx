@@ -1493,13 +1493,11 @@ private:
         -> const CompileTimeIntrinsic*;
     auto checkAs(const ast::Expr& expr, const ast::MethodCall& call) -> TypePtr;
     // Notes a call of `value.to(T)` between two types no conversion joins:
-    // `matched` is the declaration it chose, `selected` that one with this
-    // call's types.
+    // `matched` is the declaration it chose.
     auto noteConversion(
         const ast::Expr* call,
         SourceLocation loc,
         const Signature& matched,
-        const Signature& selected,
         const std::vector<TypePtr>& argTypes) -> void;
     auto mayConvert(const TypePtr& source, const TypePtr& target) -> bool;
     // Whether a `make` of `source` declares a `to` for `target`.
