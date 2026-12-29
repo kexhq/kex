@@ -13,8 +13,9 @@ Decided already, and not argued again here:
 - The runtime for the browser is written in TypeScript.
 - Native emits LLVM IR. Its first user is the kv86 emulator. It must run
   long-lived programs too, though BEAM stays the better choice for servers.
-- Native memory is reference counted, and an immutable value with one reference
-  is updated in place.
+- Native frees and reuses memory by ownership, which the compiler proves. Values it
+  cannot prove unshared are reference counted, with no tracing collector. An
+  immutable value with one owner is updated in place.
 - There are immutable and mutable arrays of a fixed size, for elements of any type.
   The mutable one comes first.
 
@@ -152,6 +153,20 @@ Rules that every backend has to follow, because programs can see them:
   Unicode version of that browser. Where Kex promises one answer, the tables
   have to come from Kex.
 
+### Integers on native, promoted in steps
+
+An `Integer` has no limit, and pays for that only when it grows:
+
+1. **In a register**, where its type is known: a 64-bit number, each operation
+   checked for overflow by the emitted code itself, with no call.
+2. **Tagged**, where it is kept as `Any`: 63 bits in the word, nothing allocated.
+3. **Big**, beyond that: one object with its digits inside, so one allocation. GMP's
+   functions on digits (`mpn_*`) compute with it.
+
+An operation moves its result up a step when it does not fit, and down again when it
+does. Today there are the last two, each operation is a call of the runtime, and a big
+one is two allocations, the object and GMP's digits.
+
 ### Types at run time
 
 `inspect`, `compare`, `==` and calls on an `Any` need to know a value's type.
@@ -191,8 +206,8 @@ The IR gets operations with Kex's meaning. Each emitter picks the instruction:
 
 **Passes.** `simplify`, `specialize-blocks`, `fuse-lists`, `bool-conditions` and
 `tail-returns` stay shared. `guards`, `clause-tests`, `upgrade-points` and
-`hoist-arith-checks` move behind the BEAM emitter. Reference counting is a pass
-in front of the native one.
+`hoist-arith-checks` move behind the BEAM emitter. Ownership is a pass in
+front of the native one.
 
 ### Recursion
 
@@ -359,9 +374,10 @@ lives longer, freeing is open: a long-running server that makes many would keep 
   (kexhq/kex#1610).
 - **An immutable array on BEAM** is quick to read and slow to change, as all of it is
   copied. A program that changes many elements builds it from a mutable one.
-- **Which backend updates an immutable one in place?** Native sees the count at run
-  time. BEAM and the browser have no counts, so the compiler would have to prove that
-  nobody else has the array. Building in a loop is the case worth proving first.
+- **Which backend updates an immutable one in place?** Native does where the
+  compiler proves that nobody else has the array, or sees at run time that its count
+  is 1. BEAM and the browser have no counts, so there the proof is the only way.
+  Building in a loop is the case worth proving first.
 
 **Does filling an array make a function `foul`?** Not necessarily. An array that
 is made, filled and frozen inside one call cannot be seen changing from outside:
@@ -376,19 +392,57 @@ I would offer only this form as pure: the array exists while the block runs, and
 `build` answers it frozen. The checker then has to refuse a block that lets it
 out. Everything else that changes an array is `foul`.
 
-## 7. Reference counting
+## 7. Memory
 
-Native only, as a pass on the IR with its representations:
+Native only, as a pass on the IR with its representations. Ownership comes first, and
+counting covers what it leaves.
 
-- A function owns its arguments, and releases or passes on each one. A parameter
-  that is only read is borrowed, and costs nothing.
-- Everything is released before a tail call, so loops stay loops.
+### Ownership
+
+- A value is **unique** if it was just made, or was moved from its only owner. At its
+  last use it is overwritten or freed, with no count to look at.
+- A parameter is unique if every call passes a unique value at its last use, and a
+  result if every way out returns one. The native backend has the whole program, so
+  this is solved over all its functions at once.
+- An argument that is only read is borrowed, and costs nothing.
+- Everything is freed before a tail call, so loops stay loops.
+- **Big integers** are the first to gain. In `fib(n - 1, b, a + b)` the sum is the last
+  use of `a`, so it is written over it.
 - A record that is taken apart or changed gives its memory to the next one of the
-  same size, if its count is 1.
+  same size.
+- Freeing a long list is a loop.
+- **It has to follow values into lists, tuples and records.** In the 32 programs of
+  `examples/` that native ran when this was measured, 30% of the objects were never
+  stored in another, 66% were held by one, and 4% by more. One program made nine
+  tenths of them, and those with maps or trees did not compile yet.
+
+No proof finds every unique value, so how many it finds is measured: a report says
+which values were proved unique and why others were not, and the tests keep the share
+of dead objects that were freed. If that stays low on `binary-trees`, `map-heavy` and
+kv86's core, counting comes sooner.
+
+Measured for the first 10,000 Fibonacci numbers, computed and printed with GMP on an
+Apple computer. The last row is C++ written by hand, so a best case:
+
+| | Time | Memory |
+| --- | --- | --- |
+| Nothing freed, as today | 2.4 s | 18 GB |
+| — with a faster allocator | 1.8 s | 17 GB |
+| Two buffers, overwritten | 0.6 s | 3 MB |
+
+### Counting
+
+Some values have several owners, and which is the last shows only at run time: one
+stored in two records, a list that is the tail of several, one that a block keeps.
+
+- Only these have a count. It fits in the header an object has already.
+- One whose count is 1 is reused like a unique one.
 - Numbers in registers have no count, one more reason for representations.
-- Releasing a long list is a loop.
 - Immutable arrays of numbers have an atomic count, as processes share them. Nothing
   else does.
+
+Until counting is there, a value not proved unique is never freed. What the proof
+misses then costs memory, and never gives a wrong answer.
 
 ## On paper: metro's `EmojiPicker`
 
