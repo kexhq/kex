@@ -157,14 +157,16 @@ Rules that every backend has to follow, because programs can see them:
 
 An `Integer` has no limit, and pays for that only when it grows:
 
-1. **In a register**, where its type is known: a 64-bit number, each operation
-   checked for overflow by the emitted code itself, with no call.
-2. **Tagged**, where it is kept as `Any`: 63 bits in the word, nothing allocated.
+1. **A plain 64-bit number**, where its range is known to fit: a loop's counter, a
+   masked value, an `Int64`. The type `Integer` alone is not enough, since all 64 bits
+   are used and none is left to say that the value is big.
+2. **Tagged**, the default: 63 bits and a mark, in one register, nothing allocated. The
+   emitted code itself adds and checks for overflow, with no call.
 3. **Big**, beyond that: one object with its digits inside, so one allocation. GMP's
    functions on digits (`mpn_*`) compute with it.
 
 An operation moves its result up a step when it does not fit, and down again when it
-does. Today there are the last two, each operation is a call of the runtime, and a big
+does. Today there are the last two, but each operation is a call of the runtime, and a big
 one is two allocations, the object and GMP's digits.
 
 ### Types at run time
