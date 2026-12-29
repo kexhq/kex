@@ -7,6 +7,32 @@
 // import.meta.url-relative resolution, no cwd-dependent paths).
 import createKexReplModule from "./kex_repl_wasm.js";
 
+// The compiler counts columns and offsets in bytes of UTF-8, JavaScript in
+// UTF-16 units: after an `á` or an emoji the two differ.
+const fromBytes = (source) => {
+  const bytes = new TextEncoder().encode(source);
+  const decoder = new TextDecoder();
+  const units = (from, to) => decoder.decode(bytes.subarray(from, to)).length;
+  const lineStarts = [0];
+  bytes.forEach((byte, at) => {
+    if (byte === 10) lineStarts.push(at + 1);
+  });
+  const column = (line, col) => {
+    const start = lineStarts[line - 1];
+    return start === undefined ? col : units(start, start + col - 1) + 1;
+  };
+  const place = ({ start_offset, end_offset, end_line, end_column, line, column: col, ...rest }) => ({
+    ...rest,
+    line,
+    column: column(line, col),
+    ...(end_line === undefined ? {} : { endLine: end_line, endColumn: column(end_line, end_column) }),
+    ...(start_offset === undefined
+      ? {}
+      : { startOffset: units(0, start_offset), endOffset: units(0, end_offset) }),
+  });
+  return place;
+};
+
 // Private fields keep the raw Emscripten Module and the C-side session
 // pointer out of the public API entirely — callers only ever see eval/
 // complete/destroy, never the ccall plumbing underneath.
@@ -79,6 +105,22 @@ export class Kex {
    */
   eval(source) {
     return this.#call("kex_repl_eval", "string", ["number", "string"], [this.#session, source]);
+  }
+
+  /**
+   * Checks a whole program without running it, as `kex -C` does, and
+   * resolves to its errors and warnings: an empty list when there are none.
+   * What this session has evaluated is not seen, and does not change.
+   */
+  async check(source) {
+    const json = await this.#call(
+      "kex_repl_check", "string", ["number", "string"], [this.#session, source]);
+    const place = fromBytes(source);
+    return JSON.parse(json).map(({ labels, notes, ...diagnostic }) => ({
+      ...place(diagnostic),
+      ...(labels ? { labels: labels.map(place) } : {}),
+      ...(notes ? { notes: notes.map(place) } : {}),
+    }));
   }
 
   /**

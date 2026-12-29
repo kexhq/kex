@@ -74,8 +74,6 @@ using kex::readFile;
 using kex::ast::typeText;
 using kex::diagnostics::colorizeMessage;
 using kex::diagnostics::errorCountPhrase;
-using kex::diagnostics::extractHint;
-using kex::diagnostics::jsonEscape;
 using kex::diagnostics::printAborted;
 using kex::diagnostics::printCollapseReport;
 using kex::diagnostics::printParseDiagnostic;
@@ -963,76 +961,7 @@ auto checkEntry(
     }
 
     if (jsonOutput) {
-        // Machine-readable JSON — one object per diagnostic
-        std::cout << "[\n";
-        for (size_t i = 0; i < allDiags.size(); i++) {
-            const auto& d = allDiags[i];
-            bool isErr = d.level == kex::semantic::Diagnostic::Level::Error;
-            std::string hint = extractHint(d.message);
-            std::cout << "  {\n"
-                      << "    \"file\": \"" << jsonEscape(std::string(d.location.file)) << "\",\n"
-                      << "    \"line\": " << d.location.line << ",\n"
-                      << "    \"column\": " << d.location.column << ",\n"
-                      << "    \"severity\": \"" << (isErr ? "error" : "warning") << "\",\n";
-            if (const auto id = kex::diag::idOf(d.code); !id.empty()) {
-                std::cout << "    \"code\": \"" << id << "\",\n"
-                          << "    \"url\": \"" << jsonEscape(kex::diag::urlOf(d.code)) << "\",\n";
-            }
-            std::cout << "    \"message\": \"" << jsonEscape(d.message) << "\"";
-            if (d.endLocation) {
-                std::cout << ",\n"
-                          << "    \"end_line\": " << d.endLocation->line << ",\n"
-                          << "    \"end_column\": " << d.endLocation->column;
-            }
-            // The span as byte offsets into the file, end exclusive, and what
-            // the text printer underlines beside it (kexhq/kex#657).
-            const auto offsets = [](const kex::SourceLocation& at,
-                                    const std::string& indent) -> std::string {
-                if (at.startOffset < 0 || at.endOffset < at.startOffset) {
-                    return {};
-                }
-                return ",\n" + indent + "\"start_offset\": " + std::to_string(at.startOffset) +
-                       ",\n" + indent + "\"end_offset\": " + std::to_string(at.endOffset);
-            };
-            std::cout << offsets(d.location, "    ");
-            if (!d.label.empty()) {
-                std::cout << ",\n    \"label\": \"" << jsonEscape(d.label) << "\"";
-            }
-            if (!d.labels.empty()) {
-                std::cout << ",\n    \"labels\": [\n";
-                for (size_t labelIndex = 0; labelIndex < d.labels.size(); ++labelIndex) {
-                    const auto& label = d.labels[labelIndex];
-                    std::cout << "      {\n"
-                              << "        \"file\": \""
-                              << jsonEscape(std::string(label.location.file)) << "\",\n"
-                              << "        \"line\": " << label.location.line << ",\n"
-                              << "        \"column\": " << label.location.column << ",\n"
-                              << "        \"message\": \"" << jsonEscape(label.message) << "\""
-                              << offsets(label.location, "        ") << "\n"
-                              << "      }" << (labelIndex + 1 < d.labels.size() ? "," : "") << "\n";
-                }
-                std::cout << "    ]";
-            }
-            if (!hint.empty()) {
-                std::cout << ",\n    \"hint\": \"" << jsonEscape(hint) << "\"";
-            }
-            if (!d.notes.empty()) {
-                std::cout << ",\n    \"notes\": [\n";
-                for (size_t noteIndex = 0; noteIndex < d.notes.size(); ++noteIndex) {
-                    const auto& note = d.notes[noteIndex];
-                    std::cout << "      {\n"
-                              << "        \"file\": \""
-                              << jsonEscape(std::string(note.location.file)) << "\",\n"
-                              << "        \"line\": " << note.location.line << ",\n"
-                              << "        \"column\": " << note.location.column << ",\n"
-                              << "        \"message\": \"" << jsonEscape(note.message) << "\"\n"
-                              << "      }" << (noteIndex + 1 < d.notes.size() ? "," : "") << "\n";
-                }
-                std::cout << "    ]";
-            }
-            std::cout << "\n  }" << (i + 1 < allDiags.size() ? "," : "") << "\n";
-        }
-        std::cout << "]\n";
+        std::cout << kex::diagnostics::diagnosticsJson(allDiags);
         return allOk ? 0 : 1;
     }
 

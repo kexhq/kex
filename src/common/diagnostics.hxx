@@ -53,6 +53,10 @@ auto formatDiagnostic(const kex::semantic::Diagnostic& diag) -> std::string;
 // Print one semantic diagnostic with source caret.
 auto printSemanticDiagnostic(const kex::semantic::Diagnostic& diag) -> void;
 
+// Diagnostics as `kex -C --json` prints them, one object each. Lines and
+// columns count from 1; columns and offsets count bytes.
+auto diagnosticsJson(const std::vector<kex::semantic::Diagnostic>& diagnostics) -> std::string;
+
 // A parse diagnostic as a semantic one (always an error), and printed as one.
 auto fromParseDiagnostic(const kex::ParseDiagnostic& diag) -> kex::semantic::Diagnostic;
 auto printParseDiagnostic(const kex::ParseDiagnostic& diag) -> void;
