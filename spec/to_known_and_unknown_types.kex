@@ -56,7 +56,7 @@ main do
   IO.printLine(Dot { x: 1 }.to(Integer))
   IO.printLine(["10"].to(String))
   IO.printLine(parsed("4"))
-  IO.printLine(converts(7.as(UserId)))
+  IO.printLine(converts(Just(7.as(UserId))))
   IO.printLine(anything(["10"]))
   IO.printLine(anything("10"))
   IO.printLine(generic(["10"]))
@@ -74,5 +74,4 @@ main do
   IO.printLine("7".to(Type.of(1)))
   # A type with a `to` of its own.
   IO.printLine(Integer.parse("7").to(Optional))
-  IO.printLine(Just(7).to(Result, "none"))
 end

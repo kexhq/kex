@@ -703,6 +703,17 @@ auto TypeChecker::mayConvert(const TypePtr& source, const TypePtr& target) -> bo
 
 auto TypeChecker::declaresConversion(const TypePtr& source, const TypePtr& target) -> bool {
     auto candidates = importedCandidateSignatures(kex::names::kConversionFunction);
+    // Interfaces read from source do not know the target of an unannotated
+    // `to(Result)`, and leave some of those functions out: a record or a sum type
+    // may declare any conversion then.
+    const bool incomplete =
+        std::any_of(candidates.begin(), candidates.end(), [](const Signature& candidate) {
+            return candidate.params.size() > 1 &&
+                   std::holds_alternative<UnknownType>(candidate.params[1]->kind);
+        });
+    if (incomplete && std::holds_alternative<NamedType>(expandTypeAliases(resolve(source))->kind)) {
+        return true;
+    }
     if (const auto own = m_methodSignatures.find(kex::names::kConversionFunction);
         own != m_methodSignatures.end()) {
         candidates.insert(candidates.end(), own->second.begin(), own->second.end());
@@ -715,12 +726,20 @@ auto TypeChecker::declaresConversion(const TypePtr& source, const TypePtr& targe
                    resolveRecordName(typeValueName(expandTypeAliases(resolve(right))));
     };
     return std::any_of(candidates.begin(), candidates.end(), [&](const Signature& candidate) {
-        if (candidate.params.size() != 2 || isOpenType(candidate.params.front()) ||
+        if (candidate.params.size() < 2 || isOpenType(candidate.params.front()) ||
             !sameHead(candidate.params.front(), source)) {
             return false;
         }
-        const auto wanted = typeValueSubject(candidate.params.back());
-        return !wanted || isOpenType(wanted) || sameHead(wanted, target);
+        // An unknown target may be this one.
+        const auto wanted = typeValueSubject(candidate.params[1]);
+        if (!wanted || candidate.params.size() != 2) {
+            return !wanted;
+        }
+        if (isOpenType(wanted)) {
+            // An optional's, for every target, converts what it holds.
+            return !std::holds_alternative<OptionalType>(resolve(source)->kind);
+        }
+        return sameHead(wanted, target);
     });
 }
 
@@ -736,14 +755,13 @@ auto TypeChecker::noteConversion(
         matched.params.size() != 2 || argTypes.size() != 2) {
         return;
     }
-    // An interface read from source does not know the type of an unannotated
-    // `to(String)`'s target, so the target is the one the call passes.
+    // Not where the declared target is unknown: an interface read from source
+    // leaves out that of an unannotated `to(Optional)`, and some of a type's
+    // own `to`s with it, so that nothing says the conversion is missing.
     const auto declared = typeValueSubject(matched.params.back());
-    const bool everyTarget = declared
-                                 ? std::holds_alternative<TypeVar>(declared->kind)
-                                 : std::holds_alternative<UnknownType>(matched.params.back()->kind);
     const auto target = typeValueSubject(resolve(argTypes.back()));
-    if (!everyTarget || !target || mayConvert(argTypes.front(), target)) {
+    if (!declared || !std::holds_alternative<TypeVar>(declared->kind) || !target ||
+        mayConvert(argTypes.front(), target)) {
         return;
     }
     m_conversionCalls.push_back({call, argTypes.front(), target, loc});
