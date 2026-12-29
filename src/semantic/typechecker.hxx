@@ -433,7 +433,7 @@ public:
     auto boundPatternTypes() const -> const std::unordered_map<const ast::Pattern*, TypePtr>& {
         return m_boundPatternTypes;
     }
-    // What each function clause takes and answers, resolved as those are.
+    // What each function clause takes and returns, resolved as those are.
     auto clauseTypes() const -> const std::unordered_map<const ast::FunctionClause*, ClauseTypes>& {
         return m_clauseTypes;
     }

@@ -5,6 +5,8 @@
 // A Kex value is 64 bits. An odd one is an Integer of 63 bits, kept as twice
 // itself and one. An even one points to an Object:
 //   an Integer beyond 63 bits      its digits, by GMP; never one that fits
+//   Float                          a double, always finite; where the emitted
+//                                  code knows that it has one, a bare double
 //   String                         UTF-8 bytes and how many
 //   true, false, None, (), [], an atom, a constructor without fields
 //                                  an Atom, one object for each name
@@ -20,7 +22,7 @@
 // Nothing is freed yet: reference counting comes with the backend's next steps
 // (kexhq/kex#1656).
 //
-// A line `// intrinsic name/arity` says that the function below it answers
+// A line `// intrinsic name/arity` says that the function below it implements
 // that intrinsic; the compiler reads them, and refuses a program that needs
 // another.
 #include <gmp.h>
@@ -35,11 +37,11 @@ static_assert(sizeof(void*) == 8 && sizeof(long) == 8 && GMP_NUMB_BITS == 64);
 
 // A type of its own, so that no number is taken for one, and passed as the
 // `i64` the emitted code gives. Reference counting will need a handle that owns
-// one: it belongs here, and the functions below take and answer it instead.
+// one: it belongs here, and the functions below take and return it instead.
 enum class Value : int64_t {};
 
 // The ones from Tagged on hold parts.
-enum class Kind { Integer, String, Atom, Tagged, Tuple, Cell, Closure };
+enum class Kind { Integer, Float, String, Atom, Tagged, Tuple, Cell, Closure };
 
 // Bytes that are only read.
 struct Text {
@@ -84,6 +86,19 @@ static auto write(Text text, FILE* file) -> void {
 
 [[noreturn]] static auto fail(const char* message) -> void {
     fail(text(message));
+}
+
+// What an operation written at `site` ("file:line:column: ") ends a program
+// with, as on BEAM.
+[[noreturn]] static auto failAt(Text site, Text what, Text more = text("")) -> void {
+    fflush(stdout);
+    write(text("Error: "), stderr);
+    write(site, stderr);
+    write(text("runtime error: "), stderr);
+    write(what, stderr);
+    write(more, stderr);
+    write(text("\n"), stderr);
+    exit(1);
 }
 
 extern "C" [[noreturn]] auto kex_no_clause() -> void {
@@ -239,6 +254,19 @@ static auto bigInteger(mpz_srcptr number) -> Value {
 
 static auto bigOf(Value value) -> mpz_srcptr {
     return reinterpret_cast<mpz_srcptr>(objectOf(value) + 1);
+}
+
+extern "C" auto kex_float(double number) -> Value {
+    auto* object = newObject(Kind::Float, 0, sizeof(number));
+    *reinterpret_cast<double*>(object + 1) = number;
+    return valueOf(object);
+}
+
+extern "C" auto kex_float_value(Value value) -> double {
+    if (!isKind(value, Kind::Float)) {
+        fail("a value that is not a Float where one was to be");
+    }
+    return *reinterpret_cast<const double*>(objectOf(value) + 1);
 }
 
 // ── Objects ─────────────────────────────────────────────────────────────────
@@ -415,51 +443,165 @@ extern "C" auto kex_integer(const char* digits, int64_t count) -> Value {
     return integerOf(number);
 }
 
-extern "C" auto kex_add(Value a, Value b) -> Value {
+// ── Numbers ─────────────────────────────────────────────────────────────────
+
+static auto isFloat(Value value) -> bool {
+    return isKind(value, Kind::Float);
+}
+
+static auto isNumber(Value value) -> bool {
+    return isInteger(value) || isFloat(value);
+}
+
+// The Float nearest to a number, the even one of two as near; infinite for an
+// Integer past them all.
+static auto nearestFloat(Value value) -> double {
+    if (isFloat(value)) {
+        return kex_float_value(value);
+    }
+    if (isSmall(value)) {
+        return static_cast<double>(numberOf(value));
+    }
+    // Its first 64 bits, the last of them set where any after it is, round as
+    // all of it does.
+    const auto* number = bigOf(value);
+    const auto bits = mpz_sizeinbase(number, 2);
+    const auto left = bits > 64 ? bits - 64 : 0;
+    if (left > 1024) {
+        return mpz_sgn(number) < 0 ? -__builtin_inf() : __builtin_inf();
+    }
+    mpz_t first;
+    mpz_init(first);
+    mpz_tdiv_q_2exp(first, number, left);
+    auto digit = mpz_getlimbn(first, 0);
+    mpz_clear(first);
+    if (left > 0 && mpz_scan1(number, 0) < left) {
+        digit |= 1;
+    }
+    const auto size = __builtin_ldexp(static_cast<double>(digit), static_cast<int>(left));
+    return mpz_sgn(number) < 0 ? -size : size;
+}
+
+// Numbered as the emitted code asks for them (src/backend/llvm.cxx).
+enum class Operation : int64_t { Add, Subtract, Multiply, Divide };
+
+static auto calculated(Operation operation, double a, double b) -> double {
+    switch (operation) {
+        case Operation::Add: return a + b;
+        case Operation::Subtract: return a - b;
+        case Operation::Multiply: return a * b;
+        case Operation::Divide: return a / b;
+    }
+    return 0;
+}
+
+// Why `operation` on two numbers gives no Float.
+[[noreturn]] static auto arithmeticFailed(Operation operation, double a, double b, Text site)
+    -> void {
+    if (operation == Operation::Divide && b == 0) {
+        failAt(site, text("division by zero"));
+    }
+    const auto sign = [](bool negative) { return text(negative ? "-Infinity)" : "Infinity)"); };
+    const bool first = __builtin_fabs(a) >= __builtin_fabs(b);
+    switch (operation) {
+        case Operation::Add:
+            failAt(site, text("Float addition: result overflowed ("), sign(first ? a < 0 : b < 0));
+        case Operation::Subtract:
+            failAt(
+                site, text("Float subtraction: result overflowed ("), sign(first ? a < 0 : b >= 0));
+        case Operation::Multiply:
+            failAt(
+                site, text("Float multiplication: result overflowed ("), sign((a < 0) != (b < 0)));
+        case Operation::Divide:
+            failAt(site, text("Float division: result overflowed ("), sign((a < 0) != (b < 0)));
+    }
+    fail("an operation there is not");
+}
+
+extern "C" [[noreturn]] auto
+kex_float_failed(Operation operation, double a, double b, const char* site, int64_t count) -> void {
+    arithmeticFailed(operation, a, b, {site, count});
+}
+
+// Two numbers, not both Integers.
+static auto calculateFloats(Operation operation, Value a, Value b, Text site) -> Value {
+    if (!isNumber(a) || !isNumber(b)) {
+        fail("only numbers can be calculated with yet");
+    }
+    const auto left = nearestFloat(a);
+    const auto right = nearestFloat(b);
+    const auto result = calculated(operation, left, right);
+    if (!__builtin_isfinite(left) || !__builtin_isfinite(right) || !__builtin_isfinite(result)) {
+        arithmeticFailed(operation, left, right, site);
+    }
+    return kex_float(result);
+}
+
+static auto add(Value a, Value b, Text site) -> Value {
     int64_t sum = 0;
     // The one that marks a small Integer is in both.
     if (isSmall(a) && isSmall(b) && !__builtin_add_overflow(bitsOf(a) - 1, bitsOf(b), &sum)) {
         return static_cast<Value>(sum);
     }
-    return calculate(mpz_add, a, b);
+    return isInteger(a) && isInteger(b) ? calculate(mpz_add, a, b)
+                                        : calculateFloats(Operation::Add, a, b, site);
 }
 
-extern "C" auto kex_sub(Value a, Value b) -> Value {
+static auto subtract(Value a, Value b, Text site) -> Value {
     int64_t difference = 0;
     if (isSmall(a) && isSmall(b) &&
         !__builtin_sub_overflow(bitsOf(a), bitsOf(b) - 1, &difference)) {
         return static_cast<Value>(difference);
     }
-    return calculate(mpz_sub, a, b);
+    return isInteger(a) && isInteger(b) ? calculate(mpz_sub, a, b)
+                                        : calculateFloats(Operation::Subtract, a, b, site);
 }
 
-extern "C" auto kex_mul(Value a, Value b) -> Value {
+static auto multiply(Value a, Value b, Text site) -> Value {
     int64_t product = 0;
     if (isSmall(a) && isSmall(b) && !__builtin_mul_overflow(numberOf(a), numberOf(b), &product) &&
         fits(product)) {
         return small(product);
     }
-    return calculate(mpz_mul, a, b);
+    return isInteger(a) && isInteger(b) ? calculate(mpz_mul, a, b)
+                                        : calculateFloats(Operation::Multiply, a, b, site);
 }
 
-extern "C" auto kex_neg(Value a) -> Value {
-    return kex_sub(small(0), a);
-}
-
-// Both round toward zero, as Kex's `/` and `%` do.
-extern "C" auto kex_quot(Value a, Value b) -> Value {
+// Of two Integers rounded toward zero, as Kex's `/` and `%` do.
+static auto divide(Value a, Value b, Text site) -> Value {
     if (b == small(0)) {
-        fail("division by zero");
+        failAt(site, text("division by zero"));
     }
     if (isSmall(a) && isSmall(b) && fits(numberOf(a) / numberOf(b))) {
         return small(numberOf(a) / numberOf(b));
     }
-    return calculate(mpz_tdiv_q, a, b);
+    return isInteger(a) && isInteger(b) ? calculate(mpz_tdiv_q, a, b)
+                                        : calculateFloats(Operation::Divide, a, b, site);
+}
+
+extern "C" auto kex_add(Value a, Value b, const char* site, int64_t count) -> Value {
+    return add(a, b, {site, count});
+}
+
+extern "C" auto kex_sub(Value a, Value b, const char* site, int64_t count) -> Value {
+    return subtract(a, b, {site, count});
+}
+
+extern "C" auto kex_mul(Value a, Value b, const char* site, int64_t count) -> Value {
+    return multiply(a, b, {site, count});
+}
+
+extern "C" auto kex_div(Value a, Value b, const char* site, int64_t count) -> Value {
+    return divide(a, b, {site, count});
+}
+
+extern "C" auto kex_neg(Value a) -> Value {
+    return isFloat(a) ? kex_float(-kex_float_value(a)) : subtract(small(0), a, text(""));
 }
 
 extern "C" auto kex_rem(Value a, Value b) -> Value {
     if (b == small(0)) {
-        fail("division by zero");
+        fail("modulo by zero");
     }
     if (isSmall(a) && isSmall(b)) {
         return small(numberOf(a) % numberOf(b));
@@ -467,15 +609,114 @@ extern "C" auto kex_rem(Value a, Value b) -> Value {
     return calculate(mpz_tdiv_r, a, b);
 }
 
+// A Float that is a whole number, as an Integer.
+static auto integerFrom(double whole) -> Value {
+    if (__builtin_fabs(whole) < 0x1p62) {
+        return small(static_cast<int64_t>(whole));
+    }
+    mpz_t number;
+    mpz_init_set_d(number, whole);
+    return integerOf(number);
+}
+
+enum class Rounding { Down, Up, Nearest, TowardZero };
+
+// `value` as an Integer. A half is rounded away from zero.
+static auto rounded(Value value, Rounding rounding) -> Value {
+    if (isInteger(value)) {
+        return value;
+    }
+    const auto number = kex_float_value(value);
+    // From there on every Float is a whole number.
+    if (__builtin_fabs(number) >= 0x1p52) {
+        return integerFrom(number);
+    }
+    const auto whole = static_cast<int64_t>(number);
+    const auto over = number - static_cast<double>(whole);
+    switch (rounding) {
+        case Rounding::Down: return small(over < 0 ? whole - 1 : whole);
+        case Rounding::Up: return small(over > 0 ? whole + 1 : whole);
+        case Rounding::Nearest:
+            return small(over >= 0.5 ? whole + 1 : over <= -0.5 ? whole - 1 : whole);
+        case Rounding::TowardZero: return small(whole);
+    }
+    return small(whole);
+}
+
+// intrinsic number.floor/1
+extern "C" auto kex_number_floor(Value value) -> Value {
+    return rounded(value, Rounding::Down);
+}
+
+// intrinsic number.ceil/1
+extern "C" auto kex_number_ceil(Value value) -> Value {
+    return rounded(value, Rounding::Up);
+}
+
+// intrinsic number.round/1
+extern "C" auto kex_number_round(Value value) -> Value {
+    return rounded(value, Rounding::Nearest);
+}
+
+// intrinsic number.toInteger/1
+extern "C" auto kex_number_toInteger(Value value) -> Value {
+    return rounded(value, Rounding::TowardZero);
+}
+
+// intrinsic number.abs/1
+extern "C" auto kex_number_abs(Value value) -> Value {
+    if (isFloat(value)) {
+        return kex_float(__builtin_fabs(kex_float_value(value)));
+    }
+    const Operand number(value);
+    return mpz_sgn(number.number()) < 0 ? kex_neg(value) : value;
+}
+
 // ── Comparing ───────────────────────────────────────────────────────────────
 
-static auto equal(Value a, Value b) -> bool {
+// Below zero where `a` comes first, zero where they are the same, exactly: no
+// Integer is rounded to a Float for it.
+static auto compare(Value a, Value b) -> int {
+    if (isSmall(a) && isSmall(b)) {
+        return (a > b) - (a < b);
+    }
+    if (!isNumber(a) || !isNumber(b)) {
+        fail("only numbers can be ordered yet");
+    }
+    if (isFloat(a) && isFloat(b)) {
+        const auto left = kex_float_value(a);
+        const auto right = kex_float_value(b);
+        return (left > right) - (left < right);
+    }
+    if (isFloat(a)) {
+        return -compare(b, a);
+    }
+    const Operand left(a);
+    if (isFloat(b)) {
+        return mpz_cmp_d(left.number(), kex_float_value(b));
+    }
+    const Operand right(b);
+    return mpz_cmp(left.number(), right.number());
+}
+
+// Whether numbers are equal by value, `1` and `1.0`, or only as the same
+// value of the same type.
+enum class Numbers { ByValue, Exactly };
+
+static auto equal(Value a, Value b, Numbers numbers) -> bool {
     while (a != b) {
+        if (numbers == Numbers::ByValue && isNumber(a) && isNumber(b)) {
+            return compare(a, b) == 0;
+        }
         if (!sameKind(a, b)) {
             return false;
         }
         switch (kindOf(a)) {
             case Kind::Integer: return mpz_cmp(bigOf(a), bigOf(b)) == 0;
+            // `0.0` is not `-0.0` here.
+            case Kind::Float:
+                return __builtin_bit_cast(int64_t, kex_float_value(a)) ==
+                       __builtin_bit_cast(int64_t, kex_float_value(b));
             case Kind::String: return sameText(textOf(a), textOf(b));
             case Kind::Atom:
             case Kind::Closure: return false;
@@ -484,14 +725,14 @@ static auto equal(Value a, Value b) -> bool {
                 const auto left = partsOf(a);
                 const auto right = partsOf(b);
                 for (int64_t i = 0; i < left.count; i++) {
-                    if (!equal(left[i], right[i])) {
+                    if (!equal(left[i], right[i], numbers)) {
                         return false;
                     }
                 }
                 return true;
             }
             case Kind::Cell:
-                if (!equal(partsOf(a)[0], partsOf(b)[0])) {
+                if (!equal(partsOf(a)[0], partsOf(b)[0], numbers)) {
                     return false;
                 }
                 a = partsOf(a)[1];
@@ -503,24 +744,19 @@ static auto equal(Value a, Value b) -> bool {
 }
 
 extern "C" auto kex_equal(Value a, Value b) -> Value {
-    return truth(equal(a, b));
+    return truth(equal(a, b, Numbers::Exactly));
 }
 
 extern "C" auto kex_unequal(Value a, Value b) -> Value {
-    return truth(!equal(a, b));
+    return truth(!equal(a, b, Numbers::Exactly));
 }
 
-// Below zero where `a` comes first, zero where they are the same.
-static auto compare(Value a, Value b) -> int {
-    if (isSmall(a) && isSmall(b)) {
-        return (a > b) - (a < b);
-    }
-    if (!isInteger(a) || !isInteger(b)) {
-        fail("only Integers can be ordered yet");
-    }
-    const Operand left(a);
-    const Operand right(b);
-    return mpz_cmp(left.number(), right.number());
+extern "C" auto kex_same_number(Value a, Value b) -> Value {
+    return truth(equal(a, b, Numbers::ByValue));
+}
+
+extern "C" auto kex_other_number(Value a, Value b) -> Value {
+    return truth(!equal(a, b, Numbers::ByValue));
 }
 
 extern "C" auto kex_less(Value a, Value b) -> Value {
@@ -561,6 +797,14 @@ extern "C" auto kex_is_integer(Value value) -> Value {
     return truth(isInteger(value));
 }
 
+extern "C" auto kex_is_float(Value value) -> Value {
+    return truth(isFloat(value));
+}
+
+extern "C" auto kex_is_number(Value value) -> Value {
+    return truth(isNumber(value));
+}
+
 extern "C" auto kex_is_string(Value value) -> Value {
     return truth(isKind(value, Kind::String));
 }
@@ -569,8 +813,12 @@ extern "C" auto kex_is_atom(Value value) -> Value {
     return truth(isKind(value, Kind::Atom) && value != known.nil && value != known.emptyMap);
 }
 
+static auto isList(Value value) -> bool {
+    return value == known.nil || isKind(value, Kind::Cell);
+}
+
 extern "C" auto kex_is_list(Value value) -> Value {
-    return truth(value == known.nil || isKind(value, Kind::Cell));
+    return truth(isList(value));
 }
 
 // A record and a variant with fields are tuples too.
@@ -592,6 +840,122 @@ extern "C" auto kex_tuple_size(Value value) -> Value {
 
 // ── Showing ─────────────────────────────────────────────────────────────────
 
+// The digits of a Float above zero, the last of them worth ten to the `power`.
+struct Digits {
+    char text[17];
+    int count;
+    int power;
+};
+
+// The `count` digits nearest to `number`, or with `above` the next ones up.
+static auto digitsOf(double number, int count, bool above) -> Digits {
+    // One digit, a point, the others, and an exponent.
+    char written[32];
+    snprintf(written, sizeof written, "%.*e", count - 1, number);
+    Digits digits = {};
+    digits.count = count;
+    digits.text[0] = written[0];
+    if (count > 1) {
+        memcpy(digits.text + 1, written + 2, static_cast<size_t>(count - 1));
+    }
+    const auto* exponent = strchr(written, 'e');
+    digits.power = static_cast<int>(strtol(exponent + 1, nullptr, 10)) - (count - 1);
+    if (above) {
+        int at = count - 1;
+        while (at >= 0 && digits.text[at] == '9') {
+            digits.text[at--] = '0';
+        }
+        if (at >= 0) {
+            digits.text[at]++;
+        } else {
+            digits.text[0] = '1';
+            digits.power++;
+        }
+    }
+    return digits;
+}
+
+static auto readsAs(const Digits& digits, double number) -> bool {
+    char written[32];
+    snprintf(written, sizeof written, "%.*se%d", digits.count, digits.text, digits.power);
+    return strtod(written, nullptr) == number;
+}
+
+// The fewest digits that are read back as `number`, those nearest to it. 15
+// always are of a number that has so few, which the smallest Floats need not
+// have; and just above a power of two the nearest digits of a length may be
+// too far below it where the next ones up are not.
+static auto shortestDigits(double number) -> Digits {
+    const bool powerOfTwo = (__builtin_bit_cast(uint64_t, number) << 12) == 0;
+    Digits digits = {};
+    for (int count = number < 0x1p-1022 ? 1 : 15; count <= 17; count++) {
+        digits = digitsOf(number, count, false);
+        if (readsAs(digits, number)) {
+            break;
+        }
+        if (powerOfTwo && count < 17) {
+            digits = digitsOf(number, count, true);
+            if (readsAs(digits, number)) {
+                break;
+            }
+        }
+    }
+    while (digits.count > 1 && digits.text[digits.count - 1] == '0') {
+        digits.count--;
+        digits.power++;
+    }
+    return digits;
+}
+
+// As every backend writes a Float: `2.0`, `0.001`, `1.5e20`.
+static auto floatText(double number) -> Value {
+    Writer out(Kind::String, 32);
+    if (__builtin_signbit(number)) {
+        out.add(text("-"));
+    }
+    const auto magnitude = __builtin_fabs(number);
+    if (magnitude == 0) {
+        out.add(text("0.0"));
+        return out.value();
+    }
+    const auto digits = shortestDigits(magnitude);
+    const auto zeros = [&](int count) {
+        for (int i = 0; i < count; i++) {
+            out.add(text("0"));
+        }
+    };
+    const auto digitsFrom = [&](int first, int count) { out.add({digits.text + first, count}); };
+    if (magnitude < 1.0e-4 || magnitude >= 1.0e16) {
+        digitsFrom(0, 1);
+        out.add(text("."));
+        if (digits.count > 1) {
+            digitsFrom(1, digits.count - 1);
+        } else {
+            zeros(1);
+        }
+        char exponent[16];
+        snprintf(exponent, sizeof exponent, "e%d", digits.power + digits.count - 1);
+        out.add(text(exponent));
+        return out.value();
+    }
+    // How many digits come before the point.
+    const int whole = digits.count + digits.power;
+    if (digits.power >= 0) {
+        digitsFrom(0, digits.count);
+        zeros(digits.power);
+        out.add(text(".0"));
+    } else if (whole > 0) {
+        digitsFrom(0, whole);
+        out.add(text("."));
+        digitsFrom(whole, digits.count - whole);
+    } else {
+        out.add(text("0."));
+        zeros(-whole);
+        digitsFrom(0, digits.count);
+    }
+    return out.value();
+}
+
 // intrinsic kex.show/1
 extern "C" auto kex_kex_show(Value value) -> Value {
     if (isKind(value, Kind::String)) {
@@ -603,6 +967,9 @@ extern "C" auto kex_kex_show(Value value) -> Value {
         Writer digits(Kind::String, static_cast<int64_t>(mpz_sizeinbase(integer.number(), 10)) + 2);
         digits.addDigits(integer.number());
         return digits.value();
+    }
+    if (isFloat(value)) {
+        return floatText(kex_float_value(value));
     }
     if (value == known.unit) {
         return stringOf(text("()"));
@@ -671,6 +1038,7 @@ extern "C" auto kex_kex_kind(Value value) -> Value {
     }
     switch (kindOf(value)) {
         case Kind::Integer: return atomNamed("integer");
+        case Kind::Float: return atomNamed("float");
         case Kind::String: return atomNamed("string");
         case Kind::Cell: return atomNamed("list");
         case Kind::Atom: return atomNamed("atom");
@@ -720,12 +1088,56 @@ extern "C" auto kex_range_items(Value range) -> Value {
     const auto before = kex_cons(first, known.nil);
     auto end = before;
     for (auto at = first; up ? compare(at, last) <= 0 : compare(at, last) >= 0;
-         at = kex_add(at, step)) {
+         at = add(at, step, text(""))) {
         const auto cell = kex_cons(at, known.nil);
         partsOf(end)[1] = cell;
         end = cell;
     }
     return partsOf(before)[1];
+}
+
+// ── Lists ───────────────────────────────────────────────────────────────────
+
+// Room for one, after the constructor's name.
+static auto justOf(Value value) -> Value {
+    const auto just = kex_tagged(2);
+    const auto parts = partsOf(just);
+    parts[0] = known.just;
+    parts[1] = value;
+    return just;
+}
+
+// intrinsic list.length/1
+extern "C" auto kex_list_length(Value list) -> Value {
+    int64_t count = 0;
+    for (auto rest = list; isKind(rest, Kind::Cell); rest = partsOf(rest)[1]) {
+        count++;
+    }
+    return small(count);
+}
+
+// intrinsic list.at/2
+extern "C" auto kex_list_at(Value list, Value index) -> Value {
+    if (!isSmall(index) || numberOf(index) < 0) {
+        return known.none;
+    }
+    auto rest = list;
+    for (auto left = numberOf(index); left > 0 && isKind(rest, Kind::Cell); left--) {
+        rest = partsOf(rest)[1];
+    }
+    return isKind(rest, Kind::Cell) ? justOf(partsOf(rest)[0]) : known.none;
+}
+
+// intrinsic list.join/1
+extern "C" auto kex_list_join(Value list) -> Value {
+    const auto count = numberOf(kex_list_length(list));
+    const auto strings = kex_tuple(count);
+    auto rest = list;
+    for (int64_t i = 0; i < count; i++) {
+        partsOf(strings)[i] = kex_kex_show(partsOf(rest)[0]);
+        rest = partsOf(rest)[1];
+    }
+    return kex_join(strings);
 }
 
 // ── For any type ────────────────────────────────────────────────────────────
@@ -749,12 +1161,82 @@ extern "C" auto kex_prelude___(Value a, Value b) -> Value {
     if (ownEquality(a) || ownEquality(b)) {
         fail("values of this type cannot be compared yet");
     }
-    return kex_equal(a, b);
+    return kex_same_number(a, b);
 }
 
 // intrinsic number.eq/2
 extern "C" auto kex_number_eq(Value a, Value b) -> Value {
     return kex_prelude___(a, b);
+}
+
+// intrinsic number.neq/2
+extern "C" auto kex_number_neq(Value a, Value b) -> Value {
+    return kex_not(kex_prelude___(a, b));
+}
+
+// The elements of `a`, then `list`.
+static auto joinLists(Value a, Value list) -> Value {
+    const auto count = numberOf(kex_list_length(a));
+    const auto elements = kex_tuple(count);
+    auto rest = a;
+    for (int64_t i = 0; i < count; i++) {
+        partsOf(elements)[i] = partsOf(rest)[0];
+        rest = partsOf(rest)[1];
+    }
+    auto result = list;
+    for (int64_t i = count; i > 0; i--) {
+        result = kex_cons(partsOf(elements)[i - 1], result);
+    }
+    return result;
+}
+
+// intrinsic number.add/2
+extern "C" auto kex_number_add(Value a, Value b) -> Value {
+    if (isKind(a, Kind::String) && isKind(b, Kind::String)) {
+        const auto strings = kex_tuple(2);
+        partsOf(strings)[0] = a;
+        partsOf(strings)[1] = b;
+        return kex_join(strings);
+    }
+    if (isList(a) && isList(b)) {
+        return joinLists(a, b);
+    }
+    return add(a, b, text(""));
+}
+
+// intrinsic number.sub/3
+extern "C" auto kex_number_sub(Value a, Value b, Value site) -> Value {
+    return subtract(a, b, textOf(site));
+}
+
+// intrinsic number.mul/3
+extern "C" auto kex_number_mul(Value a, Value b, Value site) -> Value {
+    return multiply(a, b, textOf(site));
+}
+
+// intrinsic number.divide/3
+extern "C" auto kex_number_divide(Value a, Value b, Value site) -> Value {
+    return divide(a, b, textOf(site));
+}
+
+// intrinsic number.lt/3
+extern "C" auto kex_number_lt(Value a, Value b, Value) -> Value {
+    return kex_less(a, b);
+}
+
+// intrinsic number.gt/3
+extern "C" auto kex_number_gt(Value a, Value b, Value) -> Value {
+    return kex_greater(a, b);
+}
+
+// intrinsic number.lte/3
+extern "C" auto kex_number_lte(Value a, Value b, Value) -> Value {
+    return kex_at_most(a, b);
+}
+
+// intrinsic number.gte/3
+extern "C" auto kex_number_gte(Value a, Value b, Value) -> Value {
+    return kex_at_least(a, b);
 }
 
 // intrinsic prelude.items/1
@@ -769,17 +1251,27 @@ static auto isStringNamed(Value value, const char* name) -> bool {
     return isKind(value, Kind::String) && sameText(textOf(value), text(name));
 }
 
+// intrinsic prelude.to/2
+extern "C" auto kex_prelude_to(Value value, Value type) -> Value {
+    if (isNumber(value) && isKind(type, Kind::Tagged)) {
+        const auto name = partsOf(type)[1];
+        if (isStringNamed(name, "String")) {
+            return justOf(kex_kex_show(value));
+        }
+        if (isStringNamed(name, "Integer")) {
+            return justOf(kex_number_toInteger(value));
+        }
+        if (isStringNamed(name, "Float")) {
+            const auto number = nearestFloat(value);
+            return __builtin_isfinite(number) ? justOf(kex_float(number)) : known.none;
+        }
+    }
+    fail("a value of this type cannot be converted yet");
+}
+
 // intrinsic prelude.to/Showable/3
 extern "C" auto kex_prelude_to_Showable(Value value, Value type, Value) -> Value {
-    if (!isInteger(value) || !isKind(type, Kind::Tagged) ||
-        !isStringNamed(partsOf(type)[1], "String")) {
-        fail("a value of this type cannot be converted yet");
-    }
-    const auto just = kex_tagged(2);
-    const auto parts = partsOf(just);
-    parts[0] = known.just;
-    parts[1] = kex_kex_show(value);
-    return just;
+    return kex_prelude_to(value, type);
 }
 
 // intrinsic io.inspect_plain/1

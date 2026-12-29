@@ -341,7 +341,7 @@ struct StructuredType {
 };
 
 // What one clause of a function takes, in order and without its receiver, and
-// what it answers: null where its body alone does not say (a `rescue` whose arms
+// what it returns: null where its body alone does not say (a `rescue` whose arms
 // no written result holds to it).
 struct ClauseTypes {
     std::vector<TypePtr> params;

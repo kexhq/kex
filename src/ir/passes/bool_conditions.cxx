@@ -65,7 +65,7 @@ auto provenBoolean(const Expr& e) -> bool {
                (l->kind == LitKind::Atom && (l->text == "true" || l->text == "false"));
     }
     if (const auto* i = std::get_if<Intrinsic>(&e.node)) {
-        return answersBool(i->op);
+        return returnsBool(i->op);
     }
     if (const auto* c = std::get_if<Call>(&e.node)) {
         return c->module == names::kErlangBifModule && c->name == "xor";

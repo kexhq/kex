@@ -156,7 +156,7 @@ auto typeProblem(const FunClause& clause) -> std::optional<std::string> {
         return kMalformed;
     }
     if (clause.body && !agree(shownType(*clause.body), clause.result)) {
-        return "answers a value of another type than its result";
+        return "returns a value of another type than its result";
     }
     return std::nullopt;
 }

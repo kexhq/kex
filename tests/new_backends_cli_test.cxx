@@ -159,6 +159,55 @@ int main() {
             prints("examples/fizzbuzz.kex", fizzbuzz);
         });
 
+        it("print what examples/fib.kex, loop_counter.kex and mandelbrot.kex do", []() {
+            prints("examples/fib.kex", "fib(30) = 832040\n");
+            prints(
+                "examples/loop_counter.kex", "0\n"
+                                             "1\n"
+                                             "2\n"
+                                             "3\n"
+                                             "4\n"
+                                             "5\n"
+                                             "6\n"
+                                             "7\n"
+                                             "8\n"
+                                             "9\n"
+                                             "sum of odds below 10: 25\n"
+                                             "(0,0) (0,1) (0,2) \n"
+                                             "(1,0) (1,1) (1,2) \n"
+                                             "(2,0) (2,1) (2,2) \n"
+                                             "t-minus 3\n"
+                                             "t-minus 2\n"
+                                             "t-minus 1\n");
+            prints(
+                "examples/mandelbrot.kex",
+                ".............:::::::::::---------------------------------:::::::::::::::::::::\n"
+                "...........::::::::---------------------======+# #++=====-----::::::::::::::::\n"
+                "..........::::::--------------------=======+++** * :.*+=====-----:::::::::::::\n"
+                "........:::::--------------------========++++*# .%*=%#*++=====------::::::::::\n"
+                ".......:::--------------------========+++***#%-@@@@@@-#*+++++===-------:::::::\n"
+                "......:::------------------=======+++#% %%%  .-.@@@@ :  %#***%*+==------::::::\n"
+                ".....::-----------------====++++++**#.+@@%@@@@@@@@@@@@@@-#:#*+ %+==-------::::\n"
+                ".....:--------------==+++++++++****%-:#@@@@@@@@@@@@@@@@@@@@@@#%*++==-------:::\n"
+                "....:--------=====+*#+%##########%%:#@@@@@@@@@@@@@@@@@@@@@@@@@: .+===-------::\n"
+                "....---========++++*# -##-=. ::  .-*@@@@@@@@@@@@@@@@@@@@@@@@@@..#*===--------:\n"
+                "...--=======+++++*##%:+=@@@@@@@@-*-@@@@@@@@@@@@@@@@@@@@@@@@@@@:.#+====--------\n"
+                "...=======****##%.-=+ @@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@ #*+====--------\n"
+                "...@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@-- #*++====--------\n"
+                "...=======****##%.-=+ @@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@ #*+====--------\n"
+                "...--=======+++++*##%:+=@@@@@@@@-*-@@@@@@@@@@@@@@@@@@@@@@@@@@@:.#+====--------\n"
+                "....---========++++*# -##-=. ::  .-*@@@@@@@@@@@@@@@@@@@@@@@@@@..#*===--------:\n"
+                "....:--------=====+*#+%##########%%:#@@@@@@@@@@@@@@@@@@@@@@@@@: .+===-------::\n"
+                ".....:--------------==+++++++++****%-:#@@@@@@@@@@@@@@@@@@@@@@#%*++==-------:::\n"
+                ".....::-----------------====++++++**#.+@@%@@@@@@@@@@@@@@-#:#*+ %+==-------::::\n"
+                "......:::------------------=======+++#% %%%  .-.@@@@ :  %#***%*+==------::::::\n"
+                ".......:::--------------------========+++***#%-@@@@@@-#*+++++===-------:::::::\n"
+                "........:::::--------------------========++++*# .%*=%#*++=====------::::::::::\n"
+                "..........::::::--------------------=======+++** * :.*+=====-----:::::::::::::\n"
+                "...........::::::::---------------------======+# #++=====-----::::::::::::::::\n"
+                ".............:::::::::::---------------------------------:::::::::::::::::::::\n");
+        });
+
         // `throughLlvm` gives clang GMP's place itself, so it cannot notice.
         it("say how to compile what --emit-llvm writes", []() {
             const Folder out;
@@ -377,7 +426,218 @@ end
                 "a!\n4\n8\n5\nyes\n");
         });
 
-        // As a program of BEAM ends, except that no place is named yet.
+        it("write a Float with the fewest digits that say it", []() {
+            programPrints(
+                R"KEX(let twice(x: Float) -> Float = x * 2.0
+
+main do
+  [
+    1.0, 0.1, 100.0, 0.5, 123456.789, 3.0e-5, 0.0001, 1.0e15, 1.0e16, 1.5e16, 123456789012345680.0,
+    1.7976931348623157e308, 5.0e-324, 2.2250738585072014e-308, 9007199254740992.0, 1.0e22, 1.0e23
+  ].each { |x| IO.printLine(x) }
+  IO.printLine(0.1 + 0.2)
+  IO.printLine(1.0 / 3.0)
+  IO.printLine(-0.0)
+  IO.printLine(twice(-0.0))
+  IO.printLine("${twice(1.5)} and ${twice(2.25)}")
+  IO.printLine([1.5, 2.0].join)
+end
+)KEX",
+                "1.0\n"
+                "0.1\n"
+                "100.0\n"
+                "0.5\n"
+                "123456.789\n"
+                "3.0e-5\n"
+                "0.0001\n"
+                "1000000000000000.0\n"
+                "1.0e16\n"
+                "1.5e16\n"
+                "1.2345678901234568e17\n"
+                "1.7976931348623157e308\n"
+                "5.0e-324\n"
+                "2.2250738585072014e-308\n"
+                "9007199254740992.0\n"
+                "1.0e22\n"
+                "1.0e23\n"
+                "0.30000000000000004\n"
+                "0.3333333333333333\n"
+                "-0.0\n"
+                "-0.0\n"
+                "3.0 and 4.5\n"
+                "1.52.0\n");
+        });
+
+        it("calculate with Floats, and with Integers beside them", []() {
+            programPrints(
+                R"KEX(record Point do
+  x : Float
+  y : Float
+end
+
+let length2(p: Point) -> Float = p.x * p.x + p.y * p.y
+let same(v) = v
+let which(n: Number) -> String = n == 1 then "one" else "other"
+let sign(x: Float) -> String do
+  match x do
+    0.0 => "zero"
+    1.0 => "one"
+    x when x < 0.0 => "below"
+    _ => "above"
+  end
+end
+let half(n: Integer) -> Float = n / 2.0
+let least(a: Float, b: Float) -> Float = a < b then a else b
+let sum(xs: [Float], total: Float) -> Float do
+  match xs do
+    [] => total
+    [x | rest] => sum(rest, total + x)
+  end
+end
+
+main do
+  let big = 9007199254740993
+  let float = 9007199254740992.0
+  IO.printLine(1 == 1.0)
+  IO.printLine(0.0 == -0.0)
+  IO.printLine(big == float)
+  IO.printLine(big > float)
+  IO.printLine(1.5 < 2)
+  IO.printLine(100000000000000000000000 > 1.0e22)
+  IO.printLine(which(1))
+  IO.printLine(which(1.0))
+  IO.printLine(which(1.5))
+  IO.printLine("${sign(0.0)} ${sign(-0.0)} ${sign(1.0)} ${sign(-3.5)} ${sign(7.25)}")
+  IO.printLine(length2(Point { x: 1.5, y: 2.0 }))
+  IO.printLine(half(7) + 1)
+  IO.printLine(3 * 0.5 - 2)
+  IO.printLine(7 / 2.0)
+  IO.printLine(-half(3))
+  IO.printLine(least(2.5, same(1.25)))
+  IO.printLine(sum([0.5, 1.5, 2.25], 0.0))
+  [2.7.floor, 2.7.ceil, 2.5.round, -2.5.round, -2.7.floor, -2.7.toInteger].each do |n|
+    IO.printLine(n)
+  end
+  IO.printLine(1.0e20.toInteger)
+  IO.printLine(-2.5.abs)
+  IO.printLine(2.7.to(Integer).or(0))
+  IO.printLine(3.to(Float).or(0.0))
+  IO.printLine(2.5.to(String).or("none"))
+  let scale = 1.5
+  (1..3).each { |i| IO.printLine(i * scale) }
+  let f = { |x: Float| x * scale }
+  IO.printLine(f(2.0))
+end
+)KEX",
+                "true\n"
+                "true\n"
+                "false\n"
+                "true\n"
+                "true\n"
+                "true\n"
+                "one\n"
+                "one\n"
+                "other\n"
+                "zero zero one below above\n"
+                "6.25\n"
+                "4.5\n"
+                "-0.5\n"
+                "3.5\n"
+                "-1.5\n"
+                "1.25\n"
+                "4.25\n"
+                "2\n3\n3\n-3\n-3\n-2\n"
+                "100000000000000000000\n"
+                "2.5\n"
+                "2\n"
+                "3.0\n"
+                "2.5\n"
+                "1.5\n"
+                "3.0\n"
+                "4.5\n"
+                "3.0\n");
+        });
+
+        it("go through loops, and leave them from anywhere", []() {
+            programPrints(
+                R"KEX(let find(limit: Integer) -> Integer do
+  loop do |i|
+    return i * 100 if i * i > limit
+    next if i < 2
+    break if i > 50
+  end
+  -1
+end
+
+let root(x: Float) -> Float do
+  var guess = x
+  loop do |i|
+    guess = (guess + x / guess) / 2.0
+    break if i == 20
+  end
+  guess
+end
+
+main do
+  IO.printLine(find(30))
+  IO.printLine(find(3000))
+  IO.printLine(root(2.0))
+  var blocks: [Integer -> Integer] = []
+  loop do |i|
+    blocks = blocks + [{ |x: Integer| x + i * 10 }]
+    break if i == 2
+  end
+  blocks.each { |b| IO.printLine(b(1)) }
+  var n = 0
+  loop do
+    n = n + 1
+    break if n == 1000000
+  end
+  IO.printLine(n)
+end
+)KEX",
+                "600\n"
+                "-1\n"
+                "1.414213562373095\n"
+                "1\n"
+                "11\n"
+                "21\n"
+                "1000000\n");
+        });
+
+        it("fail where a Float has no value, at the place BEAM names", []() {
+            const auto fails = [](const std::string& source, const std::string& message) {
+                const Folder folder;
+                const auto file = folder.write("program.kex", source);
+                for (const auto& [tool, through] :
+                     {std::pair{"node", &throughJavaScript}, std::pair{"clang", &throughLlvm}}) {
+                    if (has(tool)) {
+                        const auto ran = through(file);
+                        assertEqual(ran.status, 1, tool);
+                        assertTrue(
+                            ran.output.find("Error: " + file + message + "\n") != std::string::npos,
+                            ran.output);
+                    }
+                }
+            };
+            fails(
+                "let f(x: Float) -> Float = x * 1.0e300\n"
+                "main do\n  IO.printLine(f(-1.0e300))\nend\n",
+                ":1:32: runtime error: Float multiplication: result overflowed (-Infinity)");
+            fails(
+                "let f(x: Float) -> Float = 1.0 / x\nmain do\n  IO.printLine(f(0.0))\nend\n",
+                ":1:34: runtime error: division by zero");
+            fails(
+                "let f(n: Integer) -> Float = 2.5 / n\nmain do\n  IO.printLine(f(0))\nend\n",
+                ":1:36: runtime error: division by zero");
+            fails(
+                "let f(n: Integer) -> Integer = n == 0 then 1 else n * f(n - 1)\n"
+                "let g(n: Integer) -> Float = n * 1.5\n"
+                "main do\n  IO.printLine(g(f(200)))\nend\n",
+                ":2:34: runtime error: Float multiplication: result overflowed (Infinity)");
+        });
+
+        // As a program of BEAM ends.
         it("fail with the message on standard error", []() {
             const Folder folder;
             const auto file = folder.write(
@@ -406,10 +666,28 @@ end
                 "io.printLine/1",
                 "kex.kind/1",
                 "kex.show/1",
+                "list.at/2",
+                "list.join/1",
+                "list.length/1",
+                "number.abs/1",
+                "number.add/2",
+                "number.ceil/1",
+                "number.divide/3",
                 "number.eq/2",
+                "number.floor/1",
+                "number.gt/3",
+                "number.gte/3",
+                "number.lt/3",
+                "number.lte/3",
+                "number.mul/3",
+                "number.neq/2",
+                "number.round/1",
+                "number.sub/3",
+                "number.toInteger/1",
                 "prelude.==/2",
                 "prelude.items/1",
                 "prelude.showValue/1",
+                "prelude.to/2",
                 "prelude.to/Showable/3",
                 "range.bounds/1",
                 "range.items/1",
@@ -424,9 +702,9 @@ end
         });
 
         it("refuse what they cannot compile, and write nothing", []() {
-            refuses("main do\n  IO.printLine(1.5)\nend\n", "", "KEXEB-0041");
+            refuses("main do\n  IO.printLine(1.5 ^ 2.0)\nend\n", "", "KEXEB-0041");
             refuses("main do\n  IO.printLine(\"abc\".upperCase)\nend\n", "", "upperCase");
-            refuses("main do\n  let n = 1.5\n  IO.printLine(n * n)\nend\n", "", "KEXEB-0041");
+            refuses("main do\n  let n = 2.0\n  IO.printLine(n.sqrt)\nend\n", "", "sqrt");
             refuses("main do\n  IO.printLine(1 + \"a\")\nend\n", "", "KEXET-");
             refuses("main do\n  IO.printLine(1)\nend\n", "--no-check", "--no-check cannot be used");
         });

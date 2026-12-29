@@ -327,7 +327,7 @@ auto save(
                     {Term::integer(static_cast<int64_t>(i)), beam::encodeSemanticType(type)}));
         }
     }
-    // What each function clause takes and answers, by its position: its result
+    // What each function clause takes and returns, by its position: its result
     // first, `nil` for none.
     const auto clauses = clausesOf(ast);
     std::vector<TermPtr> clauseTypes;

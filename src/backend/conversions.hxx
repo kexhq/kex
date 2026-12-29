@@ -9,10 +9,12 @@
 // where a Convert stands and nowhere else:
 //
 //  - A function's parameters and result are what all its clauses say alike.
-//  - What a function value takes and answers, an intrinsic's arguments and
+//  - What a function value takes and returns, an intrinsic's arguments and
 //    result, and the parts of a record, a variant, a tuple or a list are Any.
-//  - An operation on operands known to be Integers or Floats takes and answers
+//  - An operation on operands known to be Integers or Floats takes and returns
 //    those. A comparison takes two of one type, or two Any.
+//    Its operands say which (ir::Intrinsic::operands), as those of arithmetic do.
+//  - What a loop starts with and goes on with is what both are alike.
 //  - A name bound by a pattern inside a value, or as a block's parameter, is
 //    Any there and bound again as what it is known to be, for a body that
 //    reads it. A guard comes before that, and reads the first.
@@ -23,7 +25,7 @@
 
 namespace kex::backend {
 
-// Puts them in, and answers how many changes that took: none in a program that
+// Puts them in, and returns how many changes that took: none in a program that
 // has them, whose every value is what its place takes.
 auto convertTypes(std::vector<ir::FunDef>& functions) -> std::size_t;
 

@@ -55,7 +55,7 @@ auto Lowering::noteClauseTypes(
         }
         lowered.params[receivers + i]->proven.type = typeOfValue(types->params[i]);
     }
-    // A slot answers what it leaves with (lowerSlotClause).
+    // A slot returns what it leaves with (lowerSlotClause).
     if (!function.isSlot && function.hook == ast::ServingHook::None) {
         lowered.result = typeOfValue(types->result);
     }

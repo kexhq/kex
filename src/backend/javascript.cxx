@@ -51,6 +51,13 @@ auto integer(const std::string& text) -> std::string {
     return "kex.normal(" + text + "n)";
 }
 
+// With the digits that give the same number back.
+auto bareFloat(const std::string& text) -> std::string {
+    char written[32];
+    std::snprintf(written, sizeof written, "%.17g", floatOf(text));
+    return written;
+}
+
 class Emitter {
 public:
     explicit Emitter(const WholeProgram& program) {
@@ -71,7 +78,23 @@ private:
     // Where an expression's value goes.
     struct Into {
         enum Kind { Return, Assign, Nowhere } kind;
+        // The variable, or for a value that goes nowhere the place that drops it.
         std::string name;
+
+        auto operator==(const Into&) const -> bool = default;
+    };
+
+    // A local function in scope (`calls` in emitting.hxx).
+    struct Local {
+        const ir::LetRec* node;
+        // The names bound around it.
+        Names<std::string> names;
+        std::vector<std::string> params;
+        // Where its value goes, and the labels that enter it and repeat it, once
+        // those are written.
+        Into into;
+        std::string enter;
+        std::string loop;
     };
 
     static auto key(const std::string& name, int arity) -> std::string {
@@ -98,7 +121,7 @@ private:
     }
 
     auto emitFunction(const ir::FunDef& function) -> void {
-        const Names::Scope scope(m_names);
+        const Names<std::string>::Scope scope(m_names);
         std::vector<std::string> params;
         std::vector<std::string> subjects;
         for (int i = 0; i < function.arity; i++) {
@@ -143,7 +166,7 @@ private:
         const auto done = "chosen$" + std::to_string(m_count++);
         block(into.kind == Into::Return ? "" : done + ":", [&] {
             for (const auto& clause : clauses) {
-                const Names::Scope scope(m_names);
+                const Names<std::string>::Scope scope(m_names);
                 std::vector<std::string> tests;
                 for (std::size_t i = 0; i < subjects.size(); i++) {
                     take(*(*clause.patterns)[i], subjects[i], tests);
@@ -186,8 +209,16 @@ private:
             case PatKind::Wild: return;
             case PatKind::Var: m_names.bind(pattern.name, path); return;
             case PatKind::Lit: {
-                const auto text = literal({pattern.litKind, pattern.litText, pattern.litBool});
-                tests.push_back(path + " === " + text);
+                const ir::Lit lit{pattern.litKind, pattern.litText, pattern.litBool};
+                const bool number = lit.kind == LitKind::Int || lit.kind == LitKind::Float;
+                if (isBare(pattern.proven.type)) {
+                    // `==`: a large Integer is a BigInt.
+                    tests.push_back(path + " == " + literal(lit));
+                } else if (number && pattern.proven.type.kind != ir::Type::Kind::Integer) {
+                    tests.push_back("kex.sameNumber(" + path + ", " + boxed(lit) + ")");
+                } else {
+                    tests.push_back(path + " === " + boxed(lit));
+                }
                 return;
             }
             case PatKind::Construct:
@@ -243,11 +274,16 @@ private:
             case LitKind::Bool: return l.boolValue ? "true" : "false";
             case LitKind::None: return atom("None");
             case LitKind::Atom: return atom(l.text);
-            case LitKind::Float: unsupported("a Float", kTarget);
+            case LitKind::Float: return bareFloat(l.text);
             case LitKind::Char: unsupported("a Char", kTarget);
             case LitKind::EmptyMap: return "kex.emptyMap";
         }
         return "undefined";
+    }
+
+    // A literal as a value that says what it is.
+    static auto boxed(const ir::Lit& l) -> std::string {
+        return l.kind == LitKind::Float ? "new kex.Float(" + literal(l) + ")" : literal(l);
     }
 
     auto values(const std::vector<ExprPtr>& args) -> std::vector<std::string> {
@@ -267,7 +303,8 @@ private:
         if (const auto* variable = std::get_if<ir::Var>(&e->node)) {
             return nameOf(*variable, m_names, kTarget);
         }
-        if (const auto* converted = std::get_if<ir::Convert>(&e->node)) {
+        if (const auto* converted = std::get_if<ir::Convert>(&e->node);
+            converted && !conversion(*converted)) {
             return value(converted->value);
         }
         const auto name = fresh("t");
@@ -297,7 +334,13 @@ private:
     auto simple(const ir::Var& n) -> std::string {
         return nameOf(n, m_names, kTarget);
     }
-    auto simple(const ir::Call& n) -> std::string {
+    auto simple(const ir::Call& n) -> std::optional<std::string> {
+        if (localOf(n)) {
+            return std::nullopt;
+        }
+        if (n.module.empty() && !m_functions.contains(key(n.name, n.arity))) {
+            unsupportedCall(kTarget);
+        }
         const auto name = n.module == kIntrinsic ? "kex." + intrinsicIdentifier(n.name)
                                                  : m_functions.at(key(n.name, n.arity));
         return name + "(" + joined(values(n.args)) + ")";
@@ -326,11 +369,19 @@ private:
     auto simple(const ir::FieldGet& n) -> std::string {
         return "kex.field(" + value(n.record) + ", " + std::to_string(n.position) + ")";
     }
-    // Every value is kept so that it says what it is, whatever its type.
     auto simple(const ir::Convert& n) -> std::optional<std::string> {
-        return simpleValue(*n.value);
+        const auto* convert = conversion(n);
+        return convert ? convert + ("(" + value(n.value) + ")") : simpleValue(*n.value);
     }
-    template <OneOf<ir::Let, ir::Seq, ir::Match, ir::Lambda, ir::Return> Node>
+    // What makes a Float bare, or a value that says what it is; null for the
+    // conversions that change nothing.
+    static auto conversion(const ir::Convert& n) -> const char* {
+        if (isBare(n.from) == isBare(n.to)) {
+            return nullptr;
+        }
+        return isBare(n.to) ? "kex.floatValue" : "new kex.Float";
+    }
+    template <OneOf<ir::Let, ir::Seq, ir::Match, ir::Lambda, ir::Return, ir::LetRec> Node>
     auto simple(const Node&) -> std::nullopt_t {
         return std::nullopt;
     }
@@ -346,20 +397,44 @@ private:
         const auto isA = [&](const std::string& type) {
             return "typeof " + value(n.args[0]) + " === \"" + type + "\"";
         };
+        // With the place it is written at, which a failure names.
+        const auto arithmetic = [&](const std::string& name) {
+            auto args = values(n.args);
+            if (n.operands != ir::Operands::Integer || n.op == Op::Quot) {
+                args.push_back(quoted(n.overflowSite));
+            }
+            return "kex." + name + "(" + joined(args) + ")";
+        };
+        if (n.operands == ir::Operands::Float && !n.raw) {
+            if (const auto* name = bareArithmetic(n.op)) {
+                return arithmetic(name);
+            }
+            const auto args = values(n.args);
+            if (n.op == Op::Neg) {
+                return "(-(" + args[0] + "))";
+            }
+            // The same value too: `0.0` is not `-0.0`.
+            if (n.op == Op::Eq || n.op == Op::Neq) {
+                return (n.op == Op::Eq ? "Object.is(" : "!Object.is(") + joined(args) + ")";
+            }
+            if (const auto* compared = bareComparison(n.op)) {
+                return "(" + args[0] + compared + args[1] + ")";
+            }
+        }
         switch (n.op) {
             case Op::And:
             case Op::Or:
             case Op::Both:
             case Op::Either: return std::nullopt;
-            case Op::Add: return call("add");
-            case Op::Sub: return call("sub");
-            case Op::Mul: return call("mul");
+            case Op::Add: return arithmetic("add");
+            case Op::Sub: return arithmetic("sub");
+            case Op::Mul: return arithmetic("mul");
             case Op::Neg: return call("neg");
-            case Op::Quot: return call("quot");
+            case Op::Quot: return arithmetic("div");
             case Op::Mod: return call("rem");
-            case Op::SameNumber:
+            case Op::SameNumber: return call("sameNumber");
             case Op::Eq: return call("equal");
-            case Op::OtherNumber:
+            case Op::OtherNumber: return call("otherNumber");
             case Op::Neq: return call("unequal");
             case Op::Lt: return call("less");
             case Op::Gt: return call("greater");
@@ -368,10 +443,11 @@ private:
             case Op::Not: return call("not");
             case Op::Join: return call("join");
             case Op::TupleSize: return call("tupleSize");
-            case Op::Div: unsupported("a division of Floats", kTarget);
+            case Op::Div: return arithmetic("div");
             case Op::Pow: unsupported("`^`", kTarget);
-            case Op::IsInteger:
-            case Op::IsNumber: return call("isInteger"); // no Floats yet
+            case Op::IsInteger: return call("isInteger");
+            case Op::IsFloat: return call("isFloat");
+            case Op::IsNumber: return call("isNumber");
             case Op::IsString: return isA("string");
             case Op::IsBool: return isA("boolean");
             case Op::IsFunction: return isA("function");
@@ -387,11 +463,31 @@ private:
                        std::to_string(shape.fields) + ")";
             }
             // No program has such a value yet.
-            case Op::IsFloat:
             case Op::IsProcess:
             case Op::IsReference: (void)value(n.args[0]); return "false";
         }
         return std::nullopt;
+    }
+
+    static auto bareArithmetic(Op op) -> const char* {
+        switch (op) {
+            case Op::Add: return "floatAdd";
+            case Op::Sub: return "floatSubtract";
+            case Op::Mul: return "floatMultiply";
+            case Op::Div: return "floatDivide";
+            default: return nullptr;
+        }
+    }
+    static auto bareComparison(Op op) -> const char* {
+        switch (op) {
+            case Op::SameNumber: return " === ";
+            case Op::OtherNumber: return " !== ";
+            case Op::Lt: return " < ";
+            case Op::Gt: return " > ";
+            case Op::Lte: return " <= ";
+            case Op::Gte: return " >= ";
+            default: return nullptr;
+        }
     }
 
     auto emit(const ExprPtr& e, const Into& into) -> void {
@@ -399,24 +495,28 @@ private:
     }
 
     auto write(const ir::Let& n, const Into& into) -> void {
-        const Names::Scope scope(m_names);
+        const Names<std::string>::Scope scope(m_names);
         std::string name;
         if (const auto* same = convertedName(*n.value)) {
             name = nameOf(*same, m_names, kTarget);
         } else {
             name = fresh(n.name);
-            const Names::Scope inner(m_names);
+            const Names<std::string>::Scope inner(m_names);
             set(name, n.value);
         }
         m_names.bind(n.name, name);
         emit(n.body, into);
     }
     auto write(const ir::Convert& n, const Into& into) -> void {
-        emit(n.value, into);
+        if (conversion(n)) {
+            deliver(*simple(n), into);
+        } else {
+            emit(n.value, into);
+        }
     }
     auto write(const ir::Seq& n, const Into& into) -> void {
         for (const auto& part : n.exprs) {
-            emit(part, &part == &n.exprs.back() ? into : Into{Into::Nowhere, {}});
+            emit(part, &part == &n.exprs.back() ? into : Into{Into::Nowhere, fresh("dropped")});
         }
     }
     auto write(const ir::Match& n, const Into& into) -> void {
@@ -441,9 +541,13 @@ private:
         block("else", [&] { deliver(*both ? "false" : "true", into); });
     }
     auto write(const ir::Call& n, const Into& into) -> void {
+        if (auto* local = localOf(n)) {
+            write(n, *local, into);
+            return;
+        }
         if (into.kind != Into::Return || m_inLambda || !n.module.empty() ||
             key(n.name, n.arity) != m_self) {
-            deliver(simple(n), into);
+            deliver(*simple(n), into);
             return;
         }
         // The arguments are this round's constants: none reads a parameter.
@@ -454,8 +558,89 @@ private:
         m_loops = true;
         line("continue self;");
     }
+
+    // ── Local functions ─────────────────────────────────────────────────────
+
+    auto localOf(const ir::Call& call) -> Local* {
+        for (auto at = m_locals.rbegin(); at != m_locals.rend(); ++at) {
+            if (calls(call, *(*at)->node)) {
+                return *at;
+            }
+        }
+        return nullptr;
+    }
+
+    auto write(const ir::LetRec& n, const Into& into) -> void {
+        Local local{&n, m_names, {}, into, {}, {}};
+        for (const auto& param : n.params) {
+            local.params.push_back(fresh(param));
+        }
+        m_locals.push_back(&local);
+        if (entriesOf(n) <= 1) {
+            emit(n.contBody, into);
+            m_locals.pop_back();
+            return;
+        }
+        for (const auto& param : local.params) {
+            line("let " + param + ";");
+        }
+        const auto done = fresh("done");
+        block(into.kind == Into::Return ? "" : done + ":", [&] {
+            local.enter = fresh("enter");
+            block(local.enter + ":", [&] {
+                emit(n.contBody, into);
+                if (into.kind != Into::Return) {
+                    line("break " + done + ";");
+                }
+            });
+            repeat(local);
+        });
+        m_locals.pop_back();
+    }
+
+    auto write(const ir::Call& n, Local& local, const Into& into) -> void {
+        const bool entered = !local.enter.empty() || !local.loop.empty();
+        if (entered && into != local.into) {
+            unsupportedCall(kTarget);
+        }
+        const auto args = values(n.args);
+        for (std::size_t i = 0; i < args.size(); i++) {
+            line((entered ? "" : "let ") + local.params[i] + " = " + args[i] + ";");
+        }
+        if (!local.loop.empty()) {
+            line("continue " + local.loop + ";");
+        } else if (!local.enter.empty()) {
+            line("break " + local.enter + ";");
+        } else {
+            local.into = into;
+            repeat(local);
+            local.loop.clear();
+        }
+    }
+
+    // The body of `local`, until a round of it does not call it again.
+    auto repeat(Local& local) -> void {
+        local.loop = fresh(local.node->name);
+        const auto outer = std::exchange(m_names, local.names);
+        block(local.loop + ": for (;;)", [&] {
+            // Constants of one round, as a function's are.
+            for (std::size_t i = 0; i < local.params.size(); i++) {
+                const auto name = fresh(local.node->params[i]);
+                line("const " + name + " = " + local.params[i] + ";");
+                m_names.bind(local.node->params[i], name);
+            }
+            emit(local.node->funBody, local.into);
+            if (local.into.kind != Into::Return) {
+                line("break " + local.loop + ";");
+            }
+        });
+        m_names = outer;
+    }
+
     auto write(const ir::Lambda& n, const Into& into) -> void {
-        const Names::Scope scope(m_names);
+        // None outside is entered from a block.
+        const auto outerLocals = std::exchange(m_locals, {});
+        const Names<std::string>::Scope scope(m_names);
         std::vector<std::string> params;
         for (const auto& param : n.params) {
             params.push_back(fresh(param));
@@ -467,6 +652,7 @@ private:
             emit(n.body, {Into::Return, {}});
         });
         m_inLambda = outer;
+        m_locals = outerLocals;
         deliver(name, into);
     }
     template <OneOf<
@@ -494,7 +680,8 @@ private:
     }
 
     std::unordered_map<std::string, std::string> m_functions;
-    Names m_names;
+    Names<std::string> m_names;
+    std::vector<Local*> m_locals;
     std::string m_out;
     std::size_t m_depth = 0;
     std::size_t m_count = 0;

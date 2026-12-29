@@ -834,7 +834,7 @@ private:
                 return std::nullopt;
             }
             out.body = std::move(body);
-            // One that threads state answers it beside its value.
+            // One that threads state returns it beside its value.
             if (!threaded) {
                 out.result = clause.result;
             }

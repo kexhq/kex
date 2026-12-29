@@ -505,7 +505,7 @@ private:
             const auto op = name == atoms::kAndalso  ? std::optional{Op::Both}
                             : name == atoms::kOrelse ? std::optional{Op::Either}
                                                      : erlangOperation(name, e.size() - 3);
-            if (!op || !answersBool(*op)) {
+            if (!op || !returnsBool(*op)) {
                 throw Unsupported{};
             }
             if (*op == Op::Not) {
