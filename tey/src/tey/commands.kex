@@ -1781,44 +1781,11 @@ private do
   # nothing at all. It now names a real file you can run, hand to someone, or
   # put on PATH with `tey install`.
   #
-  # Each target is compiled into its OWN directory before being archived:
-  # archiving one shared `ebin/` would put every target's entry module in every
-  # program, and two entries of the same file name would collide.
-  foul buildTargets(declared: ManifestPackage) -> Integer do
-    return 0 if declared.targets.empty?
-    let package = match Tey.Commands.resolvedSettings(declared) do
-      Ok(resolved) => resolved
-      Error(error) => return Tey.Commands.fail(error)
-    end
-    var status = 0
-    package.targets.each do |target|
-      let staging = "${Tey.Commands.outputDirectory}/.${target.name}"
-      if !FS.Directory.create(staging).ok?
-        status = Tey.Commands.fail("could not create ${staging}")
-      end
-      let outcome = match System.run(Tey.Toolchain.kex,
-                                       ["--compile", "-o", staging,
-                                        ...Tey.Commands.sourceRoots,
-                                        ...Tey.Commands.defineFlags(package), target.entrypoint]) do
-        Error(error) => Tey.Commands.fail(error)
-        Ok(result) => do
-          IO.error.print(result.stderr) if result.stderr != ""
-          result.exitCode
-        end
-      end
-      status = outcome if outcome != 0
-      let output = "${Tey.Commands.outputDirectory}/${target.name}"
-      if outcome == 0
-        match Tey.Commands.writeEscript(staging, output, target.entrypoint) do
-          Ok(_) => IO.printLine("  ${Console.GREEN}Target${Console.RESET}  ${output}")
-          Error(error) => status = Tey.Commands.fail(error)
-        end
-      end
-      ()
-    end
-    return status
-  end
-
+  # The target of the package's own entrypoint is what `buildProgramAt` has
+  # just compiled into `ebin/`, so it is packed from there. Any other is
+  # compiled into its OWN directory first: archiving one shared `ebin/` would
+  # put every target's entry module in every program, and two entries of the
+  # same file name would collide.
   foul buildTargetsAt(declared: ManifestPackage, packageRoot: String) -> Integer do
     return 0 if declared.targets.empty?
     let package = match Tey.Commands.resolvedSettings(declared) do
@@ -1828,26 +1795,13 @@ private do
     let outputDirectory = FS.Path.join(packageRoot, Tey.Commands.outputDirectory)
     var status = 0
     package.targets.each do |target|
-      let staging = "${outputDirectory}/.${target.name}"
-      if !FS.Directory.create(staging).ok?
-        status = Tey.Commands.fail("could not create ${staging}")
-      end
-      # `target.entrypoint` stays relative to `packageRoot`, which `runAt`
-      # below `cd`s into — see the comment on `librarySourcesAt`.
-      let outcome = match Tey.Commands.runAt(packageRoot, Tey.Toolchain.kex,
-                                       ["--compile", "-o", staging,
-                                        ...Tey.Commands.sourceRootsAt(packageRoot),
-                                        ...Tey.Commands.defineFlags(package), target.entrypoint]) do
-        Error(error) => Tey.Commands.fail(error)
-        Ok(result) => do
-          IO.error.print(result.stderr) if result.stderr != ""
-          result.exitCode
-        end
-      end
+      let compiled? = target.entrypoint == package.entrypoint
+      let beams = compiled? then outputDirectory else "${outputDirectory}/.${target.name}"
+      let outcome = compiled? then 0 else Tey.Commands.compileTargetAt(package, packageRoot, target.entrypoint, beams)
       status = outcome if outcome != 0
       let output = "${outputDirectory}/${target.name}"
       if outcome == 0
-        match Tey.Commands.writeEscript(staging, output, target.entrypoint) do
+        match Tey.Commands.writeEscript(beams, output, "${outputDirectory}/.${target.name}.packed", target.entrypoint) do
           Ok(_) => IO.printLine("  ${Console.GREEN}Target${Console.RESET}  ${output}")
           Error(error) => status = Tey.Commands.fail(error)
         end
@@ -1855,6 +1809,26 @@ private do
       ()
     end
     return status
+  end
+
+  # Compiles a target's entrypoint and what it reaches into `beams`.
+  foul compileTargetAt(package: ManifestPackage, packageRoot: String,
+                       entrypoint: String, beams: String) -> Integer do
+    if !FS.Directory.create(beams).ok?
+      return Tey.Commands.fail("could not create ${beams}")
+    end
+    # `entrypoint` stays relative to `packageRoot`, which `runAt` below `cd`s
+    # into — see the comment on `librarySourcesAt`.
+    match Tey.Commands.runAt(packageRoot, Tey.Toolchain.kex,
+                             ["--compile", "-o", beams,
+                              ...Tey.Commands.sourceRootsAt(packageRoot),
+                              ...Tey.Commands.defineFlags(package), entrypoint]) do
+      Error(error) => Tey.Commands.fail(error)
+      Ok(result) => do
+        IO.error.print(result.stderr) if result.stderr != ""
+        result.exitCode
+      end
+    end
   end
 
   # An escript: the BEAM's single-file executable. A shebang, the emulator
@@ -1875,14 +1849,26 @@ private do
   # (kexhq/kex#406). `-kex_entry` names the program's module, which is
   # `kex_<stem>` for the entrypoint's file — `kex_main` only when that file
   # is `main.kex`.
-  foul writeEscript(from: String, output: String, entrypoint: String) -> Void or! String do
+  #
+  # Packing takes seconds and most builds change nothing, so `digest` keeps a
+  # digest of what `output` was packed from, and the same beams are not packed
+  # again. Their times would not do: a build writes some of them every time.
+  # The file is written beside `output` and renamed over it, so a build that
+  # is stopped leaves no half of one.
+  foul writeEscript(from: String, output: String, digest: String,
+                    entrypoint: String) -> Void or! String do
     let entry = Tey.Commands.entryModule(entrypoint)
-    let script = "{ok,Fs}=file:list_dir(\"${from}\"), B=[{F, element(2, file:read_file(\"${from}/\"++F))} || F <- Fs, lists:suffix(\".beam\",F)], ok=escript:create(\"${output}\", [shebang, {emu_args,\"-escript main kex_escript -kex_entry ${entry}\"}, {archive,B,[]}]), halt()."
+    let script = [
+      "{ok,Fs}=file:list_dir(\"${from}\")",
+      "B=[{F, element(2, file:read_file(\"${from}/\"++F))} || F <- lists:sort(Fs), lists:suffix(\".beam\",F)]",
+      "D=erlang:md5(term_to_binary({\"${entry}\",B}))",
+      "case filelib:is_regular(\"${output}\") andalso file:read_file(\"${digest}\")=:={ok,D} of true -> ok; false -> ok=escript:create(\"${output}.new\", [shebang, {emu_args,\"-escript main kex_escript -kex_entry ${entry}\"}, {archive,B,[]}]), ok=file:change_mode(\"${output}.new\", 8#755), ok=file:rename(\"${output}.new\", \"${output}\"), ok=file:write_file(\"${digest}\", D) end",
+      "halt()."
+    ].join(", ")
     match System.run(Tey.Toolchain.erl, ["-noshell", "-eval", script]) do
       Error(_) => return Error("could not run erl to write ${output}")
       Ok(result) => do
         return Error("could not write ${output}") if result.exitCode != 0
-        return Error("could not make ${output} executable") if Tey.Commands.runStatus("chmod", ["+x", output]) != 0
         return Ok(())
       end
     end
