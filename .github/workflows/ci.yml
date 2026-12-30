@@ -432,16 +432,13 @@ jobs:
   # the garbage, metamorphic and language-server fuzzers. A read past the end
   # of a vector or a use-after-free is reported where it happens; the release
   # build crashed on them only sometimes, or not at all (kexhq/kex#709).
-  # The tests and fuzzers are PR-only, like the fuzz job, with fresh fuzz
-  # seeds from the run id. On main the job only builds, to save the ccache
-  # every pull request starts from: a PR's run may restore a cache saved on
-  # main or on its own ref, never another PR's, so with no cache on main each
-  # PR's first run built all of it under the sanitizers (35-50 minutes), and
-  # the build and the ~42 minutes of tests together ran past the timeout.
-  # A pull request runs it only when it changes the compiler's C++, its
-  # build or this workflow: the sanitizers watch the compiler, and an hour of
-  # them on a change to specs or the standard library's Kex held runners the
-  # required jobs were waiting for. Not a required check.
+  # The fuzz seeds are fresh, from the run id.
+  #
+  # On main only: an hour and more on two machines for every push to a pull
+  # request held runners the required jobs were waiting for. What it finds is
+  # fixed after the merge; `make test-sanitize` runs it on a branch. It runs
+  # when a merge changes the compiler's C++, its build or this workflow: the
+  # sanitizers watch the compiler.
   #
   # Two machines, each with its own time limit: the C++ tests on one, the
   # specs and the fuzzers on the other, which builds no test programs. On one,
@@ -449,16 +446,14 @@ jobs:
   sanitize:
     name: sanitize (${{ matrix.part }})
     needs: changes
-    if: >-
-      needs.changes.outputs.extension-only != 'true' &&
-      (github.event_name != 'pull_request' || needs.changes.outputs.native == 'true')
+    if: github.event_name == 'push' && needs.changes.outputs.native == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    # A slow machine has needed 87 minutes for the specs.
+    timeout-minutes: 150
     strategy:
       fail-fast: false
       matrix:
-        # On main only the part that builds everything, for its cache.
-        part: ${{ fromJSON(github.event_name == 'pull_request' && '["units", "specs"]' || '["units"]') }}
+        part: [units, specs]
     steps:
       - uses: actions/checkout@v7
 
@@ -493,7 +488,6 @@ jobs:
             ${{ matrix.part == 'specs' && '--target kex kex_prelude_beam lsp_sweep' || '' }}
 
       - name: Tests, or specs and fuzzers, under the sanitizers
-        if: github.event_name == 'pull_request'
         env:
           GARBAGE_SEED: ${{ github.run_id }}
           METAMORPHIC_SEED: ${{ github.run_id }}
