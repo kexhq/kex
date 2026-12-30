@@ -1,0 +1,8 @@
+Middle : Gear
+High : Gear
+green
+High : Gear
+[Low, High] : [Gear]
+(2, Middle) : Tuple
+Just(High) : Optional<Gear>
+false : Bool

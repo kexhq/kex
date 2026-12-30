@@ -166,6 +166,22 @@ type-names-allowlist:
 	@echo "$(TYPE_NAMES_ALLOW): $$(wc -l < $(TYPE_NAMES_ALLOW) | tr -d ' ') entries"
 	@echo "$(NAME_TEXT_ALLOW): $$(awk '{n += $$2} END {print n}' $(NAME_TEXT_ALLOW)) lines"
 
+# The type checker's size, which may only go down: its files' lines, and the
+# tables (maps and sets) TypeChecker holds. A new rule goes in a file of its
+# own under src/semantic/, a new lookup in the table that already knows. When a
+# change makes the checker smaller, lower these to what the check prints.
+CHECKER_MAX_LINES := 35189
+CHECKER_MAX_TABLES := 161
+
+.PHONY: check-checker-size
+check-checker-size:
+	@lines=$$(cat src/semantic/typechecker*.cxx src/semantic/typechecker*.hxx | wc -l | tr -d ' '); \
+	tables=$$(tr '\n' ' ' < src/semantic/typechecker.hxx \
+		| grep -oE 'std::(unordered_)?(multi)?(map|set)<[^;()]*> +m_[A-Za-z]+' | wc -l | tr -d ' '); \
+	echo "type checker: $$lines lines (at most $(CHECKER_MAX_LINES)), $$tables tables (at most $(CHECKER_MAX_TABLES))"; \
+	test $$lines -le $(CHECKER_MAX_LINES) && test $$tables -le $(CHECKER_MAX_TABLES) \
+		|| { echo "error: the type checker grew. Look for the rule or table that already exists, or put the new one in its own file under src/semantic/."; exit 1; }
+
 test: build
 	@ctest --test-dir $(BUILD_DIR) --output-on-failure
 

@@ -175,6 +175,10 @@ jobs:
       - name: Check type-name comparisons
         run: make check-type-names
 
+      # The type checker may only get smaller (limits in the Makefile).
+      - name: Check the type checker's size
+        run: make check-checker-size
+
   vim-runtime:
     needs: changes
     if: needs.changes.outputs.vim == 'true'

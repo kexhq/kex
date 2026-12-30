@@ -49,6 +49,7 @@ src/semantic/analyzer.cxx 10
 src/semantic/backend_table.cxx 3
 src/semantic/collect_pass.cxx 1
 src/semantic/completion_at.cxx 1
+src/semantic/constructors.cxx 1
 src/semantic/declaration_validator.cxx 1
 src/semantic/declared_type.hxx 1
 src/semantic/imported_interfaces.hxx 16
@@ -59,8 +60,8 @@ src/semantic/resolve_core.cxx 11
 src/semantic/resolve_core.hxx 2
 src/semantic/symbol_queries.cxx 9
 src/semantic/type_unions.cxx 3
-src/semantic/typechecker.cxx 128
-src/semantic/typechecker_expr.cxx 133
+src/semantic/typechecker.cxx 106
+src/semantic/typechecker_expr.cxx 131
 src/semantic/typechecker_internal.hxx 2
 src/semantic/typechecker_intrinsics.cxx 7
 src/semantic/types.cxx 2
