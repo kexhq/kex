@@ -274,6 +274,7 @@ add_library(kex_lib
     src/semantic/make_owners.cxx
     src/semantic/make_value_test.cxx
     src/semantic/types.cxx
+    src/semantic/undefined_codes.cxx
     src/semantic/traits.cxx
     src/semantic/typechecker.cxx
     src/semantic/typechecker_unify.cxx

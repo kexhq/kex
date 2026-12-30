@@ -192,7 +192,8 @@ tey install .             put this package's install: true targets on PATH
   `console(init: "config/console.init")`.
 - Plain `kex` still works on one file, but it does not know about `src/`.
   Tell it: `kex -C --source-root src src/main.kex`.
-- `tey.lock` records the exact versions resolved. Keep it in version control.
+- `tey.lock` records the exact versions resolved and the plugins you approved. Keep it in
+  version control. `tey install` keeps them; only `tey update` moves a version that still fits.
   `ebin/` is build output and is ignored.
 
 ## Dependencies
@@ -213,6 +214,8 @@ The tag is the release: `~> 0.1` takes the newest `0.1.x` among the
 repository's tags. `tey add` picks the newest stable release by itself, and the
 default branch only when there is none; `--tag`, `--branch` and `--ref` pin
 something else.
+To release a package of your own, tag it with its version (`v0.1.0`). The package
+`changesets` (https://github.com/kexhq/changesets) can do it, with a changelog.
 After `tey install`, the dependency's modules are used like your own:
 `using Textkit`. `tey update` re-resolves, and `tey list` shows what is locked.
 

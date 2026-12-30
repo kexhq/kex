@@ -168,6 +168,15 @@ is optional as far as Tey is concerned (it strips one when parsing), but be
 consistent inside one repository. Pre-release identifiers — `v0.2.0-rc.1` —
 parse and sort below their release, and a version range never resolves to one.
 
+### Release with changesets
+
+The [changesets](https://github.com/kexhq/changesets) package can do the release for
+you. Each pull request says what it changes, in a small file. From these, a GitHub
+workflow opens a pull request with the new version and the changelog. When you merge
+that, it creates the tag and the GitHub release. You can also run each step yourself.
+
+`tey new` doesn't add it. If you want it, its README says how.
+
 ## Depend on it
 
 In the consuming package:
@@ -198,6 +207,11 @@ The manifest keeps the QUESTION (`~> 0.1`) and the lockfile keeps the ANSWER
 (`v0.1.1`, at that exact commit, with a digest over its tree). A build is
 therefore exact while the constraint stays open: re-running `tey update` picks
 up `v0.1.2` when it exists, and nothing else moves until it does.
+
+`tey install` keeps the locked versions, also when you change `package.kex` or use
+another Kex or Erlang. It only resolves a package again when its locked version doesn't
+fit anymore. The approvals of plugins stay too, until a plugin asks for something else.
+So commit `tey.lock`, and plain `tey install` works in CI.
 
 Then in the source:
 
