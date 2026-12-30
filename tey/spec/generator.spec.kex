@@ -12,6 +12,13 @@ describe("Tey.Generator protocol") do
                           DeleteFile("old.yml")])
   end
 
+  it("reads what a generator says, without what would drive the terminal") do
+    let said = Tey.Generator.message("{\"version\": 1, \"operations\": [], \"message\": \"Next:\\n  tey \\u001b[2Jserver\\n\"}")
+    Assert.equal(said, "Next:\n  tey [2Jserver")
+    Assert.equal(Tey.Generator.message("{\"version\": 1, \"operations\": []}"), "")
+    Assert.equal(Tey.Generator.message("{\"version\": 1, \"operations\": [], \"message\": 4}"), "")
+  end
+
   it("rejects unknown versions and operations") do
     let version: [Operation] or! String = Tey.Generator.decode(`
       {"version": 2, "operations": []}

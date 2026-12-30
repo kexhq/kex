@@ -2098,6 +2098,8 @@ private do
     let answer = result.stdout.lines.reject { |line| line.trim == "" }.last.or("")
     let operations = Tey.Generator.decode(answer).try
     Tey.Generator.apply(operations, context.workspaceRoot, flags.contains?("force")).try
+    let message = Tey.Generator.message(answer)
+    IO.printLine("\n${message}") if !message.empty?
     return Ok(0)
   end
 
