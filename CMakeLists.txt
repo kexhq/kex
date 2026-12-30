@@ -271,6 +271,7 @@ add_library(kex_lib
     src/semantic/declaration_validator.cxx
     src/semantic/receiver_conflicts.cxx
     src/semantic/types.cxx
+    src/semantic/undefined_codes.cxx
     src/semantic/traits.cxx
     src/semantic/typechecker.cxx
     src/semantic/typechecker_unify.cxx

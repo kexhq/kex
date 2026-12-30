@@ -9,6 +9,7 @@
 #include "traits.hxx"
 #include "type_test.hxx"
 #include "types.hxx"
+#include "undefined_codes.hxx"
 #include <algorithm>
 #include <deque>
 #include <functional>
@@ -713,8 +714,8 @@ private:
     auto reportUnreachableConstructor(
         const std::string& name, const std::string& declaring, const SourceLocation& at) -> void;
     // A name nothing in scope declares: the one report of it, for every
-    // consumer of the check (`what` is "name", "function", "variable"...).
-    auto reportUndefined(const std::string& what, const std::string& name, const SourceLocation& at)
+    // consumer of the check.
+    auto reportUndefined(UndefinedKind kind, const std::string& name, const SourceLocation& at)
         -> void;
     // Whether a free function of the program named `name` is in reach here.
     auto bareFunctionReachable(const std::string& name) const -> bool;
@@ -1719,8 +1720,9 @@ private:
     std::unordered_map<std::string, std::string> m_fileLocalTopLevel;
     // Reports a bare `name` no scope binds that only another file's top level
     // declares; false when it is not one.
-    auto reportOtherFilesTopLevel(
-        const std::string& what, const std::string& name, const SourceLocation& at) -> bool;
+    auto
+    reportOtherFilesTopLevel(UndefinedKind kind, const std::string& name, const SourceLocation& at)
+        -> bool;
     // What recordNames keeps (setRecordsNames).
     bool m_recordsNames = false;
     // For tooling (setRecordsNames): where each local a name uses is bound,
@@ -2600,7 +2602,7 @@ private:
     // Reports the bare `name` that names only `candidates` out of reach:
     // "`Parsing.Input` is not imported here", or the list of them.
     auto reportUnreachedName(
-        const std::string& what,
+        UndefinedKind kind,
         const std::string& name,
         const std::vector<std::string>& candidates,
         const SourceLocation& at) -> void;

@@ -7316,7 +7316,7 @@ auto TypeChecker::resolveTypeExprNode(
                                      {"module", kex::mangle::scopeOf(reach.unreached.front())}});
                             } else {
                                 reportUnreachedName(
-                                    "constructor or type", last, reach.unreached,
+                                    UndefinedKind::ConstructorOrType, last, reach.unreached,
                                     typeExpr.location);
                             }
                         }
@@ -7843,7 +7843,7 @@ auto TypeChecker::checkPatternConstructorOwner(const ast::Pattern& pattern, cons
             if (written.module.empty() && ctorName.size() > 1 && !namesKnownType(ctorName) &&
                 builtinType(ctorName) == nullptr && !isTrait(ctorName) &&
                 !constructorArityInScope(ctorName) && !bareTypeDeclared(ctorName)) {
-                reportUndefined("constructor or type", ctorName, pattern.location);
+                reportUndefined(UndefinedKind::ConstructorOrType, ctorName, pattern.location);
             }
             return;
         }
@@ -13442,68 +13442,13 @@ auto TypeChecker::recordNames(const ast::Expr& expr) -> void {
     m_nameUses[&expr] = context;
 }
 
-namespace {
-// The codes of an undefined name, one set per kind of name a caller says
-// it looked for ("function", "variable", ...).
-struct UndefinedCodes {
-    diag::Code plain;
-    diag::Code hint;
-    diag::Code notImported;
-    diag::Code privateTo;
-    diag::Code notVisible;
-    diag::Code fileLocal;
-};
-
-auto undefinedCodes(const std::string& what) -> const UndefinedCodes& {
-    using C = diag::Code;
-    static const UndefinedCodes name{
-        C::UndefinedName,        C::UndefinedNameHint,       C::UndefinedNameNotImported,
-        C::UndefinedNamePrivate, C::UndefinedNameNotVisible, C::UndefinedNameFileLocal};
-    static const UndefinedCodes constructorOrType{
-        C::UndefinedConstructorOrType,
-        C::UndefinedConstructorOrTypeHint,
-        C::UndefinedConstructorOrTypeNotImported,
-        C::UndefinedConstructorOrTypePrivate,
-        C::UndefinedConstructorOrTypeNotVisible,
-        C::UndefinedConstructorOrTypeFileLocal};
-    static const UndefinedCodes variable{C::UndefinedVariable,
-                                         C::UndefinedVariableHint,
-                                         C::UndefinedVariableNotImported,
-                                         C::UndefinedVariablePrivate,
-                                         C::UndefinedVariableNotVisible,
-                                         C::UndefinedNameFileLocal};
-    static const UndefinedCodes function{C::UndefinedFunction,
-                                         C::UndefinedFunctionHint,
-                                         C::UndefinedFunctionNotImported,
-                                         C::UndefinedFunctionPrivate,
-                                         C::UndefinedFunctionNotVisible,
-                                         C::UndefinedFunctionFileLocal};
-    static const UndefinedCodes tag{
-        C::UndefinedTag,        C::UndefinedTagHint,       C::UndefinedTagNotImported,
-        C::UndefinedTagPrivate, C::UndefinedTagNotVisible, C::UndefinedNameFileLocal};
-    if (what == "constructor or type") {
-        return constructorOrType;
-    }
-    if (what == "variable") {
-        return variable;
-    }
-    if (what == "function") {
-        return function;
-    }
-    if (what == "tag") {
-        return tag;
-    }
-    return name;
-}
-} // namespace
-
 auto TypeChecker::reportOtherFilesTopLevel(
-    const std::string& what, const std::string& name, const SourceLocation& at) -> bool {
+    UndefinedKind kind, const std::string& name, const SourceLocation& at) -> bool {
     const auto found = m_fileLocalTopLevel.find(name);
     if (found == m_fileLocalTopLevel.end() || found->second == at.file || lookupVar(name)) {
         return false;
     }
-    const auto code = undefinedCodes(what).fileLocal;
+    const auto code = undefinedCodes(kind).fileLocal;
     diag::Args args = {
         {"name", name}, {"file", std::filesystem::path(found->second).filename().string()}};
     const auto key = std::string(at.file) + ':' + std::to_string(at.line) + ':' +
@@ -13890,7 +13835,7 @@ auto TypeChecker::bareNameDeclared(const std::string& name) const -> bool {
 }
 
 auto TypeChecker::reportUndefined(
-    const std::string& what, const std::string& name, const SourceLocation& at) -> void {
+    UndefinedKind kind, const std::string& name, const SourceLocation& at) -> void {
     // The names in reach, nearest scope first, then the program's own.
     std::vector<std::string> candidates;
     for (auto scope = m_scopeStack.rbegin(); scope != m_scopeStack.rend(); ++scope) {
@@ -13908,7 +13853,7 @@ auto TypeChecker::reportUndefined(
     std::sort(declared.begin(), declared.end());
     candidates.insert(candidates.end(), declared.begin(), declared.end());
     std::erase(candidates, name);
-    const auto& codes = undefinedCodes(what);
+    const auto& codes = undefinedCodes(kind);
     // A module declares it, but not where this can see: name that module
     // rather than guess at a spelling.
     std::vector<Signature> visible;
@@ -13936,11 +13881,11 @@ auto TypeChecker::reportUndefined(
 }
 
 auto TypeChecker::reportUnreachedName(
-    const std::string& what,
+    UndefinedKind kind,
     const std::string& name,
     const std::vector<std::string>& candidates,
     const SourceLocation& at) -> void {
-    const auto& codes = undefinedCodes(what);
+    const auto& codes = undefinedCodes(kind);
     if (candidates.size() == 1) {
         error(
             codes.notImported, at,
@@ -14018,7 +13963,7 @@ auto TypeChecker::reportUnreachedType(
             {{"name", name.parts.front()}, {"module", kex::mangle::scopeOf(unreached.front())}});
         return true;
     }
-    reportUnreachedName("constructor or type", name.parts.front(), unreached, at);
+    reportUnreachedName(UndefinedKind::ConstructorOrType, name.parts.front(), unreached, at);
     return true;
 }
 

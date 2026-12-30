@@ -876,7 +876,7 @@ auto TypeChecker::inferBlockAt(const ast::Expr& blockExpr, const std::vector<Typ
             !m_receiverSignatures.contains(ce->name) &&
             !m_importedInterfaces->receiverFunctions.count(ce->name) &&
             importedCandidateSignatures(ce->name).empty() && !captureNameKnown(ce->name)) {
-            reportUndefined("function", ce->name, blockExpr.location);
+            reportUndefined(UndefinedKind::Function, ce->name, blockExpr.location);
             return Type::func(std::move(paramTypes), Type::unknown());
         }
         std::vector<Signature> visible;
@@ -1263,7 +1263,7 @@ auto TypeChecker::inferExpr(const ast::Expr& expr) -> TypePtr {
             } else if constexpr (std::is_same_v<T, ast::AtomLiteral>) {
                 return Type::atom();
             } else if constexpr (std::is_same_v<T, ast::Identifier>) {
-                if (reportOtherFilesTopLevel("name", node.name, expr.location)) {
+                if (reportOtherFilesTopLevel(UndefinedKind::Name, node.name, expr.location)) {
                     return Type::unknown();
                 }
                 if (rescueCannotSee(node.name, expr.location)) {
@@ -1357,7 +1357,7 @@ auto TypeChecker::inferExpr(const ast::Expr& expr) -> TypePtr {
                 if (!boundLocally &&
                     (!type || std::holds_alternative<UnknownType>(resolve(type)->kind)) &&
                     !bareFunctionReachable(node.name) && privateElsewhere(node.name)) {
-                    reportUndefined("name", node.name, expr.location);
+                    reportUndefined(UndefinedKind::Name, node.name, expr.location);
                     return Type::unknown();
                 }
                 // A sibling function of the `make` block being checked, named
@@ -1394,13 +1394,14 @@ auto TypeChecker::inferExpr(const ast::Expr& expr) -> TypePtr {
                     } else if (
                         node.name != "_" && !bareNameDeclared(node.name) &&
                         !m_referencedConstants.contains(&expr)) {
-                        reportUndefined("name", node.name, expr.location);
+                        reportUndefined(UndefinedKind::Name, node.name, expr.location);
                     }
                     return Type::unknown();
                 }
                 return type;
             } else if constexpr (std::is_same_v<T, ast::UpperIdentifier>) {
-                if (reportOtherFilesTopLevel("constructor or type", node.name, expr.location)) {
+                if (reportOtherFilesTopLevel(
+                        UndefinedKind::ConstructorOrType, node.name, expr.location)) {
                     return Type::unknown();
                 }
                 if (auto constant = constantDeclaration(node.name); !constant.empty()) {
@@ -1502,7 +1503,7 @@ auto TypeChecker::inferExpr(const ast::Expr& expr) -> TypePtr {
                 }
                 if (!reportConstructorOutOfScope(node.name, expr.location) &&
                     !bareNameDeclared(node.name)) {
-                    reportUndefined("constructor or type", node.name, expr.location);
+                    reportUndefined(UndefinedKind::ConstructorOrType, node.name, expr.location);
                 }
                 return Type::unknown();
             } else if constexpr (std::is_same_v<T, ast::WithExpr>) {
@@ -1752,7 +1753,7 @@ auto TypeChecker::inferExpr(const ast::Expr& expr) -> TypePtr {
                 else if (node.name == "new" && m_inMakeBlock && m_currentMakeType) {
                     m_assignmentTargetTypes[&expr] = m_currentMakeType;
                 } else if (node.name != "new" && !m_topLevelValueNames.contains(node.name)) {
-                    reportUndefined("variable", node.name, expr.location);
+                    reportUndefined(UndefinedKind::Variable, node.name, expr.location);
                 }
                 if (const auto* binding = varType ? bindingOf(node.name) : nullptr;
                     binding && !binding->isVar) {
@@ -2278,7 +2279,7 @@ auto TypeChecker::inferExpr(const ast::Expr& expr) -> TypePtr {
                 // Declared by a merged dependency's file outside its module:
                 // that file's own name, undefined here as it is where the file
                 // is compiled apart.
-                if (reportOtherFilesTopLevel("function", node.name, expr.location)) {
+                if (reportOtherFilesTopLevel(UndefinedKind::Function, node.name, expr.location)) {
                     return Type::unknown();
                 }
                 if (auto constructed = constructorResultType(node.name, argTypes)) {
@@ -4753,7 +4754,7 @@ auto TypeChecker::inferExpr(const ast::Expr& expr) -> TypePtr {
                     if (candidates.empty() && m_importedInterfaces && !node.name.empty() &&
                         std::islower(static_cast<unsigned char>(node.name.front())) &&
                         !lookupVar(node.name) && !bareNameDeclared(node.name)) {
-                        reportUndefined("function", node.name, expr.location);
+                        reportUndefined(UndefinedKind::Function, node.name, expr.location);
                     }
                     // `~hello.matches?` with `hello` a String: the capture is of
                     // `hello`, which no function answers, and the call after it
@@ -10383,7 +10384,9 @@ auto TypeChecker::checkCallCore(
         if (!isDotCall && callExpr && m_importedInterfaces && !kex::mangle::hasScope(name) &&
             !lookupVar(name) && !bareNameDeclared(name)) {
             reportUndefined(
-                std::holds_alternative<ast::TaggedLiteral>(callExpr->kind) ? "tag" : "function",
+                std::holds_alternative<ast::TaggedLiteral>(callExpr->kind)
+                    ? UndefinedKind::Tag
+                    : UndefinedKind::Function,
                 name, loc);
         }
         // A function called through a type's name (`Match.name`), the type
