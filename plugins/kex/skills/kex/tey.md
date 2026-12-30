@@ -213,6 +213,8 @@ The tag is the release: `~> 0.1` takes the newest `0.1.x` among the
 repository's tags. `tey add` picks the newest stable release by itself, and the
 default branch only when there is none; `--tag`, `--branch` and `--ref` pin
 something else.
+To release a package of your own, tag it with its version (`v0.1.0`). The package
+`changesets` (https://github.com/kexhq/changesets) can do it, with a changelog.
 After `tey install`, the dependency's modules are used like your own:
 `using Textkit`. `tey update` re-resolves, and `tey list` shows what is locked.
 

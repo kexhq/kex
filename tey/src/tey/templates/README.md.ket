@@ -52,6 +52,9 @@ git tag v0.1.0 && git push origin v0.1.0
 
 Keep the tag in step with `version` in `package.kex`.
 
+The [changesets](https://github.com/kexhq/changesets) package can do this for you, and
+write the changelog and the release notes too.
+
 <% end %>
 ## Your own commands
 

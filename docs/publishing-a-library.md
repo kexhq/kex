@@ -168,6 +168,15 @@ is optional as far as Tey is concerned (it strips one when parsing), but be
 consistent inside one repository. Pre-release identifiers — `v0.2.0-rc.1` —
 parse and sort below their release, and a version range never resolves to one.
 
+### Release with changesets
+
+The [changesets](https://github.com/kexhq/changesets) package can do the release for
+you. Each pull request says what it changes, in a small file. From these, a GitHub
+workflow opens a pull request with the new version and the changelog. When you merge
+that, it creates the tag and the GitHub release. You can also run each step yourself.
+
+`tey new` doesn't add it. If you want it, its README says how.
+
 ## Depend on it
 
 In the consuming package:
