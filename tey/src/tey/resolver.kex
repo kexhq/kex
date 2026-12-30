@@ -27,8 +27,11 @@ end
 # Resolves the workspace like +resolveWorkspace+, with toolchain information
 # the caller already has. The compiler's +--info+ is then queried only once
 # per install or resolve.
-foul resolveWorkspaceWithInfo(context: Context,
-                              toolchain: Tey.Toolchain.ToolchainInfo) -> LockState or! String do
+#
+# A Git dependency keeps the commit it has in +locked+ while the manifests
+# still ask for it. Without +locked+, everything gets its newest version.
+foul resolveWorkspaceWithInfo(context: Context, toolchain: Tey.Toolchain.ToolchainInfo,
+                              locked: [Tey.Lockfile.Dependency] = []) -> LockState or! String do
   let incompatible = context.members.filter do |member|
     let manifest: ManifestPackage = member.memberManifest
     !Tey.Semver.satisfies?(Tey.Semver.release(toolchain.version),
@@ -80,8 +83,8 @@ foul resolveWorkspaceWithInfo(context: Context,
       _ => false
     end
   end
-  let resolved = Tey.Resolver.resolveDependencies(external, []).try
-  let snapshots = Tey.Resolver.resolvePathDependencies(context.members).try
+  let resolved = Tey.Resolver.resolveDependencies(external, locked).try
+  let snapshots = Tey.Resolver.resolvePathDependencies(context.members, locked).try
   let workspacePackages = context.members.map do |member|
     let manifest: ManifestPackage = member.memberManifest
     Tey.Lockfile.Dependency {
@@ -98,7 +101,7 @@ foul resolveWorkspaceWithInfo(context: Context,
   let requirement = requirements.reduce("") do |combined, wanted|
     Tey.Semver.intersect(combined, wanted)
   end
-  let locked = Tey.Resolver.uniqueDependencies(
+  let packages = Tey.Resolver.uniqueDependencies(
     [...workspacePackages, ...snapshots, ...resolved], []).try
   return Ok(LockState {
     kexRequirement: requirement,
@@ -107,7 +110,7 @@ foul resolveWorkspaceWithInfo(context: Context,
     otpRelease: toolchain.reportedRuntimeOtpFloor.or(0),
     workspaceMembers: Tey.Resolver.workspaceMemberMap(context),
     manifestFingerprint: Tey.Resolver.fingerprint(context),
-    lockedDependencies: locked
+    lockedDependencies: packages
   })
 end
 
@@ -173,6 +176,26 @@ let chooseFromTags(name: String, tags: [String],
     Just(version) => return matching.find do |tag|
       Tey.Semver.versionOf(tag) == version
     end.to(Result, "no tag of ${name} satisfies `${requested}`")
+  end
+end
+
+# Returns the entry of +locked+ that is what +dependency+ asks for: from the
+# same repository, and at the same branch or ref, or at a tag in its range.
+let lockedFor(dependency: Tey.Manifest.Dependency,
+              locked: [Tey.Lockfile.Dependency]) -> Tey.Lockfile.Dependency? do
+  match dependency.manifestSource do
+    GitSource(git, selector, requested, subdir) => locked.find do |entry|
+      let ranged? = selector == "tag" && Tey.Semver.range?(requested)
+      let wanted? = if ranged?
+        Tey.Semver.satisfies?(Tey.Semver.versionOf(entry.resolved), requested)
+      else
+        # A tag without a message is locked with its full name.
+        [requested, "refs/tags/${requested}"].contains?(entry.resolved)
+      end
+      let same? = entry.name == dependency.manifestName && entry.source == "git" && entry.git == git
+      same? && wanted? && (subdir == "" || entry.subdir == subdir)
+    end
+    _ => None
   end
 end
 
@@ -264,7 +287,8 @@ private do
     return "git:${git}|${selector}|${requested}|${subdir}"
   end
 
-  foul resolvePathDependencies(members: [Member]) -> [Tey.Lockfile.Dependency] or! String do
+  foul resolvePathDependencies(members: [Member],
+                               locked: [Tey.Lockfile.Dependency]) -> [Tey.Lockfile.Dependency] or! String do
     return Ok([]) if members.empty?
     let [member | _] = members
     let paths = member.memberManifest.manifestDependencies.filter do |dependency|
@@ -273,18 +297,18 @@ private do
         _ => false
       end
     end
-    let current = Tey.Resolver.resolvePaths(paths, member.memberRoot).try
-    let rest = Tey.Resolver.resolvePathDependencies(members.drop(1)).try
+    let current = Tey.Resolver.resolvePaths(paths, member.memberRoot, locked).try
+    let rest = Tey.Resolver.resolvePathDependencies(members.drop(1), locked).try
     return Ok([...current, ...rest])
   end
 
-  foul resolvePaths(dependencies: [Tey.Manifest.Dependency],
-                    declaringRoot: String) -> [Tey.Lockfile.Dependency] or! String do
+  foul resolvePaths(dependencies: [Tey.Manifest.Dependency], declaringRoot: String,
+                    locked: [Tey.Lockfile.Dependency]) -> [Tey.Lockfile.Dependency] or! String do
     return Ok([]) if dependencies.empty?
     let [dependency | _] = dependencies
     let path = match dependency.manifestSource do
       PathSource(value) => value
-      _ => return Tey.Resolver.resolvePaths(dependencies.drop(1), declaringRoot)
+      _ => return Tey.Resolver.resolvePaths(dependencies.drop(1), declaringRoot, locked)
     end
     let snapshot = Tey.Snapshot.create(dependency.manifestName, path,
                                        declaringRoot).try
@@ -304,9 +328,9 @@ private do
     let childGit = manifest.manifestDependencies.filter do |child|
       match child.manifestSource do GitSource(_, _, _, _) => true _ => false end
     end
-    let nestedPaths = Tey.Resolver.resolvePaths(childPaths, sourceRoot).try
-    let nestedGit = Tey.Resolver.resolveDependencies(childGit, []).try
-    let rest = Tey.Resolver.resolvePaths(dependencies.drop(1), declaringRoot).try
+    let nestedPaths = Tey.Resolver.resolvePaths(childPaths, sourceRoot, locked).try
+    let nestedGit = Tey.Resolver.resolveDependencies(childGit, locked).try
+    let rest = Tey.Resolver.resolvePaths(dependencies.drop(1), declaringRoot, locked).try
     return Ok([withGroups, ...nestedPaths, ...nestedGit, ...rest])
   end
 
@@ -365,8 +389,11 @@ private do
   #
   # Breadth first, the shortest path to a package is the one that resolves
   # it, so "required by" in an error names the nearest requirer.
+  #
+  # A package in `locked` keeps its commit if that still fits. When a later
+  # constraint rules it out, everything is resolved again without that one.
   foul resolveDependencies(direct: [Tey.Manifest.Dependency],
-                          _unused: [Tey.Lockfile.Dependency]) -> [Tey.Lockfile.Dependency] or! String do
+                          locked: [Tey.Lockfile.Dependency]) -> [Tey.Lockfile.Dependency] or! String do
     var queue = direct.map { |dependency| (dependency, "this package") }
     var resolved : [Tey.Lockfile.Dependency] = []
     var seen : [String] = []
@@ -420,10 +447,12 @@ private do
         end
         let met = Tey.Semver.satisfies?(Tey.Semver.versionOf(pinnedRef), combined)
         if checkable && !met
+          let others = locked.reject { |entry| entry.name == name }
+          return Tey.Resolver.resolveDependencies(direct, others) if others.count < locked.count
           return Error("cannot satisfy every constraint on `${name}`: ${combined}, asked by ${origin[name].or("?")} and ${requiredBy}, but it resolved to ${pinnedRef}")
         end
       else
-        let entry = match Tey.Resolver.resolveDependency(dependency) do
+        let entry = match Tey.Resolver.resolveDependency(dependency, locked) do
           Error(error) => return Error("${error} (required by ${requiredBy})")
           Ok(value) => value
         end
@@ -462,7 +491,18 @@ private do
     end
   end
 
-  foul resolveDependency(dependency: Tey.Manifest.Dependency) -> Tey.Lockfile.Dependency or! String do
+  # Returns the tag, branch or ref to use for a dependency, and its commit now.
+  foul newestPin(name: String, git: String, selector: String,
+                 requested: String) -> (String, String) or! String do
+    # A range is resolved HERE, not pinned: the manifest keeps the question
+    # (`~> 0.2`) and the lockfile records the answer (`v0.2.1`), so the same
+    # manifest can pick up a compatible release while a build stays exact.
+    let wanted = Tey.Resolver.chooseTag(name, git, selector, requested).try
+    return Tey.Git.pinRef(git, selector, wanted)
+  end
+
+  foul resolveDependency(dependency: Tey.Manifest.Dependency,
+                         locked: [Tey.Lockfile.Dependency]) -> Tey.Lockfile.Dependency or! String do
     let manifestName = dependency.manifestName
     let manifestGroups = dependency.manifestGroups
     let source = match dependency.manifestSource do
@@ -474,16 +514,10 @@ private do
         return Error("path dependency `${manifestName}` requires snapshot resolution")
     end
     let (manifestGit, manifestSelector, manifestRequested, subdir) = source
-    # A range is resolved HERE, not pinned: the manifest keeps the question
-    # (`~> 0.2`) and the lockfile records the answer (`v0.2.1`), so the same
-    # manifest can pick up a compatible release while a build stays exact.
-    let wanted = match Tey.Resolver.chooseTag(manifestName, manifestGit, manifestSelector, manifestRequested) do
-      Error(error) => return Error(error)
-      Ok(value) => value
-    end
-    let (resolved, commit) = match Tey.Git.pinRef(manifestGit, manifestSelector, wanted) do
-      Error(error) => return Error(error)
-      Ok(pin) => pin
+    let pinned = Tey.Resolver.lockedFor(dependency, locked)
+    let (resolved, commit) = match pinned do
+      Just(entry) => (entry.resolved, entry.commit)
+      None => Tey.Resolver.newestPin(manifestName, manifestGit, manifestSelector, manifestRequested).try
     end
     let checkoutCandidate = Tey.Lockfile.Dependency { name: manifestName, git: manifestGit,
       resolved: resolved, commit: commit, subdir: subdir,
@@ -501,10 +535,12 @@ private do
     let candidate = Tey.Lockfile.Dependency { ...checkoutCandidate,
                                               subdir: actualSubdir }
     let path = Tey.Cache.packagePath(candidate)
-    let sha = match Tey.Git.execute(["-C", Tey.Cache.repositoryPath(candidate),
-                                     "archive", "--format=tar", "--end-of-options", commit]) do
-      Ok(result) => Digest.sha256(result.stdout)
-      Error(error) => return Error(error)
+    # A locked package keeps its hash too, so `Tey.Cache.verify` still compares
+    # the checkout with the one that was locked.
+    let sha = match pinned do
+      Just(entry) => entry.sha256
+      None => Tey.Git.execute(["-C", Tey.Cache.repositoryPath(candidate), "archive", "--format=tar",
+                               "--end-of-options", commit]).map { |result| Digest.sha256(result.stdout) }.try
     end
     let manifest = match FS.File.read(FS.Path.join(path, "package.kex")) do
       Error(_) => return Error("git dependency `${manifestName}` has no package.kex at `${subdir}`")

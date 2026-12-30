@@ -145,7 +145,7 @@ foul installDependencies(context: Context, without: String,
     external && included
   end
   Tey.Commands.fetchAll(wanted).try
-  let approvedState = Tey.Commands.approvePluginsWith(context, state, approveAll?).try
+  let approvedState = Tey.Commands.approvePluginsWith(context, state, approveAll?, without).try
   Tey.Commands.publishLock(FS.Path.join(context.workspaceRoot, "tey.lock"),
                            approvedState).try
   let externalCount = state.lockedDependencies.filter do |dependency|
@@ -586,6 +586,45 @@ let lockReusable?(state: LockState, manifestFingerprint: String,
           state.otpRelease == toolchain.reportedRuntimeOtpFloor.or(0))
 end
 
+# Returns the lock for a workspace whose manifests, Kex or Erlang are not those
+# of +previous+ anymore. It is resolved again, but keeps every version that
+# still fits, and the approvals. Only +tey update+ moves those.
+foul refreshLock(context: Context, previous: LockState,
+                 toolchain: Tey.Toolchain.ToolchainInfo) -> LockState or! String do
+  let resolved = Tey.Resolver.resolveWorkspaceWithInfo(context, toolchain, previous.lockedDependencies).try
+  return Ok(LockState { ...resolved, pluginApprovals: previous.pluginApprovals })
+end
+
+# Returns the lock with the approvals of the plugins it needs, after asking for
+# those that are missing. +approveAll?+ is +--approve-plugins+: it grants them,
+# saying which, instead of asking. Plugins of the group +without+ are not asked
+# about, and keep the approval they have.
+foul approvePluginsWith(context: Context, state: LockState, approveAll?: Bool,
+                        without: String = "") -> LockState or! String do
+  let bindings = Tey.Commands.directPluginBindings(Tey.Commands.withoutGroup(context, without), state).try
+  let incompatible = bindings.filter do |binding|
+    !Tey.Semver.satisfies?(Tey.Version.number,
+                         binding.declaration.pluginTeyRequirement)
+  end
+  if !incompatible.empty?
+    let details = incompatible.map do |binding|
+      let declaration = binding.declaration
+      "${binding.approvalKey} requires Tey ${declaration.pluginTeyRequirement}"
+    end
+    return Error("plugin interfaces are incompatible with Tey ${Tey.Version.number}: ${details.join(", ")}")
+  end
+  let valid = Tey.Plugin.validBindingApprovals(bindings,
+                                               state.pluginApprovals)
+  let missing = Tey.Plugin.missingBindingApprovals(bindings, valid)
+  let kept = without == "" then valid else Tey.Commands.otherApprovals(bindings, state.pluginApprovals, valid)
+  let approvals = if approveAll?
+    Tey.Commands.grantApprovals(missing, kept)
+  else
+    Tey.Commands.requestApprovals(missing, kept).try
+  end
+  return Ok(LockState { ...state, pluginApprovals: approvals })
+end
+
 let validateUpdateName(members: [Member], name: String) -> Void or! String do
   return Error("workspace has no direct dependency named `${name}`") if members.empty?
   let [member | _] = members
@@ -796,9 +835,10 @@ foul dependencyRootsAt(start: String) -> [String] do
         Tey.Cache.packagePath(dependency)
       end
     end
-    let own = Tey.Commands.ownRootsAt(packageRoot)
-    roots = [...roots, ...own]
-    missing.push!(Tey.Lockfile.dependencyName(dependency)) if own.empty?
+    roots = [...roots, ...Tey.Commands.ownRootsAt(packageRoot)]
+    # Not "has no source folder": a package can be there only for its commands
+    # or its own dependencies.
+    missing.push!(Tey.Lockfile.dependencyName(dependency)) if !FS.Directory.directory?(packageRoot)
     ()
   end
   if !missing.empty?
@@ -1634,6 +1674,7 @@ private do
     })
   end
 
+  # The lock an install works from: the one that is there if nothing changed.
   foul installLock(context: Context) -> LockState or! String do
     let toolchain = Tey.Toolchain.activeInfo.try
     let path = FS.Path.join(context.workspaceRoot, "tey.lock")
@@ -1641,11 +1682,10 @@ private do
       Error(_) => return Tey.Resolver.resolveWorkspaceWithInfo(context, toolchain)
       Ok(text) => match Tey.Lockfile.decode(text) do
         Error(error) => return Error(error)
-        Ok(state) => do
+        Ok(previous) => do
           let current = Tey.Resolver.fingerprint(context)
-          return Ok(state) if Tey.Commands.lockReusable?(state, current,
-                                                         toolchain)
-          return Tey.Resolver.resolveWorkspaceWithInfo(context, toolchain)
+          return Ok(previous) if Tey.Commands.lockReusable?(previous, current, toolchain)
+          return Tey.Commands.refreshLock(context, previous, toolchain)
         end
       end
     end
@@ -1667,31 +1707,25 @@ private do
     return Tey.Commands.approvePluginsWith(context, state, false)
   end
 
-  # `approveAll?` is `--approve-plugins`: grant every approval that is
-  # missing, saying which, instead of asking.
-  foul approvePluginsWith(context: Context, state: LockState,
-                          approveAll?: Bool) -> LockState or! String do
-    let bindings = Tey.Commands.directPluginBindings(context, state).try
-    let incompatible = bindings.filter do |binding|
-      !Tey.Semver.satisfies?(Tey.Version.number,
-                           binding.declaration.pluginTeyRequirement)
+  # The workspace as it is without the dependencies of `group`.
+  let withoutGroup(context: Context, group: String) -> Context do
+    return context if group == ""
+    let members = context.members.map do |member|
+      let manifest: ManifestPackage = member.memberManifest
+      let used = manifest.manifestDependencies.reject { |dependency| dependency.manifestGroups.contains?(group) }
+      Member { ...member, memberManifest: ManifestPackage { ...manifest, manifestDependencies: used } }
     end
-    if !incompatible.empty?
-      let details = incompatible.map do |binding|
-        let declaration = binding.declaration
-        "${binding.approvalKey} requires Tey ${declaration.pluginTeyRequirement}"
-      end
-      return Error("plugin interfaces are incompatible with Tey ${Tey.Version.number}: ${details.join(", ")}")
+    return Context { ...context, members }
+  end
+
+  # `valid`, and the `approvals` of plugins that are not in `bindings`.
+  let otherApprovals(bindings: [Binding], approvals: {String: String},
+                     valid: {String: String}) -> {String: String} do
+    return approvals.entries.reduce(valid) do |kept, entry|
+      let (key, fingerprint) = entry
+      let bound? = bindings.any? { |binding| binding.approvalKey == "${key}" }
+      bound? then kept else kept.put("${key}", fingerprint)
     end
-    let valid = Tey.Plugin.validBindingApprovals(bindings,
-                                                 state.pluginApprovals)
-    let missing = Tey.Plugin.missingBindingApprovals(bindings, valid)
-    let approvals = if approveAll?
-      Tey.Commands.grantApprovals(missing, valid)
-    else
-      Tey.Commands.requestApprovals(missing, valid).try
-    end
-    return Ok(LockState { ...state, pluginApprovals: approvals })
   end
 
   foul grantApprovals(bindings: [Binding], approvals: {String: String}) -> {String: String} do
