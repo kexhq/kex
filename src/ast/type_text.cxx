@@ -6,16 +6,16 @@
 namespace kex::ast {
 
 auto typeText(const TypeExpr& type, TypeSpelling spelling) -> std::string {
-    const bool dispatch = spelling == TypeSpelling::Dispatch;
+    const bool dispatch = spelling != TypeSpelling::Source;
     const std::string missing = dispatch ? "Any" : "?";
     const auto text = [&](const TypeExprPtr& inner) {
         return inner ? typeText(*inner, spelling) : missing;
     };
     const auto name = [&](const TypeName& written) {
-        if (!dispatch) {
-            return written.dotted();
+        if (dispatch && written.parts.empty()) {
+            return std::string("Any");
         }
-        return written.parts.empty() ? std::string("Any") : written.parts.back();
+        return spelling == TypeSpelling::Dispatch ? written.parts.back() : written.dotted();
     };
     const auto joined = [&](const std::vector<TypeExprPtr>& types) {
         std::string out;

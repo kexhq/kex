@@ -58,7 +58,7 @@ struct Signature {
     std::string declaringModule;
     // For one known only through an imported interface: the function of
     // its own that the unit declaring it emits for this overload, when no
-    // value tells it from its siblings (`label@2`, ast::inseparableOverloads).
+    // value tells it from its siblings (`label@2`, semantic::InseparableOverloads).
     // A call the checker bound to it goes there; "" otherwise
     // (kexhq/kex#1495).
     std::string overloadFunction;

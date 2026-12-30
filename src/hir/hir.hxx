@@ -74,6 +74,9 @@ struct Answers {
     // The trait defaults each `make` block inherits (inheritedDefaultsOf).
     std::unordered_map<const ast::MakeDef*, std::vector<semantic::InheritedDefault>>
         inheritedDefaults;
+    // The overloads no value tells apart (inseparableOverloadsOf).
+    semantic::InseparableOverloads inseparableOverloads;
+    semantic::RivalFunctions rivalFunctions;
     // The types each `make` block is for, by identity (makeTargetsOf).
     std::unordered_map<const ast::MakeDef*, std::vector<std::string>> makeTargets;
     // The list patterns that take a String apart (destructuresString).
@@ -248,6 +251,17 @@ public:
     // loaded program.
     auto inheritedDefaultsOf(const ast::MakeDef& make) const
         -> const std::vector<semantic::InheritedDefault>*;
+    // The overloads of `function` no value tells apart, each its clauses in
+    // source order; null when the values choose (semantic::InseparableOverloads).
+    auto inseparableOverloadsOf(const ast::FunctionDef& function) const
+        -> const semantic::InseparableOverloads::mapped_type*;
+    // The functions of the same `make` block no value tells from `function`, or
+    // null (semantic::RivalFunctions).
+    auto rivalsOf(const ast::FunctionDef& function) const
+        -> const semantic::RivalFunctions::mapped_type*;
+    // The declared type a written type name means, by identity; "" when it
+    // names none, or for a loaded program (TypeChecker::annotatedTypes).
+    auto namedTypeOf(const ast::TypeExpr& type) const -> std::string;
     // The types a `make` block is for, each by its identity as the checker
     // resolved the target (`Units.SI.SIPrefix`; one per union member); null
     // when it has none.
@@ -282,6 +296,8 @@ private:
     const decltype(Answers::selected)* m_selected = nullptr;
     const decltype(Answers::shownThroughDistinct)* m_shownThrough = nullptr;
     const decltype(Answers::inheritedDefaults)* m_inheritedDefaults = nullptr;
+    const decltype(Answers::inseparableOverloads)* m_inseparableOverloads = nullptr;
+    const decltype(Answers::rivalFunctions)* m_rivalFunctions = nullptr;
     const decltype(Answers::stringPatterns)* m_stringPatterns = nullptr;
     const decltype(Answers::formOnlyTypePatterns)* m_formOnlyTypePatterns = nullptr;
     const decltype(Answers::constantPatterns)* m_constantPatterns = nullptr;
@@ -364,6 +380,11 @@ public:
     auto shownThroughOf(const ast::Expr& call, std::size_t index) const -> const std::string*;
     auto inheritedDefaultsOf(const ast::MakeDef& make) const
         -> const std::vector<semantic::InheritedDefault>*;
+    auto inseparableOverloadsOf(const ast::FunctionDef& function) const
+        -> const semantic::InseparableOverloads::mapped_type*;
+    auto rivalsOf(const ast::FunctionDef& function) const
+        -> const semantic::RivalFunctions::mapped_type*;
+    auto namedTypeOf(const ast::TypeExpr& type) const -> std::string;
     auto makeTargetsOf(const ast::MakeDef& make) const -> const std::vector<std::string>*;
     auto takesTrait(const ast::Param& param) const -> bool;
     auto destructuresString(const ast::Pattern& pattern) const -> bool;

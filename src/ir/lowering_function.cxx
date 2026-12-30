@@ -652,11 +652,11 @@ namespace kex::ir {
 
 auto Lowering::noteInseparableOverloads(const ast::FunctionDef& function, const std::string& symbol)
     -> void {
-    auto overloads = ast::inseparableOverloads(
-        function, [&](const ast::Param& param) { return hir->takesTrait(param); });
-    if (overloads.empty()) {
+    const auto* decided = hir->inseparableOverloadsOf(function);
+    if (!decided) {
         return;
     }
+    const auto& overloads = *decided;
     // Called at their source arity.
     for (const auto& clause : function.clauses) {
         fnTraitParams.erase(&clause);
@@ -674,7 +674,7 @@ auto Lowering::noteInseparableOverloads(const ast::FunctionDef& function, const 
             }
         }
     }
-    inseparableFunctions[&function] = {symbol, std::move(overloads)};
+    inseparableFunctions[&function] = {symbol, overloads};
 }
 
 auto Lowering::lowerInseparableOverloads(const ast::FunctionDef& function) -> std::vector<FunDef> {

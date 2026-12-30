@@ -166,7 +166,7 @@ struct Lowering {
     // their source name and arity coincide.
     std::unordered_map<std::string, std::string> freeFunctionSymbols;
     // Overloads no value can choose between (`conv(x: [Integer])` beside
-    // `conv(x: [String])`, ast::inseparableOverloads) are each emitted as a
+    // `conv(x: [String])`, semantic::InseparableOverloads) are each emitted as a
     // function of their own besides the whole function, and a call the
     // checker bound to one goes straight to it (kexhq/kex#1409). Each typed
     // clause of such an overload maps to that function's symbol.

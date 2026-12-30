@@ -560,11 +560,15 @@ auto declarationOf(const kex::ast::FunctionDef& fd, size_t clause) -> KexiDeclar
 auto inseparableOverloadSuffix(
     const kex::ast::FunctionDef& fd, size_t clause, const kex::semantic::Analyzer* analysis)
     -> std::string {
-    if (clause >= fd.clauses.size()) {
+    if (!analysis || clause >= fd.clauses.size()) {
         return {};
     }
-    const auto overloads = kex::ast::inseparableOverloads(
-        fd, [&](const kex::ast::Param& param) { return analysis && analysis->takesTrait(param); });
+    const auto& decided = analysis->checker().inseparableOverloads();
+    const auto found = decided.find(&fd);
+    if (found == decided.end()) {
+        return {};
+    }
+    const auto& overloads = found->second;
     for (size_t k = 0; k < overloads.size(); ++k) {
         if (std::ranges::find(overloads[k], &fd.clauses[clause]) != overloads[k].end()) {
             return "@" + std::to_string(k + 1);

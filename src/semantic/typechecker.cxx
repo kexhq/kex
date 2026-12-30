@@ -3551,25 +3551,68 @@ auto TypeChecker::resolveDistinctName(const std::string& name) const -> std::str
     return name;
 }
 
+// What a value of `type` is at run time: its backing, through every distinct
+// type that wraps another.
+auto TypeChecker::runtimeType(const TypePtr& type) const -> TypePtr {
+    auto value = resolve(type);
+    for (int depth = 0; depth < 8; ++depth) {
+        const auto backing = distinctBacking(value);
+        if (!backing || typesEqual(backing, value)) {
+            break;
+        }
+        value = resolve(backing);
+    }
+    return value;
+}
+
+// How many arguments a value of the type takes when run: a tuple that is the
+// only parameter is a parameter list.
+static auto takenArguments(const FuncType& function) -> size_t {
+    if (function.params.size() == 1 && function.params[0]) {
+        if (const auto* list = std::get_if<TupleType>(&function.params[0]->kind);
+            list && list->elements.size() > 1) {
+            return list->elements.size();
+        }
+    }
+    return function.params.size();
+}
+
+// Whether no test on a value tells the two types apart: `[Integer]` and
+// `[String]` are both lists, `UserId` and the String behind it both strings.
+// False where a type says nothing certain about its values (a union, a type
+// variable).
+auto TypeChecker::sameAtRunTime(const TypePtr& left, const TypePtr& right) const -> bool {
+    const auto one = runtimeType(left);
+    const auto other = runtimeType(right);
+    return std::visit(
+        [&](const auto& kind) {
+            using T = std::decay_t<decltype(kind)>;
+            const auto* same = std::get_if<T>(&other->kind);
+            if constexpr (std::is_same_v<T, NamedType>) {
+                return same && kind.name == same->name;
+            } else if constexpr (std::is_same_v<T, TupleType>) {
+                return same && kind.elements.size() == same->elements.size();
+            } else if constexpr (
+                std::is_same_v<T, ListType> || std::is_same_v<T, MapType> ||
+                std::is_same_v<T, OptionalType>) {
+                return same != nullptr;
+            } else if constexpr (std::is_same_v<T, FuncType>) {
+                return same && takenArguments(kind) == takenArguments(*same);
+            } else if constexpr (std::is_same_v<T, PrimitiveType>) {
+                return same && typesEqual(one, other);
+            } else {
+                return false;
+            }
+        },
+        one->kind);
+}
+
 auto TypeChecker::indistinguishableMembers(const TypePtr& type) const
     -> std::optional<std::pair<TypePtr, TypePtr>> {
     const auto* members = type ? std::get_if<UnionType>(&resolve(type)->kind) : nullptr;
     if (!members) {
         return std::nullopt;
     }
-    // What a value of `member` is at run time: its backing, through every
-    // distinct type that wraps another.
-    const auto runtime = [&](TypePtr member) {
-        member = resolve(member);
-        for (int depth = 0; depth < 8; ++depth) {
-            auto backing = distinctBacking(member);
-            if (!backing || typesEqual(backing, member)) {
-                break;
-            }
-            member = resolve(backing);
-        }
-        return member;
-    };
     const auto distinct = [&](const TypePtr& member) {
         const auto backing = distinctBacking(resolve(member));
         return backing && !typesEqual(backing, resolve(member));
@@ -3578,7 +3621,8 @@ auto TypeChecker::indistinguishableMembers(const TypePtr& type) const
         for (std::size_t j = i + 1; j < members->members.size(); ++j) {
             const auto& left = members->members[i];
             const auto& right = members->members[j];
-            if ((distinct(left) || distinct(right)) && typesEqual(runtime(left), runtime(right))) {
+            if ((distinct(left) || distinct(right)) &&
+                typesEqual(runtimeType(left), runtimeType(right))) {
                 return distinct(left) ? std::make_pair(left, right) : std::make_pair(right, left);
             }
         }
@@ -5307,6 +5351,8 @@ auto forEachMakeDef(const Items& items, const std::string& path, const Visit& vi
 auto TypeChecker::registerMakeSignatures(const ast::Program& program) -> void {
     m_ownFunctionsByTarget.clear();
     m_inheritedDefaults.clear();
+    m_inseparableOverloads.clear();
+    m_rivalFunctions.clear();
     forEachMakeDef(program.items, "", [this](const ast::MakeDef& def, const std::string& path) {
         noteOwnFunctions(def, path);
     });
@@ -8707,26 +8753,15 @@ auto TypeChecker::refuseRepeatedParameters(
     }
 }
 
-// A default belongs to a function with one body. Clauses share their
-// parameters, so in `let g(0, _)` beside `let g(n, by = 2)` nothing says which
-// clause a call of `g(0)` takes the default from: the interpreter ran the
-// second and BEAM the first (kexhq/kex#1333). An overload keeps its defaults:
-// the written types say which one a call means.
-auto TypeChecker::checkClauseDefaults(
-    const ast::FunctionDef& def, const std::vector<const Signature*>& contracts) -> void {
-    const auto takesDefault = [](const ast::Param& param) {
-        return param.defaultValue && *param.defaultValue;
-    };
-    if (def.clauses.size() < 2 ||
-        std::ranges::none_of(def.clauses, [&](const ast::FunctionClause& clause) {
-            return std::ranges::any_of(clause.params, takesDefault);
-        })) {
-        return;
-    }
-    // Each clause's written parameter types, null where it writes none.
+// Each clause's declared parameter types, null where it declares none: written
+// on it, or in the contract above it. One name of a type variable is one
+// variable in every clause.
+auto TypeChecker::declaredParameterTypes(
+    const ast::FunctionDef& def, const std::vector<const Signature*>& contracts)
+    -> std::vector<std::vector<TypePtr>> {
     std::vector<std::vector<TypePtr>> written(def.clauses.size());
+    auto generics = m_currentMakeTargetVars;
     for (size_t ci = 0; ci < def.clauses.size(); ++ci) {
-        auto generics = m_currentMakeTargetVars;
         const auto& params = def.clauses[ci].params;
         for (size_t pi = 0; pi < params.size(); ++pi) {
             TypePtr type;
@@ -8737,6 +8772,172 @@ auto TypeChecker::checkClauseDefaults(
             }
             written[ci].push_back(std::move(type));
         }
+    }
+    return written;
+}
+
+// `let f(x: Integer) = 2` after `let f(x: Integer) = 1`: a clause whose
+// parameters an earlier one takes with the same types and nothing but names, so
+// every call it could answer the earlier one answers first. A function clause
+// has no guard, so names alone take every value (kexhq/kex#1378). One with
+// another result type is KEXET-0527's, and two untyped clauses under different
+// signature lines are different overloads.
+auto TypeChecker::refuseShadowedClauses(
+    const ast::FunctionDef& def, const std::function<bool(size_t, size_t)>& sameTypes) -> void {
+    const auto takesAnything = [](const ast::Param& param) {
+        return !param.pattern || !*param.pattern ||
+               std::holds_alternative<ast::VarPattern>((*param.pattern)->kind) ||
+               std::holds_alternative<ast::WildcardPattern>((*param.pattern)->kind);
+    };
+    const auto writtenResult = [&](const ast::FunctionClause& clause) -> TypePtr {
+        auto generics = m_currentMakeTargetVars;
+        return clause.returnAnnotation && *clause.returnAnnotation
+                   ? resolve(resolveTypeExpr(**clause.returnAnnotation, generics))
+                   : nullptr;
+    };
+    const auto writesTypes = [](const ast::FunctionClause& clause) {
+        return std::ranges::all_of(
+            clause.params, [](const ast::Param& param) { return param.type && *param.type; });
+    };
+    const auto shadows = [&](size_t earlier, size_t later) {
+        const auto& first = def.clauses[earlier];
+        const auto& second = def.clauses[later];
+        if (first.refusedGuard || !std::ranges::all_of(first.params, takesAnything) ||
+            !sameTypes(earlier, later) ||
+            (first.signature != second.signature && !(writesTypes(first) && writesTypes(second)))) {
+            return false;
+        }
+        const auto one = writtenResult(first);
+        const auto other = writtenResult(second);
+        return one && other ? typesEqual(one, other) : !one && !other;
+    };
+    for (size_t later = 1; later < def.clauses.size(); ++later) {
+        for (size_t earlier = 0; earlier < later; ++earlier) {
+            if (shadows(earlier, later)) {
+                error(
+                    diag::Code::ClauseNeverRuns, def.clauses[later].location,
+                    {{"name", def.name},
+                     {"line", std::to_string(def.clauses[earlier].location.line)}});
+                break;
+            }
+        }
+    }
+}
+
+// Which clauses of `def` are one overload, and whether a value can choose
+// between the overloads. Decided here for both backends and for interfaces, on
+// the types themselves: `Alpha.Conn` and `Beta.Conn` are two, a type and its
+// alias one.
+auto TypeChecker::decideOverloads(
+    const ast::FunctionDef& def, const std::vector<std::vector<TypePtr>>& written) -> void {
+    m_inseparableOverloads.erase(&def);
+    if (def.clauses.size() < 2) {
+        return;
+    }
+    const auto declares = [&](size_t clause) {
+        return std::ranges::any_of(
+            written[clause], [](const TypePtr& type) { return type != nullptr; });
+    };
+    const auto everyParameter = [&](size_t left, size_t right, const auto& test) {
+        return std::ranges::equal(written[left], written[right], [&](const auto& a, const auto& b) {
+            return a && b ? test(a, b) : !a && !b;
+        });
+    };
+    const auto sameTypes = [&](size_t left, size_t right) {
+        return everyParameter(
+            left, right, [&](const auto& a, const auto& b) { return typesEqual(a, b); });
+    };
+    refuseShadowedClauses(def, sameTypes);
+    // Each overload by the first clause that declares its types.
+    std::vector<size_t> overloads;
+    for (size_t ci = 0; ci < def.clauses.size(); ++ci) {
+        if (declares(ci) &&
+            std::ranges::none_of(overloads, [&](size_t known) { return sameTypes(known, ci); })) {
+            overloads.push_back(ci);
+        }
+    }
+    if (overloads.size() < 2) {
+        return;
+    }
+    // Any type can implement a trait, so a value never says it is not one.
+    const bool byTrait = std::ranges::any_of(overloads, [&](size_t clause) {
+        return std::ranges::any_of(written[clause], [&](const TypePtr& type) {
+            return type && !declaredTraitOf(type).empty();
+        });
+    });
+    const auto inseparable = [&](size_t left, size_t right) {
+        return !written[left].empty() && std::ranges::all_of(written[left], [](const auto& type) {
+            return type != nullptr;
+        }) && everyParameter(left, right, [&](const auto& a, const auto& b) {
+            return sameAtRunTime(a, b);
+        });
+    };
+    bool any = byTrait;
+    for (size_t i = 0; i < overloads.size() && !any; ++i) {
+        for (size_t j = i + 1; j < overloads.size() && !any; ++j) {
+            any = inseparable(overloads[i], overloads[j]);
+        }
+    }
+    if (!any) {
+        return;
+    }
+    // Each with the untyped cases of its arity (`repeat(0)` beside
+    // `repeat(n: Integer)`), in source order.
+    auto& groups = m_inseparableOverloads[&def];
+    for (const auto overload : overloads) {
+        auto& clauses = groups.emplace_back();
+        for (size_t ci = 0; ci < def.clauses.size(); ++ci) {
+            const bool ownCase = !declares(ci) && written[ci].size() == written[overload].size();
+            if (ownCase || (declares(ci) && sameTypes(overload, ci))) {
+                clauses.push_back(&def.clauses[ci]);
+            }
+        }
+    }
+}
+
+// The `make` block's functions of one name that no value tells apart: every
+// parameter of a clause of one is, at run time, that of a clause of the other.
+// Two that take the same types are one overload in pieces, and their patterns
+// choose.
+auto TypeChecker::noteRivalFunctions() -> void {
+    const auto meet = [&](const std::vector<TypePtr>& left, const std::vector<TypePtr>& right) {
+        const auto every = [&](const auto& test) {
+            return std::ranges::equal(
+                left, right, [&](const auto& a, const auto& b) { return a && b && test(a, b); });
+        };
+        return every([&](const auto& a, const auto& b) { return sameAtRunTime(a, b); }) &&
+               !every([&](const auto& a, const auto& b) { return typesEqual(a, b); });
+    };
+    for (const auto& [function, types] : m_makeFunctionTypes) {
+        for (const auto& [other, otherTypes] : m_makeFunctionTypes) {
+            if (function == other || function->name != other->name) {
+                continue;
+            }
+            if (std::ranges::any_of(types, [&](const auto& left) {
+                    return std::ranges::any_of(
+                        otherTypes, [&](const auto& right) { return meet(left, right); });
+                })) {
+                m_rivalFunctions[function].push_back(other);
+            }
+        }
+    }
+}
+
+// A default belongs to a function with one body. Clauses share their
+// parameters, so in `let g(0, _)` beside `let g(n, by = 2)` nothing says which
+// clause a call of `g(0)` takes the default from: the interpreter ran the
+// second and BEAM the first (kexhq/kex#1333). An overload keeps its defaults:
+// the written types say which one a call means.
+auto TypeChecker::checkClauseDefaults(
+    const ast::FunctionDef& def, const std::vector<std::vector<TypePtr>>& written) -> void {
+    const auto takesDefault = [](const ast::Param& param) {
+        return param.defaultValue && *param.defaultValue;
+    };
+    if (def.clauses.size() < 2 ||
+        std::ranges::none_of(def.clauses, [&](const ast::FunctionClause& clause) {
+            return std::ranges::any_of(clause.params, takesDefault);
+        })) {
+        return;
     }
     const auto toldApart = [&](size_t left, size_t right) {
         const auto shared = std::min(written[left].size(), written[right].size());
@@ -9351,7 +9552,15 @@ auto TypeChecker::checkFunctionDef(const ast::FunctionDef& def) -> void {
         }
     }
 
-    checkClauseDefaults(def, clauseContracts);
+    // One body is one overload; in a `make` block it may have rivals.
+    const auto written = def.clauses.size() > 1 || m_inMakeBlock
+                             ? declaredParameterTypes(def, clauseContracts)
+                             : std::vector<std::vector<TypePtr>>{};
+    decideOverloads(def, written);
+    if (m_inMakeBlock) {
+        m_makeFunctionTypes.emplace_back(&def, written);
+    }
+    checkClauseDefaults(def, written);
 
     std::vector<Signature> signatures;
     for (size_t ci = 0; ci < def.clauses.size(); ci++) {
@@ -10760,6 +10969,7 @@ auto TypeChecker::checkMakeDef(const ast::MakeDef& def) -> void {
     if (auto imports = m_makeImports.find(&def); imports != m_makeImports.end()) {
         m_declarationImports = imports->second;
     }
+    auto outerFunctionTypes = std::exchange(m_makeFunctionTypes, {});
     pushScope();
     bool wasInMakeBlock = m_inMakeBlock;
     auto prevMakeType = m_currentMakeType;
@@ -10841,6 +11051,8 @@ auto TypeChecker::checkMakeDef(const ast::MakeDef& def) -> void {
     m_currentMakeHoles = std::move(prevMakeHoles);
     m_currentMakeBounds = std::move(prevMakeBounds);
     popScope();
+    noteRivalFunctions();
+    m_makeFunctionTypes = std::move(outerFunctionTypes);
 
     checkTraitImplementation(def);
     m_declarationImports = std::move(savedDeclarationImports);
