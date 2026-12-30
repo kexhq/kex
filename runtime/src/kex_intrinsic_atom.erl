@@ -4,4 +4,4 @@
 
 from(Text) -> binary_to_atom(Text, utf8).
 
-name(Atom) -> atom_to_binary(Atom, utf8).
+name(Atom) -> unicode:characters_to_binary(kex_io:atom_name(Atom)).

@@ -1,0 +1,16 @@
+light on
+power on
+dim 1
+low 2
+["light on", "dim 2"]
+glow
+{ on: On }
+On Dim(3)
+light
+power
+light
+power
+Alpha.Light
+Beta.Power
+false
+true

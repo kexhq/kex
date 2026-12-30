@@ -85,6 +85,7 @@ Program::Program(const ast::Program& ast, const semantic::Analyzer& analysis)
       m_stringPatterns(&analysis.checker().stringPatterns()),
       m_formOnlyTypePatterns(&analysis.checker().formOnlyTypePatterns()),
       m_constantPatterns(&analysis.checker().constantPatterns()),
+      m_patternConstructors(&analysis.checker().patternConstructors()),
       m_makeTargets(&analysis.checker().makeTargetIdentities()),
       m_parameterTypes(&analysis.checker().parameterTypes()),
       m_boundPatternTypes(&analysis.checker().boundPatternTypes()),
@@ -166,6 +167,7 @@ Program::Program(
     m_stringPatterns = &m_owned->stringPatterns;
     m_formOnlyTypePatterns = &m_owned->formOnlyTypePatterns;
     m_constantPatterns = &m_owned->constantPatterns;
+    m_patternConstructors = &m_owned->patternConstructors;
     m_typeSelectors = &m_owned->typeSelectors;
     m_makeTargets = &m_owned->makeTargets;
     m_parameterTypes = &m_owned->parameterTypes;
@@ -482,6 +484,11 @@ auto Program::matchesConstant(const ast::Pattern& pattern) const -> bool {
     return m_constantPatterns->contains(&pattern);
 }
 
+auto Program::patternConstructorOf(const ast::Pattern& pattern) const -> std::string {
+    const auto found = m_patternConstructors->find(&pattern);
+    return found == m_patternConstructors->end() ? std::string{} : found->second;
+}
+
 auto Program::testsFormOnly(const ast::Pattern& pattern) const -> bool {
     return m_formOnlyTypePatterns->contains(&pattern);
 }
@@ -770,6 +777,9 @@ auto Program::forEachAnsweredNode(const std::function<void(const void*)>& visit)
     for (const auto* pattern : *m_constantPatterns) {
         visit(pattern);
     }
+    for (const auto& [pattern, _] : *m_patternConstructors) {
+        visit(pattern);
+    }
     if (m_analysis) {
         for (const auto& [pattern, _] : m_analysis->checker().typeSelectorPatterns()) {
             visit(pattern);
@@ -1017,6 +1027,13 @@ auto ProgramSet::typeSelectorOf(const ast::Pattern& pattern) const -> std::strin
         m_owners, &pattern, m_base, std::string{},
         [&](const Program& p) { return p.typeSelectorOf(pattern); },
         [](const std::string& name) { return !name.empty(); });
+}
+
+auto ProgramSet::patternConstructorOf(const ast::Pattern& pattern) const -> std::string {
+    return newestAnswer<std::string>(
+        m_owners, &pattern, m_base, std::string{},
+        [&](const Program& p) { return p.patternConstructorOf(pattern); },
+        [](const std::string& type) { return !type.empty(); });
 }
 
 auto ProgramSet::parameterTypeOf(const ast::Param& param) const -> semantic::TypePtr {

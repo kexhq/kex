@@ -401,11 +401,8 @@ auto Evaluator::registerTypeBuiltins() -> void {
             if (const auto found = given.find(field.name);
                 found != given.end() && declared.name == kex::names::kOptionalType) {
                 const auto* variant = std::get_if<VariantValue>(&found->second->data);
-                const auto module =
-                    variant ? m_typeModules.find(variant->parentType) : m_typeModules.end();
-                if (module != m_typeModules.end() && variant->args.empty() &&
-                    kex::mangle::qualify(module->second, variant->parentType) ==
-                        kex::names::kJSONNullType) {
+                if (variant && variant->args.empty() &&
+                    variant->parentType == kex::names::kJSONNullType) {
                     given.erase(found);
                 }
             }

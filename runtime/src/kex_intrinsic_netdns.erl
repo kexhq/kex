@@ -12,28 +12,28 @@ name(Text) when is_binary(Text), byte_size(Text) > 0, byte_size(Text) =< 253 ->
     case kex_intrinsic_uri:idnaHost(Display) of
         {ok, ASCII} -> case valid_name(ASCII) of
             true -> {'Ok', {'Net.DNS.Name', Display, ASCII}};
-            false -> error_value('Parse', <<"invalid DNS name">>)
+            false -> error_value('Net.Parse', <<"invalid DNS name">>)
         end;
-        error -> error_value('Parse', <<"invalid DNS name">>)
+        error -> error_value('Net.Parse', <<"invalid DNS name">>)
     end;
-name(_) -> error_value('Parse', <<"invalid DNS name">>).
+name(_) -> error_value('Net.Parse', <<"invalid DNS name">>).
 
 %% DNS.addresses: one lookup with the system's configuration, and no cache.
 addresses(Name = {'Net.DNS.Name', _, _}) ->
-    'addressesOf'(query('AAAA', Name, 'None'), query('A', Name, 'None')).
+    'addressesOf'(query('Net.DNS.AAAA', Name, 'None'), query('Net.DNS.A', Name, 'None')).
 
 %% A resolver's addresses: the AAAA answer's, then the A answer's.
 'addressesOf'(V6, V4) ->
-    case [Failure || {'Error', Failure = {'Net.NetError', 'Closed', _, _, _, _}} <- [V6, V4]] of
+    case [Failure || {'Error', Failure = {'Net.NetError', 'Net.Closed', _, _, _, _}} <- [V6, V4]] of
         [Closed | _] -> {'Error', Closed};
         [] ->
             case address_values(V6) ++ address_values(V4) of
-                [] -> error_value('Resolve', <<"DNS name did not resolve">>);
+                [] -> error_value('Net.Resolve', <<"DNS name did not resolve">>);
                 Addresses -> {'Ok', Addresses}
             end
     end.
 
-closed() -> error_value('Closed', <<"DNS resolver is closed">>).
+closed() -> error_value('Net.Closed', <<"DNS resolver is closed">>).
 
 now() -> erlang:monotonic_time(millisecond).
 
@@ -48,10 +48,10 @@ check({'Net.DNS.CacheOptions', Entries, {'Measure', MaximumTtl, _, _},
         {'Just', Options} ->
             case query_of(Options) of
                 {ok, _} -> {'Ok', 'Kex.Unit'};
-                error -> error_value('Parse', <<"invalid DNS resolver options">>)
+                error -> error_value('Net.Parse', <<"invalid DNS resolver options">>)
             end
     end;
-check(_, _) -> error_value('Parse', <<"invalid DNS cache options">>).
+check(_, _) -> error_value('Net.Parse', <<"invalid DNS cache options">>).
 
 %% One query, in the calling process: the system's configuration for `None`,
 %% or the nameservers and search domains of a custom resolver.
@@ -60,7 +60,7 @@ query(Kind, Name, 'None') ->
 query(Kind, Name, {'Just', Options}) ->
     case query_of(Options) of
         {ok, Query} -> resolve(Kind, Name, Query);
-        error -> error_value('Parse', <<"invalid DNS resolver options">>)
+        error -> error_value('Net.Parse', <<"invalid DNS resolver options">>)
     end.
 
 query_of({'Net.DNS.ResolverOptions', _Cache, Nameservers, Search, Retries,
@@ -77,7 +77,7 @@ query_of(_) -> error.
 
 resolve(Kind, {'Net.DNS.Name', _, ASCII}, Query) ->
     case kind_atom(Kind) of
-        invalid -> error_value('Parse', <<"invalid DNS record type">>);
+        invalid -> error_value('Net.Parse', <<"invalid DNS record type">>);
         a -> resolve_values(Kind, ASCII, a, Query);
         aaaa -> resolve_values(Kind, ASCII, aaaa, Query);
         Type ->
@@ -89,10 +89,10 @@ resolve_values(Kind, ASCII, Type, Query) ->
         {ok, Values} when Values =/= [] ->
             {'Ok', {'Net.DNS.LookupResponse',
                     [record_value(Kind, Value) || Value <- Values],
-                    'Indeterminate'}};
-        timeout -> error_value('Timeout', <<"DNS lookup timed out">>);
-        _ -> error_value('Resolve', <<"DNS record did not resolve">>)
-    catch _:_ -> error_value('Resolve', <<"DNS lookup failed">>) end.
+                    'Net.DNS.Indeterminate'}};
+        timeout -> error_value('Net.Timeout', <<"DNS lookup timed out">>);
+        _ -> error_value('Net.Resolve', <<"DNS record did not resolve">>)
+    catch _:_ -> error_value('Net.Resolve', <<"DNS lookup failed">>) end.
 
 %% Preserve the operating system resolver's hosts-file/NSS behavior for the
 %% ordinary A and AAAA path. Custom resolvers deliberately bypass it.
@@ -143,20 +143,20 @@ search_values([], Acc) -> {ok, lists:reverse(Acc)};
 search_values([{'Net.DNS.Name', _, ASCII} | Rest], Acc) -> search_values(Rest, [ASCII | Acc]);
 search_values(_, _) -> error.
 
-kind_atom('A') -> a; kind_atom('AAAA') -> aaaa; kind_atom('CNAME') -> cname;
-kind_atom('MX') -> mx; kind_atom('TXT') -> txt; kind_atom('SRV') -> srv;
-kind_atom('PTR') -> ptr; kind_atom(_) -> invalid.
-record_value('A', IP) -> {'AddressRecord', ip_value(IP)};
-record_value('AAAA', IP) -> {'AddressRecord', ip_value(IP)};
-record_value('CNAME', Domain) -> {'CanonicalName', name_value(Domain)};
-record_value('MX', {Preference, Exchange}) -> {'MailExchange', Preference, name_value(Exchange)};
-record_value('TXT', Chunks) -> {'TextRecord', [unicode:characters_to_binary(Chunk) || Chunk <- Chunks]};
-record_value('SRV', {Priority, Weight, Port, Target}) -> {'ServiceRecord', Priority, Weight, {'Net.Port', Port}, name_value(Target)};
-record_value('PTR', Domain) -> {'PointerRecord', name_value(Domain)}.
+kind_atom('Net.DNS.A') -> a; kind_atom('Net.DNS.AAAA') -> aaaa; kind_atom('Net.DNS.CNAME') -> cname;
+kind_atom('Net.DNS.MX') -> mx; kind_atom('Net.DNS.TXT') -> txt; kind_atom('Net.DNS.SRV') -> srv;
+kind_atom('Net.DNS.PTR') -> ptr; kind_atom(_) -> invalid.
+record_value('Net.DNS.A', IP) -> {'Net.DNS.AddressRecord', ip_value(IP)};
+record_value('Net.DNS.AAAA', IP) -> {'Net.DNS.AddressRecord', ip_value(IP)};
+record_value('Net.DNS.CNAME', Domain) -> {'Net.DNS.CanonicalName', name_value(Domain)};
+record_value('Net.DNS.MX', {Preference, Exchange}) -> {'Net.DNS.MailExchange', Preference, name_value(Exchange)};
+record_value('Net.DNS.TXT', Chunks) -> {'Net.DNS.TextRecord', [unicode:characters_to_binary(Chunk) || Chunk <- Chunks]};
+record_value('Net.DNS.SRV', {Priority, Weight, Port, Target}) -> {'Net.DNS.ServiceRecord', Priority, Weight, {'Net.Port', Port}, name_value(Target)};
+record_value('Net.DNS.PTR', Domain) -> {'Net.DNS.PointerRecord', name_value(Domain)}.
 
 ip_value(IP) -> {'Net.IP.Address', iolist_to_binary(inet:ntoa(IP))}.
 name_value(Domain) -> Value = strip_dot(unicode:characters_to_binary(Domain)), {'Net.DNS.Name', Value, string:lowercase(Value)}.
-address_values({'Ok', {'Net.DNS.LookupResponse', Records, _}}) -> [Address || {'AddressRecord', Address} <- Records];
+address_values({'Ok', {'Net.DNS.LookupResponse', Records, _}}) -> [Address || {'Net.DNS.AddressRecord', Address} <- Records];
 address_values(_) -> [].
 
 valid_name(Name) -> Labels = binary:split(Name, <<".">>, [global]), Labels =/= [] andalso lists:all(fun valid_label/1, Labels).
@@ -169,4 +169,4 @@ strip_dot(<<>>) -> <<>>;
 strip_dot(Text) -> case binary:last(Text) of $. -> binary:part(Text, 0, byte_size(Text)-1); _ -> Text end.
 %% A Duration's Integer nanoseconds as milliseconds.
 seconds_ms(Nanos) -> kex_intrinsic_time:nanos_ms(Nanos).
-error_value(Kind, Message) -> {'Error', {'Net.NetError', Kind, 'DNS', Message, 'None', 'None'}}.
+error_value(Kind, Message) -> {'Error', {'Net.NetError', Kind, 'Net.DNS', Message, 'None', 'None'}}.

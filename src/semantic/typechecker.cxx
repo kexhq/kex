@@ -7326,7 +7326,14 @@ auto TypeChecker::checkPatternConstructorOwner(const ast::Pattern& pattern, cons
         // So can an opaque type a library declares without a body
         // (`type UnixConnection`): a handle, never a Result. Anything still
         // open (a type variable, a union, a trait, unknown) is left alone.
-        const auto* owner = resolveConstructor(ctorName).constructor;
+        const auto& ctor = std::get<ast::ConstructorPattern>(pattern.kind);
+        const auto* owner =
+            ctor.module.empty()
+                ? resolveConstructor(ctorName, ctor.args.size()).constructor
+                : m_constructors.inModule(resolveModulePath(ctor.module, ctorName), ctorName);
+        if (owner) {
+            m_patternConstructors[&pattern] = owner->adt;
+        }
         if (!expected) {
             return;
         }
@@ -11759,27 +11766,7 @@ auto TypeChecker::nullaryConstructorType(const std::string& name) -> TypePtr {
             found->typeParamCount > 0 || (found->declaredHere && found->module.empty());
         return whole ? constructorResultType(name, {}) : Type::variantOf(found->adt, name);
     }
-    if (m_importedInterfaces) {
-        for (const auto& [_, module] : m_importedInterfaces->modules) {
-            if (auto exports = module.exports.find(name); exports != module.exports.end()) {
-                for (const auto& function : exports->second) {
-                    if (function.isConstructor && function.signature.params.empty() &&
-                        importedFunctionVisible(function)) {
-                        return variantType(function.signature.result, name);
-                    }
-                }
-            }
-        }
-    }
     return nullptr;
-}
-
-// The variant `name` of the ADT a constructor's declared result is, or that
-// result as declared when it is not a plain ADT.
-auto TypeChecker::variantType(const TypePtr& result, const std::string& name) const -> TypePtr {
-    const auto* adt = std::get_if<NamedType>(&resolve(result)->kind);
-    return adt && adt->typeArgs.empty() && adt->variant.empty() ? Type::variantOf(adt->name, name)
-                                                                : result;
 }
 
 } // namespace kex::semantic

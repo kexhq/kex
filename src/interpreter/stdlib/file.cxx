@@ -127,14 +127,14 @@ static auto errnoName(int code) -> std::string {
 // mapping as `reason/1` in runtime/src/kex_file.erl.
 static auto fileErrorReason(int code) -> ValuePtr {
     switch (code) {
-        case ENOENT: return Value::variant("NotFound", "FileErrorReason");
+        case ENOENT: return Value::variant("NotFound", "FS.FileErrorReason");
         case EACCES:
-        case EPERM: return Value::variant("PermissionDenied", "FileErrorReason");
-        case EISDIR: return Value::variant("IsDirectory", "FileErrorReason");
-        case EEXIST: return Value::variant("Exists", "FileErrorReason");
-        case ENOTEMPTY: return Value::variant("NotEmpty", "FileErrorReason");
+        case EPERM: return Value::variant("PermissionDenied", "FS.FileErrorReason");
+        case EISDIR: return Value::variant("IsDirectory", "FS.FileErrorReason");
+        case EEXIST: return Value::variant("Exists", "FS.FileErrorReason");
+        case ENOTEMPTY: return Value::variant("NotEmpty", "FS.FileErrorReason");
         default:
-            return Value::variant("Other", "FileErrorReason", {Value::string(errnoName(code))});
+            return Value::variant("Other", "FS.FileErrorReason", {Value::string(errnoName(code))});
     }
 }
 
@@ -158,7 +158,8 @@ static auto openErrno(const std::string& path) -> int {
 
 // A FileError variant for `path` with its reason.
 static auto fileError(const char* tag, const std::string& path, ValuePtr reason) -> ValuePtr {
-    return Value::error(Value::variant(tag, "FileError", {Value::string(path), std::move(reason)}));
+    return Value::error(
+        Value::variant(tag, "FS.FileError", {Value::string(path), std::move(reason)}));
 }
 
 // Ok(()) or Error(reason) from a std::filesystem error code.
@@ -834,7 +835,7 @@ auto Evaluator::registerFileBuiltins() -> void {
             if (auto offset = utf8::invalidOffset(content)) {
                 return Value::error(
                     Value::variant(
-                        "InvalidUtf8", "FileError",
+                        "InvalidUtf8", "FS.FileError",
                         {Value::string(path), Value::integer(static_cast<int64_t>(*offset))}));
             }
             return Value::ok(Value::string(std::move(content)));

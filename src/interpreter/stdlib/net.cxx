@@ -36,7 +36,7 @@ auto uriError(
         Value::record(
             "URI.URIError",
             {
-                {"kind", Value::variant(kind, "URIErrorKind")},
+                {"kind", Value::variant(kind, "URI.URIErrorKind")},
                 {"message", Value::string(message)},
                 {"position", position ? Value::just(Value::integer(*position)) : Value::none()},
             }));
@@ -518,8 +518,8 @@ auto netError(const std::string& kind, const std::string& operation, const std::
     return Value::error(
         Value::record(
             "Net.NetError", {
-                                {"kind", Value::variant(kind, "NetErrorKind")},
-                                {"operation", Value::variant(operation, "NetOperation")},
+                                {"kind", Value::variant(kind, "Net.NetErrorKind")},
+                                {"operation", Value::variant(operation, "Net.NetOperation")},
                                 {"message", Value::string(message)},
                                 {"phase", Value::none()},
                                 {"progress", Value::none()},

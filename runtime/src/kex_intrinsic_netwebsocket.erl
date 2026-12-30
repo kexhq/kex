@@ -10,10 +10,10 @@
 connect(URL, {'Net.HTTP.WebSocket.ClientOptions', Protocols, Maximum})
   when is_binary(URL), is_list(Protocols), is_integer(Maximum), Maximum > 0 ->
     case lists:all(fun valid_protocol/1, Protocols) of
-        false -> error_value('Parse', <<"invalid WebSocket subprotocol">>);
+        false -> error_value('Net.Parse', <<"invalid WebSocket subprotocol">>);
         true -> start(URL, Protocols, Maximum)
     end;
-connect(_, _) -> error_value('Parse', <<"invalid WebSocket client options">>).
+connect(_, _) -> error_value('Net.Parse', <<"invalid WebSocket client options">>).
 
 % A server connection carries its socket (`Direct`), so any process holding it
 % writes a frame straight to the socket: one gen_tcp:send, which the port
@@ -25,7 +25,7 @@ send({'Net.HTTP.WebSocket.Connection', Pid, Direct = {Socket, _, _}}, Message)
   when node(Socket) =:= node() -> direct_send(Pid, Direct, Message);
 send({'Net.HTTP.WebSocket.Connection', Pid, _}, Message) -> call(Pid, {send, Message});
 send({'Net.HTTP.WebSocket.Connection', Pid}, Message) -> call(Pid, {send, Message});
-send(_, _) -> error_value('Parse', <<"invalid WebSocket connection">>).
+send(_, _) -> error_value('Net.Parse', <<"invalid WebSocket connection">>).
 % Unlike send/session/close, there is nothing to bound here: `receiveMessage`
 % is supposed to block until the peer speaks, which can legitimately be a
 % long time for an idle-but-connected client (kexhq/kex#381 — the 31000ms
@@ -41,7 +41,7 @@ send(_, _) -> error_value('Parse', <<"invalid WebSocket connection">>).
 % enough once a receive can be bounded at all.
 receiveMessage({'Net.HTTP.WebSocket.Connection', Pid, _}) -> call(Pid, {receive_message, infinity}, infinity);
 receiveMessage({'Net.HTTP.WebSocket.Connection', Pid}) -> call(Pid, {receive_message, infinity}, infinity);
-receiveMessage(_) -> error_value('Parse', <<"invalid WebSocket connection">>).
+receiveMessage(_) -> error_value('Net.Parse', <<"invalid WebSocket connection">>).
 % An explicit, caller-chosen deadline (kexhq/kex#381) — `None` asks for the
 % exact same unbounded wait `receiveMessage/1` gives by default, spelled out
 % rather than left implicit in omitting an argument, and `Just(duration)`
@@ -60,7 +60,7 @@ receiveMessageWithin({'Net.HTTP.WebSocket.Connection', Pid}, 'None') ->
 receiveMessageWithin({'Net.HTTP.WebSocket.Connection', Pid}, {'Just', {'Measure', Nanos, _, _}})
   when is_integer(Nanos), Nanos >= 0 ->
     call(Pid, {receive_message, timeout_ms(Nanos)}, infinity);
-receiveMessageWithin(_, _) -> error_value('Parse', <<"invalid WebSocket receive timeout">>).
+receiveMessageWithin(_, _) -> error_value('Net.Parse', <<"invalid WebSocket receive timeout">>).
 session({'Net.HTTP.WebSocket.Connection', _, {_, _, Selected}}) ->
     {'Net.HTTP.WebSocket.Session', option(Selected)};
 session({'Net.HTTP.WebSocket.Connection', Pid}) ->
@@ -83,10 +83,10 @@ close({'Net.HTTP.WebSocket.Connection', Pid}) ->
 
 direct_send(Pid, {Socket, Flags, _}, Message) ->
     case atomics:get(Flags, 1) of
-        1 -> error_value('Closed', <<"WebSocket is closed">>);
+        1 -> error_value('Net.Closed', <<"WebSocket is closed">>);
         _ ->
             case send_message({tcp, Socket}, server, Message, ?DEFAULT_MAX_MESSAGE) of
-                Error = {'Error', {'Net.NetError', 'Closed', _, _, _, _}} ->
+                Error = {'Error', {'Net.NetError', 'Net.Closed', _, _, _, _}} ->
                     %% The socket failed under us: the connection process
                     %% closes it and answers its waiting receivers.
                     Pid ! send_failed,
@@ -111,8 +111,8 @@ upgrade({'Net.HTTP.Request', Method, _URI, {'Net.HTTP.Headers', Headers}, _Body}
     end;
 upgrade(_, _) -> http_response(400, <<"Bad Request\n">>).
 
-decision_response({'Reject', Response = {'Net.HTTP.Response', _, _, _}}, _, _) -> Response;
-decision_response({'Accept', HandlerFun, {'Net.HTTP.Headers', ExtraHeaders}, SubprotocolOption}, Key, Subprotocols)
+decision_response({'Net.HTTP.WebSocket.Reject', Response = {'Net.HTTP.Response', _, _, _}}, _, _) -> Response;
+decision_response({'Net.HTTP.WebSocket.Accept', HandlerFun, {'Net.HTTP.Headers', ExtraHeaders}, SubprotocolOption}, Key, Subprotocols)
   when is_function(HandlerFun, 1) ->
     case selected_protocol(SubprotocolOption, Subprotocols) of
         {ok, Selected} ->
@@ -234,19 +234,19 @@ server_loop(State) ->
             #{buffer := Buffer} = State,
             server_loop(arm(deliver(drain(State#{armed := false, buffer := <<Buffer/binary, Data/binary>>}))));
         {tcp_closed, _Socket} ->
-            server_loop(lost(native_error('Closed', closed), State#{armed := false}));
+            server_loop(lost(native_error('Net.Closed', closed), State#{armed := false}));
         {tcp_error, _Socket, Reason} ->
             transport_close(maps:get(transport, State)),
-            server_loop(lost(native_error('Closed', Reason), State#{armed := false}));
+            server_loop(lost(native_error('Net.Closed', Reason), State#{armed := false}));
         send_failed ->
             case State of
                 #{closed := true} -> server_loop(State);
                 #{transport := Transport} ->
                     transport_close(Transport),
-                    server_loop(lost(error_value('Closed', <<"WebSocket is closed">>), State))
+                    server_loop(lost(error_value('Net.Closed', <<"WebSocket is closed">>), State))
             end;
         {call, From, Ref, {send, _}} when map_get(closed, State) ->
-            From ! {Ref, error_value('Closed', <<"WebSocket is closed">>)},
+            From ! {Ref, error_value('Net.Closed', <<"WebSocket is closed">>)},
             server_loop(State);
         {call, From, Ref, {send, Message}} ->
             #{transport := Transport, maximum := Maximum} = State,
@@ -255,7 +255,7 @@ server_loop(State) ->
             case Reply of
                 {'Error', _} ->
                     transport_close(Transport),
-                    server_loop(lost(error_value('Closed', <<"WebSocket is closed">>), State));
+                    server_loop(lost(error_value('Net.Closed', <<"WebSocket is closed">>), State));
                 _ -> server_loop(State)
             end;
         {call, From, Ref, session} ->
@@ -265,12 +265,12 @@ server_loop(State) ->
             State1 = close_once(State),
             From ! {Ref, 'Kex.Unit'},
             %% What the peer sent before the close is not read any more.
-            server_loop(lost(error_value('Closed', <<"WebSocket is closed">>),
+            server_loop(lost(error_value('Net.Closed', <<"WebSocket is closed">>),
                              State1#{inbox := queue:new(), inbox_bytes := 0}));
         {'DOWN', Monitor, process, HandlerPid, Reason}
           when Monitor =:= map_get(monitor, State), HandlerPid =:= map_get(handler, State) ->
             _ = close_once(State),
-            answer_receivers(error_value('Closed', <<"WebSocket is closed">>), maps:get(receivers, State)),
+            answer_receivers(error_value('Net.Closed', <<"WebSocket is closed">>), maps:get(receivers, State)),
             case Reason of normal -> ok; _ -> error end
     end.
 
@@ -290,7 +290,7 @@ answer_one(From, Ref, State = #{inbox := Inbox, inbox_bytes := Bytes, closed := 
             From ! {Ref, Reply},
             {answered, State#{inbox := Inbox1, inbox_bytes := Bytes - Size}};
         {empty, _} when Closed ->
-            From ! {Ref, error_value('Closed', <<"WebSocket is closed">>)},
+            From ! {Ref, error_value('Net.Closed', <<"WebSocket is closed">>)},
             {answered, State};
         {empty, _} -> waiting
     end.
@@ -298,7 +298,7 @@ answer_one(From, Ref, State = #{inbox := Inbox, inbox_bytes := Bytes, closed := 
 expire_receiver(Ref, State = #{receivers := Receivers}) ->
     case lists:keytake(Ref, 2, queue:to_list(Receivers)) of
         {value, {From, Ref}, Rest} ->
-            From ! {Ref, error_value('Timeout', <<"WebSocket operation timed out">>)},
+            From ! {Ref, error_value('Net.Timeout', <<"WebSocket operation timed out">>)},
             State#{receivers := queue:from_list(Rest)};
         %% Already answered: the timer outlived its request.
         false -> State
@@ -312,7 +312,7 @@ deliver(State) ->
         #{closed := true, inbox_bytes := 0, receivers := Receivers} ->
             case queue:is_empty(maps:get(inbox, State1)) of
                 true ->
-                    answer_receivers(error_value('Closed', <<"WebSocket is closed">>), Receivers),
+                    answer_receivers(error_value('Net.Closed', <<"WebSocket is closed">>), Receivers),
                     State1#{receivers := queue:new()};
                 false -> State1
             end;
@@ -349,8 +349,8 @@ queue_reply(Reply, State = #{inbox := Inbox, inbox_bytes := Bytes}) ->
     Size = reply_size(Reply),
     State#{inbox := queue:in({Reply, Size}, Inbox), inbox_bytes := Bytes + Size}.
 
-reply_size({'Ok', {'TextMessage', Text}}) -> byte_size(Text);
-reply_size({'Ok', {'BinaryMessage', {'Binary', Data}}}) -> byte_size(Data);
+reply_size({'Ok', {'Net.HTTP.WebSocket.TextMessage', Text}}) -> byte_size(Text);
+reply_size({'Ok', {'Net.HTTP.WebSocket.BinaryMessage', {'Binary', Data}}}) -> byte_size(Data);
 reply_size(_) -> 0.
 
 %% The peer's close (returned once, as a CloseMessage) or a protocol error
@@ -404,15 +404,15 @@ read_frame_buffered(Role, Buffer0, Maximum) ->
                           (Opcode =:= 0 orelse Opcode =:= 1 orelse Opcode =:= 2 orelse
                            Opcode =:= 8 orelse Opcode =:= 9 orelse Opcode =:= 10),
             case ValidHeader of
-                false -> {error, error_value('Protocol', <<"invalid WebSocket frame header">>)};
+                false -> {error, error_value('Net.Protocol', <<"invalid WebSocket frame header">>)};
                 true ->
                     case frame_length_buffered(Buffer1, LengthCode) of
                         need_more -> need_more;
-                        {error, Reason} -> {error, native_error('Closed', Reason)};
+                        {error, Reason} -> {error, native_error('Net.Closed', Reason)};
                         {ok, Length, Buffer2} ->
                             case Length =< Maximum andalso
                                  not (Opcode >= 8 andalso (FinBit =:= 0 orelse Length > 125)) of
-                                false -> {error, error_value('Limit', <<"WebSocket frame exceeds limit">>)};
+                                false -> {error, error_value('Net.Limit', <<"WebSocket frame exceeds limit">>)};
                                 true ->
                                     case read_payload_buffered(Role, Buffer2, Length) of
                                         need_more -> need_more;
@@ -455,7 +455,7 @@ start(URL, Protocols, Maximum) ->
         {Ref, ok} -> {'Ok', {'Net.HTTP.WebSocket.Connection', Pid}};
         {Ref, error, Error} -> Error
     after 11000 ->
-        kex_owned:kill(Pid), error_value('Timeout', <<"WebSocket handshake timed out">>)
+        kex_owned:kill(Pid), error_value('Net.Timeout', <<"WebSocket handshake timed out">>)
     end.
 
 init(Parent, Ref, URL, Protocols, Maximum) ->
@@ -504,7 +504,7 @@ loop(Transport, Buffer, Fragment, Maximum, Selected) ->
                     From ! {Ref, native_error(timeout, timeout)},
                     loop(Transport, Buffer, Fragment, Maximum, Selected);
                 {error, Reason} ->
-                    From ! {Ref, native_error('Closed', Reason)}, transport_close(Transport)
+                    From ! {Ref, native_error('Net.Closed', Reason)}, transport_close(Transport)
             end;
         {call, From, Ref, session} ->
             From ! {Ref, {'Net.HTTP.WebSocket.Session', option(Selected)}},
@@ -529,20 +529,20 @@ await_bytes(Transport, Buffer, Wait) ->
         Error -> Error
     end.
 
-send_message(Transport, Role, {'TextMessage', Text}, Maximum) when is_binary(Text) ->
+send_message(Transport, Role, {'Net.HTTP.WebSocket.TextMessage', Text}, Maximum) when is_binary(Text) ->
     case valid_utf8(Text) andalso byte_size(Text) =< Maximum of
         true -> result(send_frame(Transport, Role, 1, Text));
-        false -> error_value('Protocol', <<"invalid or oversized WebSocket text">>)
+        false -> error_value('Net.Protocol', <<"invalid or oversized WebSocket text">>)
     end;
-send_message(Transport, Role, {'BinaryMessage', {'Binary', Data}}, Maximum)
+send_message(Transport, Role, {'Net.HTTP.WebSocket.BinaryMessage', {'Binary', Data}}, Maximum)
   when byte_size(Data) =< Maximum -> result(send_frame(Transport, Role, 2, Data));
-send_message(Transport, Role, {'CloseMessage', Code, Reason}, _)
+send_message(Transport, Role, {'Net.HTTP.WebSocket.CloseMessage', Code, Reason}, _)
   when is_integer(Code), is_binary(Reason), byte_size(Reason) =< 123 ->
     case valid_close_code(Code) andalso valid_utf8(Reason) of
         true -> result(send_frame(Transport, Role, 8, <<Code:16/big, Reason/binary>>));
-        false -> error_value('Protocol', <<"invalid WebSocket close message">>)
+        false -> error_value('Net.Protocol', <<"invalid WebSocket close message">>)
     end;
-send_message(_, _, _, _) -> error_value('Protocol', <<"invalid or oversized WebSocket message">>).
+send_message(_, _, _, _) -> error_value('Net.Protocol', <<"invalid or oversized WebSocket message">>).
 
 receive_message(Transport, Role, Buffer, Fragment, Maximum) ->
     case read_frame(Transport, Role, Buffer, Maximum) of
@@ -564,7 +564,7 @@ receive_message(Transport, Role, Buffer, Fragment, Maximum) ->
 handle_frame(Transport, Role, true, 9, Payload, Rest, Fragment, _Maximum) ->
     case send_frame(Transport, Role, 10, Payload) of
         ok -> {continue_receive, Rest, Fragment, continue};
-        {error, Reason} -> {native_error('Closed', Reason), Rest, Fragment, stop}
+        {error, Reason} -> {native_error('Net.Closed', Reason), Rest, Fragment, stop}
     end;
 handle_frame(_Transport, _Role, true, 10, _, Rest, Fragment, _Maximum) ->
     {continue_receive, Rest, Fragment, continue};
@@ -572,37 +572,37 @@ handle_frame(Transport, Role, true, 8, Payload, Rest, _, _) ->
     case close_payload(Payload) of
         {ok, Code, Reason} ->
             _ = send_frame(Transport, Role, 8, Payload),
-            {{'Ok', {'CloseMessage', Code, Reason}}, Rest, none, stop};
+            {{'Ok', {'Net.HTTP.WebSocket.CloseMessage', Code, Reason}}, Rest, none, stop};
         error ->
             _ = send_frame(Transport, Role, 8, <<1002:16/big>>),
-            {error_value('Protocol', <<"invalid WebSocket close frame">>), Rest, none, stop}
+            {error_value('Net.Protocol', <<"invalid WebSocket close frame">>), Rest, none, stop}
     end;
 handle_frame(_, _, true, 1, Payload, Rest, none, _) ->
     case valid_utf8(Payload) of
-        true -> {{'Ok', {'TextMessage', Payload}}, Rest, none, continue};
-        false -> {error_value('Protocol', <<"invalid WebSocket UTF-8">>), Rest, none, stop}
+        true -> {{'Ok', {'Net.HTTP.WebSocket.TextMessage', Payload}}, Rest, none, continue};
+        false -> {error_value('Net.Protocol', <<"invalid WebSocket UTF-8">>), Rest, none, stop}
     end;
 handle_frame(_, _, true, 2, Payload, Rest, none, _) ->
-    {{'Ok', {'BinaryMessage', {'Binary', Payload}}}, Rest, none, continue};
+    {{'Ok', {'Net.HTTP.WebSocket.BinaryMessage', {'Binary', Payload}}}, Rest, none, continue};
 handle_frame(_, _, false, Opcode, Payload, Rest, none, _)
   when Opcode =:= 1; Opcode =:= 2 ->
     {continue_receive, Rest, {Opcode, Payload}, continue};
 handle_frame(_, _, Fin, 0, Payload, Rest, {Opcode, Acc}, Maximum) ->
     Joined = <<Acc/binary, Payload/binary>>,
     case byte_size(Joined) =< Maximum of
-        false -> {error_value('Limit', <<"WebSocket message exceeds limit">>), Rest, none, stop};
+        false -> {error_value('Net.Limit', <<"WebSocket message exceeds limit">>), Rest, none, stop};
         true when Fin ->
             case Opcode of
                 1 -> case valid_utf8(Joined) of
-                         true -> {{'Ok', {'TextMessage', Joined}}, Rest, none, continue};
-                         false -> {error_value('Protocol', <<"invalid WebSocket UTF-8">>), Rest, none, stop}
+                         true -> {{'Ok', {'Net.HTTP.WebSocket.TextMessage', Joined}}, Rest, none, continue};
+                         false -> {error_value('Net.Protocol', <<"invalid WebSocket UTF-8">>), Rest, none, stop}
                      end;
-                2 -> {{'Ok', {'BinaryMessage', {'Binary', Joined}}}, Rest, none, continue}
+                2 -> {{'Ok', {'Net.HTTP.WebSocket.BinaryMessage', {'Binary', Joined}}}, Rest, none, continue}
             end;
         true -> {continue_receive, Rest, {Opcode, Joined}, continue}
     end;
 handle_frame(_, _, _, _, _, Rest, _, _) ->
-    {error_value('Protocol', <<"invalid WebSocket fragmentation">>), Rest, none, stop}.
+    {error_value('Net.Protocol', <<"invalid WebSocket fragmentation">>), Rest, none, stop}.
 
 % RFC 6455 masking is directional: a client MUST mask every frame it sends
 % and MUST reject an unmasked one from the server; a server does the exact
@@ -619,13 +619,13 @@ read_frame(Transport, Role, Buffer0, Maximum) ->
                                            not (Opcode >= 8 andalso (FinBit =:= 0 orelse Length > 125)) ->
                     case read_payload(Transport, Role, Buffer2, Length) of
                         {ok, Payload, Rest} -> {ok, FinBit =:= 1, Opcode, Payload, Rest};
-                        {error, Reason} -> {error, native_error('Closed', Reason)}
+                        {error, Reason} -> {error, native_error('Net.Closed', Reason)}
                     end;
-                {ok, _, _} -> {error, error_value('Limit', <<"WebSocket frame exceeds limit">>)};
-                {error, Reason} -> {error, native_error('Closed', Reason)}
+                {ok, _, _} -> {error, error_value('Net.Limit', <<"WebSocket frame exceeds limit">>)};
+                {error, Reason} -> {error, native_error('Net.Closed', Reason)}
             end;
-        {ok, _, _} -> {error, error_value('Protocol', <<"invalid WebSocket frame header">>)};
-        {error, Reason} -> {error, native_error('Closed', Reason)}
+        {ok, _, _} -> {error, error_value('Net.Protocol', <<"invalid WebSocket frame header">>)};
+        {error, Reason} -> {error, native_error('Net.Closed', Reason)}
     end.
 
 mask_bit(client) -> 0;
@@ -684,9 +684,9 @@ handshake(Transport, Target, Host, Protocols) ->
         ok ->
             case recv_until(Transport, <<>>, <<"\r\n\r\n">>, ?HEADER_LIMIT) of
                 {ok, Block, Buffered} -> validate_handshake(Block, Key, Protocols, Buffered);
-                {error, Reason} -> {error, native_error('Protocol', Reason)}
+                {error, Reason} -> {error, native_error('Net.Protocol', Reason)}
             end;
-        {error, Reason} -> {error, native_error('Connect', Reason)}
+        {error, Reason} -> {error, native_error('Net.Connect', Reason)}
     end.
 
 validate_handshake(Block, Key, Protocols, Buffered) ->
@@ -694,9 +694,9 @@ validate_handshake(Block, Key, Protocols, Buffered) ->
         [Status | Lines] ->
             case parse_headers(Lines, []) of
                 {ok, Headers} -> validate_handshake_values(Status, Headers, Key, Protocols, Buffered);
-                error -> {error, error_value('Protocol', <<"invalid WebSocket handshake headers">>)}
+                error -> {error, error_value('Net.Protocol', <<"invalid WebSocket handshake headers">>)}
             end;
-        _ -> {error, error_value('Protocol', <<"invalid WebSocket handshake response">>)}
+        _ -> {error, error_value('Net.Protocol', <<"invalid WebSocket handshake response">>)}
     end.
 
 validate_handshake_values(Status, Headers, Key, Protocols, Buffered) ->
@@ -712,7 +712,7 @@ validate_handshake_values(Status, Headers, Key, Protocols, Buffered) ->
             (Selected =:= <<>> orelse lists:member(Selected, Protocols)),
     case Valid of
         true -> {ok, case Selected of <<>> -> undefined; _ -> Selected end, Buffered};
-        false -> {error, error_value('Protocol', <<"invalid WebSocket handshake response">>)}
+        false -> {error, error_value('Net.Protocol', <<"invalid WebSocket handshake response">>)}
     end.
 
 parse_url(URL) ->
@@ -727,13 +727,13 @@ parse_url(URL) ->
         AuthorityHost = authority_host(Host),
         HostHeader = case Port =:= default_port(Scheme) of true -> AuthorityHost; false -> <<AuthorityHost/binary, ":", (integer_to_binary(Port))/binary>> end,
         {ok, {Scheme, Host, Port}, Target, HostHeader}
-    catch _:_ -> {error, error_value('Parse', <<"WebSocket requires an absolute ws or wss URL">>)} end.
+    catch _:_ -> {error, error_value('Net.Parse', <<"WebSocket requires an absolute ws or wss URL">>)} end.
 default_port(<<"ws">>) -> 80; default_port(<<"wss">>) -> 443.
 
 open_transport({<<"ws">>, Host, Port}) ->
     case gen_tcp:connect(kex_intrinsic_net:host_address(Host), Port, [binary, {active, false}, {packet, raw}, {nodelay, true}], 10000) of
         {ok, Socket} -> {ok, {tcp, Socket}};
-        {error, Reason} -> {error, native_error('Connect', Reason)}
+        {error, Reason} -> {error, native_error('Net.Connect', Reason)}
     end;
 open_transport({<<"wss">>, Host, Port}) ->
     ssl:start(),
@@ -744,7 +744,7 @@ open_transport({<<"wss">>, Host, Port}) ->
                {versions, ['tlsv1.2', 'tlsv1.3']}],
     case ssl:connect(kex_intrinsic_net:host_address(Host), Port, Options, 10000) of
         {ok, Socket} -> {ok, {tls, Socket}};
-        {error, Reason} -> {error, native_error('Connect', Reason)}
+        {error, Reason} -> {error, native_error('Net.Connect', Reason)}
     end.
 
 take(_, Buffer, Count) when byte_size(Buffer) >= Count ->
@@ -797,7 +797,7 @@ close_payload(<<Code:16/big, Reason/binary>>) ->
         false -> error
     end;
 close_payload(_) -> error.
-result(ok) -> {'Ok', 'Kex.Unit'}; result({error, Reason}) -> native_error('Closed', Reason).
+result(ok) -> {'Ok', 'Kex.Unit'}; result({error, Reason}) -> native_error('Net.Closed', Reason).
 option(undefined) -> 'None'; option(Value) -> {'Just', Value}.
 lower(Value) -> string:lowercase(Value).
 transport_send({tcp, S}, Data) -> gen_tcp:send(S, Data); transport_send({tls, S}, Data) -> ssl:send(S, Data).
@@ -818,16 +818,16 @@ call(Pid, Message, Wait) ->
     Pid ! {call, Alias, Alias, Message},
     receive
         {Alias, Value} -> erlang:demonitor(Alias, [flush]), Value;
-        {'DOWN', Alias, process, Pid, _} -> error_value('Closed', <<"WebSocket is closed">>)
+        {'DOWN', Alias, process, Pid, _} -> error_value('Net.Closed', <<"WebSocket is closed">>)
     after Wait ->
         erlang:demonitor(Alias, [flush]),
-        error_value('Timeout', <<"WebSocket operation timed out">>)
+        error_value('Net.Timeout', <<"WebSocket operation timed out">>)
     end.
-native_error(timeout, _) -> error_value('Timeout', <<"WebSocket operation timed out">>);
-native_error('Connect', Reason) ->
-    error_value(kex_intrinsic_net:failure_kind('Connect', Reason),
+native_error(timeout, _) -> error_value('Net.Timeout', <<"WebSocket operation timed out">>);
+native_error('Net.Connect', Reason) ->
+    error_value(kex_intrinsic_net:failure_kind('Net.Connect', Reason),
                 kex_intrinsic_net:failure_message(Reason));
 native_error(Kind, Reason) -> error_value(Kind, kex_intrinsic_net:failure_message(Reason)).
 %% A Duration's Integer nanoseconds as milliseconds.
 timeout_ms(Nanos) -> kex_intrinsic_time:nanos_ms(Nanos).
-error_value(Kind, Message) -> {'Error', {'Net.NetError', Kind, 'WebSocketClient', Message, 'None', 'None'}}.
+error_value(Kind, Message) -> {'Error', {'Net.NetError', Kind, 'Net.WebSocketClient', Message, 'None', 'None'}}.

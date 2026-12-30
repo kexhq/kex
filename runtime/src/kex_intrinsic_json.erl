@@ -16,12 +16,12 @@
 
 %% decode(Text) -> Just(Value) | None.
 %% Objects are maps with String (binary) keys, arrays lists, null JSON.Null
-%% (its constructor, the atom 'Null') — the shapes json.kex's own parser
+%% (its constructor, the atom 'JSON.Null') — the shapes json.kex's own parser
 %% builds. Any failure is None: the Kex parser
 %% then runs and produces the positioned error.
 decode(Text) ->
     Bin = kex_io:to_string_bin(Text),
-    Decoders = #{null => 'Null',
+    Decoders = #{null => 'JSON.Null',
                  %% Last duplicate key wins, as `Map.put` in a loop does.
                  object_finish => fun(Acc, Old) ->
                                           {maps:from_list(lists:reverse(Acc)), Old}
@@ -119,12 +119,12 @@ fault(Error, At) -> throw({json_error, Error, At}).
 document(Bin, C) ->
     case ignored(value(Bin, C), C) of
         <<>> -> ok;
-        Rest -> fault({'TrailingInput'}, Rest)
+        Rest -> fault({'JSON.TrailingInput'}, Rest)
     end.
 
 value(Text, C) ->
     case ignored(Text, C) of
-        <<>> = Rest -> fault({'UnexpectedEnd'}, Rest);
+        <<>> = Rest -> fault({'JSON.UnexpectedEnd'}, Rest);
         <<$n, _/binary>> = Rest -> literal(Rest, <<"null">>);
         <<$t, _/binary>> = Rest -> literal(Rest, <<"true">>);
         <<$f, _/binary>> = Rest -> literal(Rest, <<"false">>);
@@ -132,7 +132,7 @@ value(Text, C) ->
         <<$[, Rest/binary>> -> array(Rest, C);
         <<${, Rest/binary>> -> object(Rest, C);
         <<B, _/binary>> = Rest when B =:= $-; B >= $0, B =< $9 -> number(Rest);
-        Rest -> fault({'UnexpectedCharacter', character(Rest)}, Rest)
+        Rest -> fault({'JSON.UnexpectedCharacter', character(Rest)}, Rest)
     end.
 
 ignored(Text, false) -> whitespace(Text);
@@ -150,7 +150,7 @@ comments(<<"//", Rest/binary>>) ->
 comments(<<"/*", Rest/binary>> = Start) ->
     case binary:match(Rest, <<"*/">>) of
         {At, _} -> comments(whitespace(binary:part(Rest, At + 2, byte_size(Rest) - At - 2)));
-        nomatch -> fault({'UnterminatedComment'}, Start)
+        nomatch -> fault({'JSON.UnterminatedComment'}, Start)
     end;
 comments(Text) -> Text.
 
@@ -158,24 +158,24 @@ literal(Text, Literal) ->
     Size = byte_size(Literal),
     case Text of
         <<Literal:Size/binary, Rest/binary>> -> Rest;
-        _ -> fault({'InvalidLiteral', Literal}, Text)
+        _ -> fault({'JSON.InvalidLiteral', Literal}, Text)
     end.
 
 %% A string's body, from just past its opening quote.
-string_body(<<>> = Rest) -> fault({'UnexpectedEnd'}, Rest);
+string_body(<<>> = Rest) -> fault({'JSON.UnexpectedEnd'}, Rest);
 string_body(<<$", Rest/binary>>) -> Rest;
 string_body(<<$\\, Escaped/binary>> = Escape) -> string_body(string_escape(Escaped, Escape));
-string_body(<<B, _/binary>> = Rest) when B < 32 -> fault({'UnexpectedCharacter', <<B>>}, Rest);
+string_body(<<B, _/binary>> = Rest) when B < 32 -> fault({'JSON.UnexpectedCharacter', <<B>>}, Rest);
 string_body(<<B, Rest/binary>>) when B < 128 -> string_body(Rest);
 string_body(<<_/utf8, Rest/binary>>) -> string_body(Rest);
 string_body(_) -> throw(unsure).
 
-string_escape(<<>> = Rest, _) -> fault({'UnexpectedEnd'}, Rest);
+string_escape(<<>> = Rest, _) -> fault({'JSON.UnexpectedEnd'}, Rest);
 string_escape(<<B, Rest/binary>>, _)
   when B =:= $"; B =:= $\\; B =:= $/; B =:= $b; B =:= $f; B =:= $n; B =:= $r; B =:= $t ->
     Rest;
 string_escape(<<$u, Rest/binary>>, Escape) -> unicode_escape(Rest, Escape);
-string_escape(Rest, Escape) -> fault({'InvalidEscape', character(Rest)}, Escape).
+string_escape(Rest, Escape) -> fault({'JSON.InvalidEscape', character(Rest)}, Escape).
 
 unicode_escape(Text, Escape) ->
     case hex_quad(Text, Escape) of
@@ -184,13 +184,13 @@ unicode_escape(Text, Escape) ->
                 <<"\\u", Low/binary>> ->
                     case hex_quad(Low, Rest) of
                         {Second, After} when Second >= 16#dc00, Second =< 16#dfff -> After;
-                        _ -> fault({'InvalidUnicodeEscape', <<"invalid low surrogate">>}, Rest)
+                        _ -> fault({'JSON.InvalidUnicodeEscape', <<"invalid low surrogate">>}, Rest)
                     end;
                 _ ->
-                    fault({'InvalidUnicodeEscape', <<"missing low surrogate">>}, Escape)
+                    fault({'JSON.InvalidUnicodeEscape', <<"missing low surrogate">>}, Escape)
             end;
         {First, _} when First >= 16#dc00, First =< 16#dfff ->
-            fault({'InvalidUnicodeEscape', <<"unexpected low surrogate">>}, Escape);
+            fault({'JSON.InvalidUnicodeEscape', <<"unexpected low surrogate">>}, Escape);
         {_, Rest} ->
             Rest
     end.
@@ -198,7 +198,7 @@ unicode_escape(Text, Escape) ->
 hex_quad(Text, Escape) -> hex_quad(Text, Escape, 4, 0).
 
 hex_quad(Rest, _, 0, Value) -> {Value, Rest};
-hex_quad(<<>> = Rest, _, _, _) -> fault({'UnexpectedEnd'}, Rest);
+hex_quad(<<>> = Rest, _, _, _) -> fault({'JSON.UnexpectedEnd'}, Rest);
 hex_quad(<<B, Rest/binary>>, Escape, Left, Value) when B >= $0, B =< $9 ->
     hex_quad(Rest, Escape, Left - 1, Value * 16 + B - $0);
 hex_quad(<<B, Rest/binary>>, Escape, Left, Value) when B >= $a, B =< $f ->
@@ -206,7 +206,7 @@ hex_quad(<<B, Rest/binary>>, Escape, Left, Value) when B >= $a, B =< $f ->
 hex_quad(<<B, Rest/binary>>, Escape, Left, Value) when B >= $A, B =< $F ->
     hex_quad(Rest, Escape, Left - 1, Value * 16 + B - $A + 10);
 hex_quad(Rest, Escape, _, _) ->
-    fault({'InvalidUnicodeEscape', character(Rest)}, Escape).
+    fault({'JSON.InvalidUnicodeEscape', character(Rest)}, Escape).
 
 array(Text, C) ->
     case ignored(Text, C) of
@@ -219,11 +219,11 @@ elements(Text, C) ->
         <<$], Rest/binary>> -> Rest;
         <<$,, Next/binary>> ->
             case ignored(Next, C) of
-                <<$], _/binary>> = Rest -> fault({'UnexpectedCharacter', <<"]">>}, Rest);
+                <<$], _/binary>> = Rest -> fault({'JSON.UnexpectedCharacter', <<"]">>}, Rest);
                 Rest -> elements(Rest, C)
             end;
-        <<>> = Rest -> fault({'UnexpectedEnd'}, Rest);
-        Rest -> fault({'UnexpectedCharacter', character(Rest)}, Rest)
+        <<>> = Rest -> fault({'JSON.UnexpectedEnd'}, Rest);
+        Rest -> fault({'JSON.UnexpectedCharacter', character(Rest)}, Rest)
     end.
 
 object(Text, C) ->
@@ -236,20 +236,20 @@ members(<<$", Key/binary>>, C) ->
     AfterValue =
         case ignored(string_body(Key), C) of
             <<$:, Value/binary>> -> value(Value, C);
-            NoColon -> fault({'UnexpectedCharacter', <<"expected :">>}, NoColon)
+            NoColon -> fault({'JSON.UnexpectedCharacter', <<"expected :">>}, NoColon)
         end,
     case ignored(AfterValue, C) of
         <<$}, Rest/binary>> -> Rest;
         <<$,, Next/binary>> ->
             case ignored(Next, C) of
-                <<$}, _/binary>> = Rest -> fault({'UnexpectedCharacter', <<"}">>}, Rest);
+                <<$}, _/binary>> = Rest -> fault({'JSON.UnexpectedCharacter', <<"}">>}, Rest);
                 Rest -> members(Rest, C)
             end;
-        <<>> = Rest -> fault({'UnexpectedEnd'}, Rest);
-        Rest -> fault({'UnexpectedCharacter', character(Rest)}, Rest)
+        <<>> = Rest -> fault({'JSON.UnexpectedEnd'}, Rest);
+        Rest -> fault({'JSON.UnexpectedCharacter', character(Rest)}, Rest)
     end;
 members(Rest, _) ->
-    fault({'UnexpectedCharacter', <<"expected object key">>}, Rest).
+    fault({'JSON.UnexpectedCharacter', <<"expected object key">>}, Rest).
 
 %% A number's text, as json.kex's parseNumber reads it: the text read so far
 %% is what a fault names. A Float that does not fit is the one fault in text
@@ -259,10 +259,10 @@ number(Start) ->
     Whole =
         case Signed of
             <<$0, D, _/binary>> when D >= $0, D =< $9 ->
-                fault({'InvalidNumber', read(Start, Signed, 2)}, Start);
+                fault({'JSON.InvalidNumber', read(Start, Signed, 2)}, Start);
             <<$0, Rest/binary>> -> Rest;
             <<D, _/binary>> when D >= $1, D =< $9 -> digits(Signed);
-            _ -> fault({'InvalidNumber', read(Start, Signed, 0)}, Start)
+            _ -> fault({'JSON.InvalidNumber', read(Start, Signed, 0)}, Start)
         end,
     Fraction =
         case Whole of
@@ -280,13 +280,13 @@ number(Start) ->
         true -> After;
         false ->
             case kex_intrinsic_float:fromDigits(read(Start, After, 0)) of
-                'None' -> fault({'InvalidNumber', read(Start, After, 0)}, Start);
+                'None' -> fault({'JSON.InvalidNumber', read(Start, After, 0)}, Start);
                 _ -> After
             end
     end.
 
 digits_after(_Start, <<D, _/binary>> = Text) when D >= $0, D =< $9 -> digits(Text);
-digits_after(Start, Text) -> fault({'InvalidNumber', read(Start, Text, 0)}, Start).
+digits_after(Start, Text) -> fault({'JSON.InvalidNumber', read(Start, Text, 0)}, Start).
 
 digits(<<D, Rest/binary>>) when D >= $0, D =< $9 -> digits(Rest);
 digits(Rest) -> Rest.
@@ -322,7 +322,7 @@ encode(Value) ->
 
 value('None') -> <<"null">>;
 %% JSON.Null, as json.kex's stringifyValue writes it.
-value('Null') -> <<"null">>;
+value('JSON.Null') -> <<"null">>;
 %% `()` has no JSON form.
 value('Kex.Unit') -> <<"null">>;
 %% An optional is JSON's nullable: `Just(x)` is `x`, as `None` is `null`.
@@ -385,7 +385,7 @@ record_names(V) ->
 key(K) when is_binary(K) -> K;
 %% An atom's own name: its text form quotes one that is not a plain
 %% identifier (`:"two words"`), and those quotes are not part of the key.
-key(K) when is_atom(K), K =/= 'Kex.Unit' -> atom_to_binary(K, utf8);
+key(K) when is_atom(K), K =/= 'Kex.Unit' -> kex_intrinsic_atom:name(K);
 key(K) ->
     case kex_io:to_string_bin(K) of
         <<$:, Rest/binary>> -> Rest;

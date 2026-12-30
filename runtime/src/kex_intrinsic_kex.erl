@@ -40,7 +40,7 @@ versionPreRelease() -> list_to_binary(?KEX_VERSION_PRERELEASE).
 %% them outside compile-time code (kexhq/kex#1059).
 buildArgs() -> #{}.
 
-backend() -> 'Beam'.
+backend() -> 'Kex.Beam'.
 
 %% inspect(Value) -> String — pretty-printed representation.
 %%

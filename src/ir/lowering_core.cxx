@@ -81,23 +81,6 @@ auto Lowering::threadsCapabilities() const -> bool {
     return true;
 }
 
-// `Mod.Tag` for an ADT declared inside a module (e.g. `Kex.FS`). A tag is
-// just an atom at runtime, so the qualifier has no representation here —
-// resolve to the bare tag. `variantOwner` covers tags declared outside
-// this module (the prelude's, via externalVariants) as well as its own,
-// so an unknown name still falls through to the usual error.
-auto Lowering::qualifiedVariantTag(const std::string& name) const -> std::string {
-    auto dot = name.rfind('.');
-    if (dot == std::string::npos) {
-        return "";
-    }
-    auto tag = name.substr(dot + 1);
-    if (tag.empty() || !kex::startsUppercase(tag)) {
-        return "";
-    }
-    return (variantTagSet.count(tag) || variantOwner.count(tag)) ? tag : "";
-}
-
 // A semantic::StructuredType as the `Type { name, args }` record it
 // stands for — a tagged tuple, the same shape a record literal lowers to.
 auto Lowering::structuredTypeLiteral(const semantic::StructuredType& type) -> ExprPtr {

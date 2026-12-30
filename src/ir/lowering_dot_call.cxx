@@ -873,7 +873,7 @@ auto Lowering::lowerModuleFunctionCall(
             args.push_back(atomize(a, binds));
         }
         auto value = std::make_unique<Expr>();
-        value->node = Construct{n.name, std::move(args)};
+        value->node = Construct{constructorTag(n, n.name), std::move(args)};
         return wrapLets(binds, std::move(value));
     }
     const auto qualKey = module + "." + n.name;
@@ -1145,21 +1145,12 @@ auto Lowering::lowerTypeNamespaceCall(const ast::DotCall& n, const ast::UpperIde
     for (const auto& a : n.args) {
         (void)atomize(a, binds);
     }
-    // `Mod.Tag` for an ADT declared inside a module (e.g. `Kex.FS`).
-    // The tag is just an atom at runtime, so the qualifier has no
-    // representation here — emit the bare tag.
-    if (n.args.empty() && !n.block && n.namedArgs.empty()) {
-        if (auto tag = qualifiedVariantTag(type.name + "." + n.name); !tag.empty()) {
-            auto ex = std::make_unique<Expr>();
-            ex->node = Construct{tag, {}};
-            return wrapLets(binds, std::move(ex));
-        }
-    }
     // A nullary CONSTRUCTOR is a value, not a namespace: `Monday.name`
     // is the same call as `let m = Monday` then `m.name`, which has
     // always worked. Fall through to the value-receiver path below
     // rather than reporting the namespace as undefined.
     const bool nullaryConstructorReceiver =
+        hir->targetOf(*n.receiver).kind == hir::TargetKind::Constructor ||
         nullaryVariantTags.count(type.name) ||
         // Prelude/imported constructors are not in the local tag set;
         // the external variant table (seeded for display) knows them.
@@ -1223,7 +1214,7 @@ auto Lowering::lowerRuntimeCall(const ast::DotCall& n, const std::string& path) 
     // compiled body by it, and the specialize-blocks pass must see only that).
     if (forBeam && module == "kex_intrinsic_kex" && n.name == "backend" && n.args.empty() &&
         !n.block) {
-        return lit(LitKind::Atom, "Beam");
+        return lit(LitKind::Atom, kex::mangle::constructorTag("Kex.Backend", "Beam"));
     }
     // An intrinsic the runtime does not define fails as a Kex error that
     // says so, rather than as an `undef` (#856).

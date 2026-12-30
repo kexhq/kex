@@ -10,6 +10,7 @@ inline constexpr int kIntrinsicAbiVersion = 1;
 // 2: a record declared inside a `module` block is tagged with its qualified
 //    identity ({'Parsing.Input', ...}), so tuples from an older artifact no
 //    longer match this toolchain's patterns and accessors.
-inline constexpr int kBeamRepresentationVersion = 2;
+// 3: so is a constructor of a module's type ('FS.NotFound').
+inline constexpr int kBeamRepresentationVersion = 3;
 
 } // namespace kex

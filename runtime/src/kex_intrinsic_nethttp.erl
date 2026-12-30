@@ -158,14 +158,14 @@ client_error(no_scheme) -> net_error(<<"HTTP requires an absolute http or https 
 client_error({bad_scheme, _}) -> net_error(<<"HTTP requires an absolute http or https URL">>);
 client_error(Reason) ->
     Default = case Reason of
-                  {failed_connect, _} -> 'Connect';
-                  _ -> 'Backend'
+                  {failed_connect, _} -> 'Net.Connect';
+                  _ -> 'Net.Backend'
               end,
     Kind = kex_intrinsic_net:failure_kind(Default, Reason),
-    {'Error', {'Net.NetError', Kind, 'HTTPClient', diagnostic(Reason), 'None', 'None'}}.
+    {'Error', {'Net.NetError', Kind, 'Net.HTTPClient', diagnostic(Reason), 'None', 'None'}}.
 
 body_limit() ->
-    {'Error', {'Net.NetError', 'Limit', 'HTTPClient', <<"HTTP response body exceeds limit">>,
+    {'Error', {'Net.NetError', 'Net.Limit', 'Net.HTTPClient', <<"HTTP response body exceeds limit">>,
                'None', 'None'}}.
 
 remaining(Deadline) -> max(0, Deadline - erlang:monotonic_time(millisecond)).
@@ -182,7 +182,7 @@ valid(_) -> false.
 token_char(C) -> C > 32 andalso C < 127 andalso
                  not lists:member(C, "()<>@,;:\\\"/[]?={} ").
 lower(B) -> string:lowercase(B).
-net_error(M) -> {'Error', {'Net.NetError', 'Parse', 'HTTPClient', M, 'None', 'None'}}.
+net_error(M) -> {'Error', {'Net.NetError', 'Net.Parse', 'Net.HTTPClient', M, 'None', 'None'}}.
 diagnostic(Value) -> kex_intrinsic_net:failure_message(Value).
 method(<<"GET">>) -> get;
 method(<<"POST">>) -> post;

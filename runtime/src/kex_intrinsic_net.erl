@@ -23,26 +23,26 @@ host_address(Host) ->
     end.
 
 port(Value) when is_integer(Value), Value >= 0, Value =< 65535 -> {'Ok', {'Net.Port', Value}};
-port(_) -> net_error('Parse', 'IP', <<"port must be between 0 and 65535">>).
+port(_) -> net_error('Net.Parse', 'Net.IP', <<"port must be between 0 and 65535">>).
 
-unsupported(Operation) -> net_error('UnsupportedBackend', binary_to_atom(Operation, utf8), <<Operation/binary, " is not available on this backend">>).
+unsupported(Operation) -> net_error('Net.UnsupportedBackend', binary_to_atom(Operation, utf8), <<Operation/binary, " is not available on this backend">>).
 net_error(Kind, Operation, Message) -> {'Error', {'Net.NetError', Kind, Operation, Message, 'None', 'None'}}.
 
 %% The NetErrorKind for the reason an OTP socket, TLS or HTTP call failed,
 %% or Default when the reason is not one of the common ones.
 failure_kind(Default, {failed_connect, Details}) -> failure_kind(Default, connect_reason(Details));
-failure_kind(_, nxdomain) -> 'Resolve';
-failure_kind(_, econnrefused) -> 'Connect';
-failure_kind(_, ehostunreach) -> 'Connect';
-failure_kind(_, enetunreach) -> 'Connect';
-failure_kind(_, eaddrinuse) -> 'Connect';
-failure_kind(_, eaddrnotavail) -> 'Connect';
-failure_kind(_, timeout) -> 'Timeout';
-failure_kind(_, etimedout) -> 'Timeout';
-failure_kind(_, closed) -> 'Closed';
-failure_kind(_, econnreset) -> 'Closed';
-failure_kind(_, enotconn) -> 'Closed';
-failure_kind(_, {tls_alert, _}) -> 'Protocol';
+failure_kind(_, nxdomain) -> 'Net.Resolve';
+failure_kind(_, econnrefused) -> 'Net.Connect';
+failure_kind(_, ehostunreach) -> 'Net.Connect';
+failure_kind(_, enetunreach) -> 'Net.Connect';
+failure_kind(_, eaddrinuse) -> 'Net.Connect';
+failure_kind(_, eaddrnotavail) -> 'Net.Connect';
+failure_kind(_, timeout) -> 'Net.Timeout';
+failure_kind(_, etimedout) -> 'Net.Timeout';
+failure_kind(_, closed) -> 'Net.Closed';
+failure_kind(_, econnreset) -> 'Net.Closed';
+failure_kind(_, enotconn) -> 'Net.Closed';
+failure_kind(_, {tls_alert, _}) -> 'Net.Protocol';
 failure_kind(Default, _) -> Default.
 
 %% Text for a person describing the reason, never the Erlang term itself.

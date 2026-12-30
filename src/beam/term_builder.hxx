@@ -8,6 +8,8 @@ struct TermBuilder {
     using Value = TermPtr;
     using Fields = std::vector<std::pair<std::string, Value>>;
 
+    // By its own name, without its module: other versions of Kex and Tey read
+    // this (kex_intrinsic_ast:declared).
     auto variant(std::string tag, std::string, std::vector<Value> args) const -> Value {
         if (args.empty()) {
             return Term::atom(std::move(tag));

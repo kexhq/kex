@@ -396,10 +396,11 @@ auto lowerProgram(
         auto& layout = L.adtLayouts[td.name];
         layout.clear();
         for (const auto& v : *td.variants) {
-            auto t = ast::dispatchNameOf(v);
-            if (t.empty()) {
+            const auto written = ast::dispatchNameOf(v);
+            if (written.empty()) {
                 continue;
             }
+            const auto t = kex::mangle::constructorTag(L.identityOf(scope, td.name), written);
             std::vector<semantic::StructuredType> argTypes;
             if (auto* g = std::get_if<ast::GenericType>(&v->kind)) {
                 for (const auto& arg : g->args) {
@@ -407,7 +408,7 @@ auto lowerProgram(
                         arg ? L.hir->declaredTypeOf(*arg) : semantic::StructuredType{"Any", {}});
                 }
             }
-            layout.emplace_back(t, std::move(argTypes));
+            layout.push_back({written, std::move(argTypes), t});
             L.variantTagSet.insert(t);
             if (auto* g = std::get_if<ast::GenericType>(&v->kind)) {
                 L.variantArity[t] = static_cast<int>(g->args.size());
@@ -434,7 +435,7 @@ auto lowerProgram(
             args.push_back(var(name));
         }
         auto body = std::make_unique<Expr>();
-        body->node = Construct{constructor.name, std::move(args)};
+        body->node = Construct{kex::mangle::qualify(modulePath, constructor.name), std::move(args)};
         clause.body = std::move(body);
         def.clauses.push_back(std::move(clause));
         return def;
@@ -1229,10 +1230,11 @@ auto lowerProgram(
                                 std::vector<std::string> tags;
                                 const auto identity = L.identityOf(m.name, td->name);
                                 for (const auto& variant : *td->variants) {
-                                    auto tag = ast::dispatchNameOf(variant);
-                                    if (tag.empty()) {
+                                    const auto written = ast::dispatchNameOf(variant);
+                                    if (written.empty()) {
                                         continue;
                                     }
+                                    const auto tag = kex::mangle::constructorTag(identity, written);
                                     tags.push_back(tag);
                                     if (std::holds_alternative<ast::TypeName>(variant->kind)) {
                                         L.nullaryVariantTags.insert(tag);
@@ -2502,6 +2504,14 @@ auto lowerModules(
         std::string slotName;
     };
     std::vector<NestedServingSlot> nestedServingSlots;
+    // The file's own top-level functions keep their names: a module's
+    // `text(s: State)` took every call of the program's `text(o: Outer)`.
+    std::unordered_set<std::string> topLevelFunctions;
+    for (const auto& item : prog.items) {
+        if (const auto* fn = std::get_if<std::unique_ptr<ast::FunctionDef>>(&item); fn && *fn) {
+            topLevelFunctions.insert((*fn)->name);
+        }
+    }
     std::function<void(const ast::ModuleDef&)> collect;
     collect = [&](const ast::ModuleDef& module) {
         const auto& path = module.name;
@@ -2535,7 +2545,7 @@ auto lowerModules(
                 return;
             }
             const int arity = static_cast<int>(fn->clauses[0].params.size()) + (fn->isFoul ? 1 : 0);
-            if (!definitions.count(fn->name)) {
+            if (!definitions.count(fn->name) && !topLevelFunctions.count(fn->name)) {
                 definitions[fn->name] = {path, fn->name, true, "", arity, true};
             }
         };

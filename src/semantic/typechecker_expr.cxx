@@ -1215,6 +1215,13 @@ auto TypeChecker::refuseBindingsAsValues(const ast::Expr& expr) -> void {
     }
 }
 
+auto TypeChecker::decideConstructor(
+    const ast::Expr& expr, const TypePtr& built, const std::string& name) -> const NamedType* {
+    const auto* adt = std::get_if<NamedType>(&resolve(built)->kind);
+    m_decidedCalls[&expr] = {CallKind::Constructor, adt ? adt->name : name};
+    return adt;
+}
+
 auto TypeChecker::inferExpr(const ast::Expr& expr) -> TypePtr {
     if (outOfStack(expr.location)) {
         return Type::unknown();
@@ -2285,8 +2292,7 @@ auto TypeChecker::inferExpr(const ast::Expr& expr) -> TypePtr {
                 }
                 if (auto constructed = constructorResultType(node.name, argTypes)) {
                     checkConstructorPayloads(node.name, argTypes, writtenArgs(node), expr.location);
-                    const auto* adt = std::get_if<NamedType>(&resolve(constructed)->kind);
-                    m_decidedCalls[&expr] = {CallKind::Constructor, adt ? adt->name : node.name};
+                    const auto* adt = decideConstructor(expr, constructed, node.name);
                     // A module's constructor is its function, `FS.ReadFailed`.
                     if (adt) {
                         if (const auto dot = adt->name.rfind('.'); dot != std::string::npos) {
@@ -2294,35 +2300,6 @@ auto TypeChecker::inferExpr(const ast::Expr& expr) -> TypePtr {
                         }
                     }
                     return constructed;
-                }
-                // An imported constructor a `using` brings in (`ReadFailed(path)`
-                // under `using FS`): checked as its module's own spelling is.
-                if (m_importedInterfaces && !lookupVar(node.name) && !node.name.empty() &&
-                    kex::startsUppercase(node.name)) {
-                    for (const auto& [path, module] : m_importedInterfaces->modules) {
-                        const auto exports = module.exports.find(node.name);
-                        if (exports == module.exports.end()) {
-                            continue;
-                        }
-                        const bool visible = std::any_of(
-                            exports->second.begin(), exports->second.end(),
-                            [&](const ImportedFunction& function) {
-                                return function.isConstructor &&
-                                       function.signature.params.size() == argTypes.size() &&
-                                       importedFunctionVisible(function);
-                            });
-                        if (!visible) {
-                            continue;
-                        }
-                        auto result = checkCall(
-                            kex::mangle::qualify(path, node.name), argTypes, expr.location, false,
-                            nullptr, &expr);
-                        const auto* adt = std::get_if<NamedType>(&resolve(result)->kind);
-                        m_calledFunctions[&expr] = path + "." + node.name;
-                        m_decidedCalls[&expr] = {
-                            CallKind::Constructor, adt ? adt->name : node.name};
-                        return result;
-                    }
                 }
                 // A module's constructor named bare where no `using` brings it
                 // in (`ReadFailed(path)` outside `FS`): written `FS.ReadFailed`.
@@ -2513,26 +2490,6 @@ auto TypeChecker::inferExpr(const ast::Expr& expr) -> TypePtr {
                                 return constructor->arity == 0
                                            ? Type::variantOf(constructor->adt, node.name)
                                            : Type::named(constructor->adt);
-                            }
-                            if (m_importedInterfaces) {
-                                if (auto module = m_importedInterfaces->modules.find(resolved);
-                                    module != m_importedInterfaces->modules.end()) {
-                                    if (auto exported = module->second.exports.find(node.name);
-                                        exported != module->second.exports.end()) {
-                                        for (const auto& function : exported->second) {
-                                            if (function.isConstructor &&
-                                                function.signature.params.empty()) {
-                                                const auto* adt = std::get_if<NamedType>(
-                                                    &resolve(function.signature.result)->kind);
-                                                m_decidedCalls[&expr] = {
-                                                    CallKind::Constructor,
-                                                    adt ? adt->name : node.name};
-                                                return variantType(
-                                                    function.signature.result, node.name);
-                                            }
-                                        }
-                                    }
-                                }
                             }
                         }
                     }
@@ -3707,9 +3664,7 @@ auto TypeChecker::inferExpr(const ast::Expr& expr) -> TypePtr {
                             constructorResultType(node.name, argTypes, *importedPath)) {
                         checkConstructorPayloads(
                             node.name, argTypes, writtenArgs(node), expr.location, *importedPath);
-                        const auto* adt = std::get_if<NamedType>(&resolve(constructed)->kind);
-                        m_decidedCalls[&expr] = {
-                            CallKind::Constructor, adt ? adt->name : node.name};
+                        decideConstructor(expr, constructed, node.name);
                         return constructed;
                     }
                 }
@@ -3725,6 +3680,7 @@ auto TypeChecker::inferExpr(const ast::Expr& expr) -> TypePtr {
                     if (auto constructed =
                             constructorResultType(node.name, argTypes, *importedPath)) {
                         result = constructed;
+                        decideConstructor(expr, constructed, node.name);
                     }
                 }
                 // An imported module's nullary constructor, reached as the
@@ -3734,6 +3690,7 @@ auto TypeChecker::inferExpr(const ast::Expr& expr) -> TypePtr {
                     if (const auto* constructor = m_constructors.inModule(*importedPath, node.name);
                         constructor && !constructor->declaredHere && constructor->arity == 0) {
                         result = Type::variantOf(constructor->adt, node.name);
+                        m_decidedCalls[&expr] = {CallKind::Constructor, constructor->adt};
                     }
                 }
                 // Through a structural alias the value is the first argument already:

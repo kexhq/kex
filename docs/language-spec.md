@@ -398,6 +398,13 @@ is written bare, or with the module that declares its type (`Geo.Circle(5.0)`,
 §16), never with the type itself: `Shape.Circle(5.0)` is a check error, and so
 is the pattern `Shape.Circle(r)`.
 
+Two modules may each declare a constructor of one name: `Lamps.On` and
+`Pumps.On` are never equal, and a pattern matches only its own. On the BEAM a
+constructor of a module's type is named with its module, as a record is:
+Erlang sees `Lamps.On` as `'Lamps.On'` and `Geo.Circle(5.0)` as
+`{'Geo.Circle', 5.0}`, where a top-level `Overflow` is `'Overflow'`. It is
+shown by its own name, `On`, everywhere.
+
 `Just`, `None`, `Ok` and `Error` belong to the prelude's `Optional` and
 `Result`, which the language itself builds and matches (`T?`, `or!`, `.try`,
 `if @x`). A program's own type cannot declare one of them: `type Answer =

@@ -50,6 +50,13 @@ inline auto memberOf(const std::string& name) -> std::string {
     return pos == std::string::npos ? name : name.substr(pos + kSeparator.size());
 }
 
+// What a constructor is at run time: `Shades.Light` for the `Light` of the type
+// `Shades.Shade`, as a record of a module is `Shades.Lamp`, and `Just` for one of
+// a type declared at the top level.
+inline auto constructorTag(const std::string& type, const std::string& name) -> std::string {
+    return qualify(scopeOf(type), name);
+}
+
 // Whether `name` carries a scope.
 inline auto hasScope(const std::string& name) -> bool {
     return name.find(kSeparator) != std::string::npos;

@@ -696,6 +696,9 @@ private:
     auto startsAtConstant(const ast::Expr& receiver) const -> bool;
     // The type of the nullary constructor `name` names here, or null.
     auto nullaryConstructorType(const std::string& name) -> TypePtr;
+    // Notes that `expr` builds a value of `built` with its constructor `name`.
+    auto decideConstructor(const ast::Expr& expr, const TypePtr& built, const std::string& name)
+        -> const NamedType*;
     // The type a `using` brings in as `name` when the only constructor of
     // that spelling is the prelude's: `using App.Models.Answer, only:
     // [Answer]` names the record, not `Reply`'s `Answer`. Null otherwise.
@@ -820,8 +823,6 @@ private:
     // How many values `adt`'s own constructor `name` takes.
     auto constructorArityOf(const std::string& adt, const std::string& name) const
         -> std::optional<std::size_t>;
-    struct ModuleConstructor;
-    auto variantType(const TypePtr& result, const std::string& name) const -> TypePtr;
     // Whether a free function is this module's own, or an enclosing one's.
     auto ownFreeFunction(const Signature& signature) const -> bool;
     // Reports a bare call that this module's own function of the name does not

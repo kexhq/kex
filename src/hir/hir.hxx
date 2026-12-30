@@ -89,6 +89,8 @@ struct Answers {
     std::unordered_set<const ast::Pattern*> formOnlyTypePatterns;
     // The patterns that name a constant (matchesConstant).
     std::unordered_set<const ast::Pattern*> constantPatterns;
+    // The type whose constructor each constructor pattern matches (tagOf).
+    std::unordered_map<const ast::Pattern*, std::string> patternConstructors;
     // The parameters written as a bare type name, each with the name of the
     // `Type` record it matches (typeSelectorOf).
     std::unordered_map<const ast::Pattern*, std::string> typeSelectors;
@@ -280,6 +282,9 @@ public:
     // Whether `pattern` names a constant: it matches the values equal to the
     // one its `value` reads (TypeChecker::constantPatterns).
     auto matchesConstant(const ast::Pattern& pattern) const -> bool;
+    // The type whose constructor `pattern` matches, by identity; "" when it
+    // matches none, or one nothing decided.
+    auto patternConstructorOf(const ast::Pattern& pattern) const -> std::string;
 
     // Every node it has an answer for, each key of its tables once or more.
     auto forEachAnsweredNode(const std::function<void(const void*)>& visit) const -> void;
@@ -305,6 +310,7 @@ private:
     const decltype(Answers::stringPatterns)* m_stringPatterns = nullptr;
     const decltype(Answers::formOnlyTypePatterns)* m_formOnlyTypePatterns = nullptr;
     const decltype(Answers::constantPatterns)* m_constantPatterns = nullptr;
+    const decltype(Answers::patternConstructors)* m_patternConstructors = nullptr;
     // Only for a loaded program: an analysed one asks the checker.
     const decltype(Answers::typeSelectors)* m_typeSelectors = nullptr;
     const decltype(Answers::makeTargets)* m_makeTargets = nullptr;
@@ -393,6 +399,7 @@ public:
     auto takesTrait(const ast::Param& param) const -> bool;
     auto destructuresString(const ast::Pattern& pattern) const -> bool;
     auto matchesConstant(const ast::Pattern& pattern) const -> bool;
+    auto patternConstructorOf(const ast::Pattern& pattern) const -> std::string;
     auto testsFormOnly(const ast::Pattern& pattern) const -> bool;
     auto typeSelectorOf(const ast::Pattern& pattern) const -> std::string;
     auto parameterTypeOf(const ast::Param& param) const -> semantic::TypePtr;

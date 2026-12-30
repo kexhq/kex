@@ -43,10 +43,10 @@ parse(_, _) -> parse_error(<<"parse requires a source string">>).
     Wrapped = <<"module T do\nvalue : ", Source/binary, "\nend">>,
     case parse(Wrapped, <<"<type>">>) of
         {'Ok', {'Kex.AST.Program', _, [
-            {'ModuleDef', ModuleInfo}
+            {'Kex.AST.ModuleDef', ModuleInfo}
         ]}} when element(1, ModuleInfo) =:= 'Kex.AST.ModuleInfo' ->
             case element(4, ModuleInfo) of
-                [{'TypeAnnotation', Annotation}]
+                [{'Kex.AST.TypeAnnotation', Annotation}]
                   when element(1, Annotation) =:= 'Kex.AST.AnnotationInfo' ->
                     {'Ok', element(3, Annotation)};
                 _ -> parse_error(<<"failed to parse type expression">>)
@@ -63,7 +63,7 @@ parse(_, _) -> parse_error(<<"parse requires a source string">>).
     %% parses an expression directly with parseExpr.
     Wrapped = <<"main do\n", Source/binary, "\nend">>,
     case parse(Wrapped, <<"<expression>">>) of
-        {'Ok', {'Kex.AST.Program', _, [{'MainDef', MainInfo}]}}
+        {'Ok', {'Kex.AST.Program', _, [{'Kex.AST.MainDef', MainInfo}]}}
           when element(1, MainInfo) =:= 'Kex.AST.MainInfo' ->
             case element(4, MainInfo) of
                 [Expression | _] -> {'Ok', Expression};
@@ -113,7 +113,7 @@ run_kex(Input, Filename, Modes) ->
                 {0, Bytes} ->
                     try case binary_to_term(Bytes) of
                             {'Error', _} = Error -> Error;
-                            Term -> {'Ok', Term}
+                            Term -> {'Ok', declared(Term)}
                         end
                     catch _:_ -> parse_error(<<"kex returned invalid AST data">>)
                     end;
@@ -123,6 +123,25 @@ run_kex(Input, Filename, Modes) ->
                 {Status, Bytes} -> compiler_error(Status, Bytes, Executable)
             end
     end.
+
+%% The tree as a program sees it. The compiler writes a constructor by its own
+%% name (`Call`), at run time it carries its module's (`Kex.AST.Call`). What the
+%% compiler writes stays as it is: Tey reads package.kex through whichever Kex is
+%% selected, older or newer than the one Tey was built with.
+declared(Items) when is_list(Items) -> [declared(Item) || Item <- Items];
+declared(Node) when is_tuple(Node) ->
+    list_to_tuple([declared(Part) || Part <- tuple_to_list(Node)]);
+declared(Name) when Name =:= 'Just'; Name =:= 'None' -> Name;
+declared(Name) when is_atom(Name) ->
+    case atom_to_binary(Name) of
+        <<First, _/binary>> = Text when First >= $A, First =< $Z ->
+            case binary:match(Text, <<".">>) of
+                nomatch -> binary_to_atom(<<"Kex.AST.", Text/binary>>);
+                _ -> Name
+            end;
+        _ -> Name
+    end;
+declared(Value) -> Value.
 
 executable() ->
     case os:getenv("KEX") of

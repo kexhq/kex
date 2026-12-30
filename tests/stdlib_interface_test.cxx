@@ -2,11 +2,16 @@
 // the checked description `kex` installs (registerCheckedStdlibInterfaces),
 // not the source-derived fallback.
 #include "test.hxx"
+#include "../src/common/mangle.hxx"
 #include "../src/common/prelude_interfaces.hxx"
 #include "../src/driver/stdlib_interfaces.hxx"
 #include "../src/semantic/types.hxx"
 #include <algorithm>
+#include <filesystem>
 #include <fstream>
+#include <map>
+#include <regex>
+#include <set>
 #include <unordered_map>
 #include <string>
 #include <vector>
@@ -75,6 +80,68 @@ int main() {
                 listed += "\n  " + line;
             }
             assertTrue(untyped.empty(), "stdlib signatures with an Unknown:" + listed);
+        });
+        // The runtime builds and matches the library's constructors in Erlang,
+        // where nothing checks a name: `'NotFound'` for `'FS.NotFound'` only
+        // fails to match.
+        it("spells its constructors in the runtime as it declares them", []() {
+            driver::registerCheckedStdlibInterfaces();
+            const auto& interfaces = preludeSemanticInterfaces(KEX_RUNTIME_BEAM_DIR);
+            // The runtime's own: `()`, and what an accepted WebSocket upgrade passes
+            // from one of its files to another.
+            std::set<std::string> known{"Kex.Unit", "Net.HTTP.WebSocket.UpgradeResponse"};
+            std::map<std::string, std::string> inModule;
+            for (const auto& adt : interfaces.adts) {
+                known.insert(adt.name);
+                for (const auto& constructor : adt.constructors) {
+                    const auto tag = mangle::constructorTag(adt.name, constructor);
+                    known.insert(tag);
+                    inModule[constructor] = tag;
+                }
+            }
+            known.insert(interfaces.typeNames.begin(), interfaces.typeNames.end());
+            for (const auto& [name, _] : interfaces.recordArities) {
+                known.insert(name);
+            }
+            for (const auto& [name, _] : interfaces.modules) {
+                known.insert(name);
+            }
+            const std::regex atom("'([A-Z][A-Za-z0-9.]*)'");
+            std::set<std::string> wrong;
+            std::size_t checked = 0;
+            for (const auto& file : std::filesystem::directory_iterator(KEX_RUNTIME_SOURCE_DIR)) {
+                if (file.path().extension() != ".erl") {
+                    continue;
+                }
+                std::ifstream input(file.path());
+                for (std::string line; std::getline(input, line);) {
+                    line = line.substr(0, line.find("%%"));
+                    for (std::sregex_iterator at(line.begin(), line.end(), atom), end; at != end;
+                         ++at) {
+                        const auto name = (*at)[1].str();
+                        ++checked;
+                        const auto module = inModule.find(name);
+                        if (known.contains(name)) {
+                            continue;
+                        }
+                        if (module != inModule.end()) {
+                            wrong.insert(
+                                "\n  " + file.path().filename().string() + ": '" + name + "' is '" +
+                                module->second + "'");
+                        } else if (name.find('.') != std::string::npos) {
+                            wrong.insert(
+                                "\n  " + file.path().filename().string() + ": '" + name +
+                                "' is nothing the library declares");
+                        }
+                    }
+                }
+            }
+            std::string listed;
+            for (const auto& one : wrong) {
+                listed += one;
+            }
+            assertTrue(checked > 100, "no atoms read from the runtime");
+            assertTrue(wrong.empty(), "constructors the library declares otherwise:" + listed);
         });
         // Without a compiled unit the traits are read from source. A requirement
         // had only its name there, so a call it answered had no type at all, and
