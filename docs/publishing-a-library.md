@@ -173,10 +173,10 @@ parse and sort below their release, and a version range never resolves to one.
 In the consuming package:
 
 ```sh
-tey add greet --git https://github.com/kexhq/greet --tag "~> 0.1"
+tey add greet --git https://github.com/kexhq/greet
 ```
 
-which appends to its `package.kex`:
+which takes the newest stable release and appends to its `package.kex`:
 
 ```kex
 tey("greet", git: "https://github.com/kexhq/greet", tag: "~> 0.1")
