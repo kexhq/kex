@@ -1,0 +1,50 @@
+# Clauses that answer different constructors of one type answer that type,
+# wherever the type is declared. In a module they were refused: `Green` and
+# `Blue` were taken for two result types.
+type Gear = Low | Middle | High
+
+make Gear do
+  let up(@Low) = Middle
+  let up() = High
+end
+
+module Signals do
+  type Light = Red | Green | Blue
+
+  make Light do
+    let next(@Red) = Green
+    let next(@Green) = Blue
+    let next() = Red
+  end
+end
+
+let start() = Low
+
+main do
+  IO.inspect(Low.up)
+  IO.inspect(Low.up.up)
+
+  # What a call answers may be any of them.
+  match Signals.Red.next do
+    Signals.Red => IO.inspect("red")
+    Signals.Green => IO.inspect("green")
+    Signals.Blue => IO.inspect("blue")
+  end
+
+  # A `var` that starts as one constructor takes the others, inside a list, a
+  # tuple or an optional as well.
+  var gear = Low
+  gear = High
+  IO.inspect(gear)
+  var gears = [Low]
+  gears = gears + [High]
+  IO.inspect(gears)
+  var pair = (1, Low)
+  pair = (2, start().up)
+  IO.inspect(pair)
+  var maybe = Just(Low)
+  maybe = Just(High)
+  IO.inspect(maybe)
+  let one = [Low]
+  IO.inspect(one.contains?(High))
+end

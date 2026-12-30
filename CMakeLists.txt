@@ -271,6 +271,7 @@ add_library(kex_lib
     src/semantic/declaration_validator.cxx
     src/semantic/receiver_conflicts.cxx
     src/semantic/alias_cycles.cxx
+    src/semantic/constructors.cxx
     src/semantic/make_owners.cxx
     src/semantic/make_value_test.cxx
     src/semantic/types.cxx
@@ -828,6 +829,11 @@ add_executable(mangle_test tests/mangle_test.cxx)
 target_link_libraries(mangle_test PRIVATE kex_lib)
 target_include_directories(mangle_test PRIVATE tests)
 add_test(NAME mangle_test COMMAND mangle_test)
+
+add_executable(constructors_test tests/constructors_test.cxx)
+target_link_libraries(constructors_test PRIVATE kex_lib)
+target_include_directories(constructors_test PRIVATE tests)
+add_test(NAME constructors_test COMMAND constructors_test)
 
 add_executable(resolve_core_test tests/resolve_core_test.cxx)
 target_link_libraries(resolve_core_test PRIVATE kex_lib)

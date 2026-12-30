@@ -647,9 +647,11 @@ private do
       Lambda(_, expressions, _, _) => expressions
       _ => return Error("workspace requires a block")
     end
-    return Ok(ManifestWorkspace {}) if body.empty?
     return Error("workspace declares members more than once") if body.count > 1
-    let entry = body.first.try
+    let entry = match body.first do
+      Just(value) => value
+      None => return Ok(ManifestWorkspace {})
+    end
     let call = match Tey.Manifest.call(entry) do
       Just(value) => value
       None => return Error("unknown workspace declaration")

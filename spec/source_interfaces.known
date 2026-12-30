@@ -8,14 +8,12 @@ any_interpolation_parity	[KEXET-0509]: Error, `showValue` doesn't work on every 
 backend_dispatch_parity	[KEXET-0498]: Error, `This` and `Ordering.Less` are never equal: values of unrelated types
 bare_defaulted_function_call	[KEXET-0146]: Error, undefined name: `token`
 bare_overloaded_zero_arity	[KEXET-0146]: Error, undefined name: `printLine`
-binary_io.spec	[KEXET-0498]: Error, `Result<String, FS.FileError>` and `Result<A, InvalidUtf8>` are never equal: values of unrelated types
 binary.spec	[KEXET-0001]: Error, type mismatch: expected [Byte], got [Integer]
 bound_type_passing	[KEXET-0570]: Error, `Integer.identity` takes 1 parameter, and a bare name is a call: write `~Integer.identity` for the function itself, or `Integer.identity(...)` to call it
 branches_check_against_binding_type_beam	[KEXET-0509]: Error, `showValue` doesn't work on every value an `Any` can hold: check the type first with a `match` (`n: Integer => ...`), or convert it with `.to(T)`
 branches_check_against_binding_type	[KEXET-0509]: Error, `showValue` doesn't work on every value an `Any` can hold: check the type first with a `match` (`n: Integer => ...`), or convert it with `.to(T)`
 call_through_alias_first_argument	[KEXET-0570]: Error, `List.identity` takes 1 parameter, and a bare name is a call: write `~List.identity` for the function itself, or `List.identity(...)` to call it
 capability_default_body	[KEXET-0560]: Error, undefined function `epochSeconds` for `DateTime.DateTime`. `DateTime.DateTime` adds it: add `using DateTime.DateTime` to call it
-capability_stdlib_fs	[KEXET-0126]: Error, `write` is required to return Result<Void, FS.FileError> but body returns Result<A, WriteFailed>
 capability_time_clock.spec	[KEXET-0452]: Error, record `Time.Time` has no field `iso`. It has hour, minute, nanosecond, second
 capture_owner_requirement	[KEXET-0472]: Error, `Optional.wrap` expects 2 argument(s), got 1
 check_every_child	[KEXET-0101]: Error, undefined function `max` for `Integer`

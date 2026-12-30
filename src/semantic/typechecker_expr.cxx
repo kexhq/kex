@@ -1149,11 +1149,11 @@ auto TypeChecker::expectedPayload(
     // `Just(…)` where an `Integer?` is wanted holds an Integer.
     const auto whole = resolve(expected);
     if (const auto* optional = std::get_if<OptionalType>(&whole->kind);
-        optional && info->adtName == kex::names::kOptionalType) {
+        optional && info->adt == kex::names::kOptionalType) {
         return substituteInterfaceGenerics(payload, {optional->inner});
     }
     if (const auto* named = std::get_if<NamedType>(&whole->kind);
-        named && named->name == info->adtName) {
+        named && named->name == info->adt) {
         return substituteInterfaceGenerics(payload, named->typeArgs);
     }
     return payload;
@@ -2329,7 +2329,7 @@ auto TypeChecker::inferExpr(const ast::Expr& expr) -> TypePtr {
                 if (!lookupVar(node.name) && !constructorInfo(node.name, {})) {
                     if (const auto declaring = moduleOfUnreachableConstructor(node.name);
                         !declaring.empty()) {
-                        reportUnreachableConstructor(node.name, declaring, expr.location);
+                        reportConstructorOutOfScope(node.name, expr.location);
                         return Type::unknown();
                     }
                 }
@@ -2451,38 +2451,28 @@ auto TypeChecker::inferExpr(const ast::Expr& expr) -> TypePtr {
                                       : std::nullopt;
                     };
                     if (auto path = localModulePath(*node.receiver)) {
-                        if (auto module = m_moduleConstructors.find(*path);
-                            module != m_moduleConstructors.end()) {
-                            if (auto constructor = module->second.find(node.name);
-                                constructor != module->second.end() &&
-                                // The program's own modules: an imported one's
-                                // constructor is its module's exported function.
-                                !constructor->second.imported) {
-                                if (!constructor->second.isPublic && m_currentModulePath != *path) {
+                        if (const auto* constructor = m_constructors.inModule(*path, node.name);
+                            // The program's own modules: an imported one's
+                            // constructor is its module's exported function.
+                            constructor && constructor->declaredHere) {
+                            {
+                                if (!constructor->isPublic && m_currentModulePath != *path) {
                                     error(
                                         diag::Code::PrivateNameAccess, expr.location,
                                         {{"name", node.name}, {"module", *path}});
                                 }
-                                checkEmptyCall(constructor->second.arity);
-                                m_decidedCalls[&expr] = {
-                                    CallKind::Constructor, constructor->second.typeName.empty()
-                                                               ? node.name
-                                                               : constructor->second.typeName};
+                                checkEmptyCall(constructor->arity);
+                                m_decidedCalls[&expr] = {CallKind::Constructor, constructor->adt};
                                 // A constructor reached through its full module path
                                 // retains its defining ADT even when the current file
                                 // did not import that ADT's bare name. This matters
                                 // for reified constants containing nested records.
                                 // Spelled out, a nullary constructor is its ADT's variant,
                                 // the type its bare name has where it is in scope.
-                                if (constructor->second.arity == 0 &&
-                                    !constructor->second.typeName.empty()) {
-                                    return Type::variantOf(constructor->second.typeName, node.name);
+                                if (constructor->arity == 0) {
+                                    return Type::variantOf(constructor->adt, node.name);
                                 }
-                                if (!moduleMemberImported(*path, node.name) &&
-                                    !withinModule(*path) && !constructor->second.typeName.empty()) {
-                                    return Type::named(constructor->second.typeName);
-                                }
-                                return Type::named(node.name);
+                                return Type::named(constructor->adt);
                             }
                         }
                         // A module reached through an alias or its last segment
@@ -2516,21 +2506,13 @@ auto TypeChecker::inferExpr(const ast::Expr& expr) -> TypePtr {
                             return *path;
                         }();
                         if (resolved != *path) {
-                            if (auto module = m_moduleConstructors.find(resolved);
-                                module != m_moduleConstructors.end()) {
-                                if (auto constructor = module->second.find(node.name);
-                                    constructor != module->second.end()) {
-                                    const auto& typeName = constructor->second.typeName.empty()
-                                                               ? node.name
-                                                               : constructor->second.typeName;
-                                    checkEmptyCall(constructor->second.arity);
-                                    m_decidedCalls[&expr] = {CallKind::Constructor, typeName};
-                                    if (constructor->second.arity == 0 &&
-                                        !constructor->second.typeName.empty()) {
-                                        return Type::variantOf(typeName, node.name);
-                                    }
-                                    return Type::named(typeName);
-                                }
+                            if (const auto* constructor =
+                                    m_constructors.inModule(resolved, node.name)) {
+                                checkEmptyCall(constructor->arity);
+                                m_decidedCalls[&expr] = {CallKind::Constructor, constructor->adt};
+                                return constructor->arity == 0
+                                           ? Type::variantOf(constructor->adt, node.name)
+                                           : Type::named(constructor->adt);
                             }
                             if (m_importedInterfaces) {
                                 if (auto module = m_importedInterfaces->modules.find(resolved);
@@ -2958,9 +2940,7 @@ auto TypeChecker::inferExpr(const ast::Expr& expr) -> TypePtr {
                     if (!importedPath || !m_localModules.contains(*importedPath)) {
                         return false;
                     }
-                    const auto module = m_moduleConstructors.find(*importedPath);
-                    return module != m_moduleConstructors.end() &&
-                           module->second.contains(node.name);
+                    return m_constructors.inModule(*importedPath, node.name) != nullptr;
                 }();
                 isNamespaceCall = isNamespaceCall || isLocalNamespace || isLocalConstructor;
                 // A namespace path that names nothing, or a local module without
@@ -3742,26 +3722,18 @@ auto TypeChecker::inferExpr(const ast::Expr& expr) -> TypePtr {
                 // function's result it was a bare `Kilo` nothing resolves.
                 if (isNamespaceCall && importedPath && !argTypes.empty() &&
                     !m_localModules.contains(*importedPath) && kex::startsUppercase(node.name)) {
-                    if (const auto module = m_moduleConstructors.find(*importedPath);
-                        module != m_moduleConstructors.end() &&
-                        module->second.contains(node.name)) {
-                        if (auto constructed =
-                                constructorResultType(node.name, argTypes, *importedPath)) {
-                            result = constructed;
-                        }
+                    if (auto constructed =
+                            constructorResultType(node.name, argTypes, *importedPath)) {
+                        result = constructed;
                     }
                 }
                 // An imported module's nullary constructor, reached as the
                 // module's exported function: its value is that variant of its ADT,
                 // the type its bare name has where it is in scope.
                 if (isNamespaceCall && importedPath && argTypes.empty()) {
-                    if (const auto module = m_moduleConstructors.find(*importedPath);
-                        module != m_moduleConstructors.end()) {
-                        if (const auto constructor = module->second.find(node.name);
-                            constructor != module->second.end() && constructor->second.imported &&
-                            constructor->second.arity == 0) {
-                            result = Type::variantOf(constructor->second.typeName, node.name);
-                        }
+                    if (const auto* constructor = m_constructors.inModule(*importedPath, node.name);
+                        constructor && !constructor->declaredHere && constructor->arity == 0) {
+                        result = Type::variantOf(constructor->adt, node.name);
                     }
                 }
                 // Through a structural alias the value is the first argument already:
@@ -6029,15 +6001,10 @@ auto TypeChecker::aliasNameCall(
 }
 
 auto TypeChecker::typeNamed(const std::string& name, SourceLocation location) -> TypePtr {
-    if (m_nullaryConstructors.count(name) || m_adtOfConstructor.count(name)) {
+    // A constructor is a value, not the name of a type: taken for one,
+    // `Type.of(Public)` answered `Public` (kexhq/kex#505).
+    if (!m_constructors.named(name).empty()) {
         return nullptr;
-    }
-    // A module's constructor is a value too, not the name of a type: taken
-    // for one, `Type.of(Public)` answered `Public` (kexhq/kex#505).
-    for (const auto& [_, constructors] : m_moduleConstructors) {
-        if (constructors.count(name)) {
-            return nullptr;
-        }
     }
     ast::TypeName typeName;
     typeName.parts = {name};
@@ -6233,18 +6200,14 @@ auto TypeChecker::namespaceCallProblem(
         const bool rootIsSomething =
             root == names::kForeignRoot || root == names::kRuntimeRoot ||
             root == names::kThisType || isPrimitiveTypeName(root) || recordInReach ||
-            m_adtVariants.count(root) || aliasNamed(root) || m_nullaryConstructors.contains(root) ||
-            constructorResultType(root, {}) != nullptr || m_capabilities.count(root) ||
-            m_traits.get(root) != nullptr || lookupVar(root) != nullptr || constantInScope(root) ||
+            m_adtVariants.count(root) || aliasNamed(root) ||
             // A module's constructor only where it is in reach: `Match` of
             // `Kex.AST.Expression`, with no `using Kex.AST`, let `Match.name`
             // check clean though neither backend has a `Match` there.
-            std::any_of(
-                m_moduleConstructors.begin(), m_moduleConstructors.end(), [&](const auto& entry) {
-                    return entry.first == root || (entry.second.count(root) &&
-                                                   (withinModule(entry.first) ||
-                                                    moduleMemberImported(entry.first, root, true)));
-                });
+            !resolveConstructor(root).candidates.empty() || m_capabilities.count(root) ||
+            m_traits.get(root) != nullptr || lookupVar(root) != nullptr || constantInScope(root) ||
+            std::ranges::find(m_constructors.all(), root, &Constructor::module) !=
+                m_constructors.all().end();
         if (rootIsSomething) {
             return std::nullopt;
         }
@@ -6319,15 +6282,13 @@ auto TypeChecker::namespaceCallProblem(
         const auto next = rest.substr(0, rest.find('.'));
         // An uppercase module CONSTANT (`Console.RED`, which string
         // interpolation calls a function on) is held like a nested module.
-        const bool held =
-            !kex::startsUppercase(next) ||
-            m_userSignatures.count(kex::mangle::qualify(deepest, next)) ||
-            m_scopedDeclaredSignatures.count(deepest + "\n" + next) ||
-            m_recordFields.count(resolveRecordName(next)) ||
-            m_recordFields.count(deepest + "." + next) || m_adtVariants.count(next) ||
-            aliasNamed(next) || m_nullaryConstructors.contains(next) ||
-            constructorResultType(next, {}) != nullptr ||
-            (m_moduleConstructors.count(deepest) && m_moduleConstructors.at(deepest).count(next));
+        const bool held = !kex::startsUppercase(next) ||
+                          m_userSignatures.count(kex::mangle::qualify(deepest, next)) ||
+                          m_scopedDeclaredSignatures.count(deepest + "\n" + next) ||
+                          m_recordFields.count(resolveRecordName(next)) ||
+                          m_recordFields.count(deepest + "." + next) || m_adtVariants.count(next) ||
+                          aliasNamed(next) || !resolveConstructor(next).candidates.empty() ||
+                          m_constructors.inModule(deepest, next);
         // Or the type's own module holds it, which a `using` lets the module
         // be left out of: under `using Geo`, `Geo.ORIGIN` is `Geo.Geo.ORIGIN`.
         const auto heldThroughUsing = [&] {
@@ -6387,8 +6348,7 @@ auto TypeChecker::namespaceCallProblem(
         m_localModules.contains(path + "." + function)) {
         return std::nullopt;
     }
-    if (auto constructors = m_moduleConstructors.find(path);
-        constructors != m_moduleConstructors.end() && constructors->second.count(function)) {
+    if (m_constructors.inModule(path, function)) {
         return std::nullopt;
     }
     std::vector<std::string> members;
@@ -6775,9 +6735,6 @@ auto TypeChecker::widenForDisplay(const TypePtr& shown) const -> TypePtr {
             if (!named->variant.empty()) {
                 return Type::named(named->name);
             }
-            if (const auto* owner = constructorOwner(*named); owner && *owner != named->name) {
-                return Type::named(*owner);
-            }
             // Type ARGUMENTS are left alone: a phantom typestate parameter is
             // spelled with constructors too (`FileHandle<Write>`), and
             // widening those to their ADT (`FileHandle<WritePermission>`)
@@ -6831,21 +6788,6 @@ auto TypeChecker::satisfiesTrait(const TypePtr& type, const std::string& traitNa
     // A variant's conformance is its ADT's.
     if (!named->variant.empty()) {
         return m_traits.satisfies(Type::named(named->name), traitName);
-    }
-    auto ownerSatisfies = [&](const std::string& ownerName) {
-        return ownerName != named->name && m_traits.satisfies(Type::named(ownerName), traitName);
-    };
-    if (const auto* owner = constructorOwner(*named); owner && ownerSatisfies(*owner)) {
-        return true;
-    }
-    // Constructors of a `using`-imported module are registered per module
-    // rather than in the file-local ADT map.
-    for (const auto& [module, constructors] : m_moduleConstructors) {
-        auto constructor = constructors.find(named->name);
-        if (constructor != constructors.end() && moduleMemberImported(module, named->name) &&
-            ownerSatisfies(constructor->second.typeName)) {
-            return true;
-        }
     }
     return false;
 }
@@ -7070,10 +7012,10 @@ auto TypeChecker::literalParts(const ast::Expr& value, const TypePtr& target) co
         }
         std::vector<TypePtr> arguments;
         if (const auto* optional = std::get_if<OptionalType>(&resolved->kind);
-            optional && info->adtName == kex::names::kOptionalType) {
+            optional && info->adt == kex::names::kOptionalType) {
             arguments = {optional->inner};
         } else if (const auto* named = std::get_if<NamedType>(&resolved->kind);
-                   named && named->name == info->adtName) {
+                   named && named->name == info->adt) {
             arguments = named->typeArgs;
         } else {
             return std::nullopt;
@@ -7579,48 +7521,8 @@ auto TypeChecker::argMatchesParam(const TypePtr& writtenArg, const TypePtr& writ
         const bool sameType =
             argNamed && argNamed->shadowsPrelude == paramNamed->shadowsPrelude &&
             (argNamed->name == paramNamed->name ||
-             (!constructorOwner(*argNamed) && namedTypesMatch(argNamed->name, paramNamed->name)));
+             (argNamed->variant.empty() && namedTypesMatch(argNamed->name, paramNamed->name)));
         if (!sameType) {
-            // A nullary ADT constructor is a refined value of its parent
-            // type. This relationship comes from the ADT registry rather
-            // than from any constructor spelling.
-            if (argNamed && argNamed->typeArgs.empty() && paramNamed->typeArgs.empty()) {
-                if (const auto* owner = constructorOwner(*argNamed);
-                    owner && *owner == paramNamed->name) {
-                    return true;
-                }
-                // The same constructor/ADT relationship must survive a
-                // `using` boundary. Imported nullary variants are recorded
-                // per provider module rather than in m_adtOfConstructor.
-                for (const auto& [module, constructors] : m_moduleConstructors) {
-                    for (const auto& [constructor, imported] : constructors) {
-                        if (imported.typeName != paramNamed->name || imported.arity > 0) {
-                            continue;
-                        }
-                        // A union declared in a module registers its members
-                        // under the bare spelling the declaration used, while
-                        // a RECORD member's values carry the module-qualified
-                        // identity (`Lib.Redirect`) — so `type Reply = Safe |
-                        // Redirect` inside `module Lib` rejected its own
-                        // `Redirect`. The qualified spelling names the
-                        // declaring module itself, which is all the evidence
-                        // an identity comparison needs; an unrelated
-                        // `Other.Redirect` still fails to match it. The bare
-                        // spelling could be anyone's, so it stays gated on the
-                        // module being visible here.
-                        if (module + "." + constructor != argNamed->name) {
-                            if (constructor != argNamed->name) {
-                                continue;
-                            }
-                            if (!moduleMemberImported(module, constructor) &&
-                                !makeModuleVisible(module)) {
-                                continue;
-                            }
-                        }
-                        return true;
-                    }
-                }
-            }
             if (isStringType(argType) && isStringType(paramType)) {
                 return true;
             }
@@ -7682,20 +7584,7 @@ auto TypeChecker::recordCalledLikeFunction(const std::string& name) const -> boo
         return false;
     }
     // Unless something callable has that name: a constructor, a function.
-    // Inside a module, `type Node = Tag(Tag)` keeps its constructor under the
-    // module, so the bare `Tag(...)` there is looked up in each enclosing one.
-    for (auto scope = m_currentModulePath; !scope.empty();) {
-        if (const auto module = m_moduleConstructors.find(scope);
-            module != m_moduleConstructors.end() && module->second.contains(name)) {
-            return false;
-        }
-        const auto dot = scope.rfind('.');
-        if (dot == std::string::npos) {
-            break;
-        }
-        scope.resize(dot);
-    }
-    return !m_adtOfConstructor.contains(name) && !m_userSignatures.contains(name) &&
+    return resolveConstructor(name).candidates.empty() && !m_userSignatures.contains(name) &&
            importedCandidates(name).empty();
 }
 
@@ -10262,7 +10151,7 @@ auto TypeChecker::checkCallCore(
                 (optional && std::holds_alternative<UnknownType>(valueType->kind)) || structural ||
                 (named &&
                  !(isPrimitiveTypeName(named->name) || m_adtVariants.count(named->name) ||
-                   constructorOwner(*named) || (findRecordFields(*named) != m_recordFields.end()) ||
+                   !named->variant.empty() || (findRecordFields(*named) != m_recordFields.end()) ||
                    fieldless(named->name)));
             m_unresolvedFunctions.push_back(
                 {name, loc, typeToString(receiver), fieldMayExist, receiver,
@@ -13888,29 +13777,20 @@ auto TypeChecker::comparedExactly(
                     return false;
                 }
                 for (const auto& constructor : variants->second) {
-                    const auto arity = m_constructorArity.find(constructor);
-                    if (arity == m_constructorArity.end()) {
+                    const auto* constructed = m_constructors.ofType(node.name, constructor);
+                    if (!constructed) {
                         return false;
                     }
-                    if (arity->second == 0) {
-                        continue;
-                    }
-                    const auto result = m_constructorResult.find(constructor);
-                    if (result == m_constructorResult.end() ||
-                        result->second.adtName != node.name) {
-                        return false;
-                    }
-                    const auto& constructed = result->second;
-                    for (std::size_t i = 0; i < arity->second; i++) {
-                        const int slot = i < constructed.slots.size() ? constructed.slots[i] : -1;
+                    for (std::size_t i = 0; i < constructed->arity; i++) {
+                        const int slot = i < constructed->slots.size() ? constructed->slots[i] : -1;
                         if (slot >= 0) {
                             if (static_cast<std::size_t>(slot) >= args.size() ||
                                 !comparedExactly(args[static_cast<std::size_t>(slot)], {}, seen)) {
                                 return false;
                             }
                         } else if (
-                            !constructed.declaredHere || i >= constructed.payloadTypes.size() ||
-                            !comparedExactly(constructed.payloadTypes[i], args, seen)) {
+                            !constructed->declaredHere || i >= constructed->payloadTypes.size() ||
+                            !comparedExactly(constructed->payloadTypes[i], args, seen)) {
                             return false;
                         }
                     }
@@ -14162,8 +14042,8 @@ auto TypeChecker::dictionaryTypeOf(const ast::Expr& value) const -> std::string 
         if (m_traits.get(named->name)) {
             return {};
         }
-        if (const auto* owner = constructorOwner(*named)) {
-            return *owner;
+        if (!named->variant.empty()) {
+            return named->name;
         }
         // A provider names the type it implements a function for without its
         // arguments (`FileHandle`), so `FileHandle<CanRead, CannotWrite>`

@@ -140,8 +140,8 @@ auto TypeChecker::foldTypeOf(
     std::function<TypePtr(const TypePtr&)> widen = [&](const TypePtr& type) -> TypePtr {
         auto resolved = resolve(type);
         if (auto* named = std::get_if<NamedType>(&resolved->kind)) {
-            if (const auto* owner = constructorOwner(*named); owner && *owner != named->name) {
-                return Type::named(*owner);
+            if (!named->variant.empty()) {
+                return Type::named(named->name);
             }
             return resolved;
         }
@@ -189,7 +189,7 @@ auto TypeChecker::checkProcessSpawn(const ast::Expr& expr, const ast::DotCall& c
     (void)expr;
     const auto* arg =
         call.args.front() ? std::get_if<ast::UpperIdentifier>(&call.args.front()->kind) : nullptr;
-    if (arg && !lookupVar(arg->name) && !m_nullaryConstructors.contains(arg->name) &&
+    if (arg && !lookupVar(arg->name) && !resolveConstructor(arg->name).constructor &&
         m_recordFields.count(resolveRecordName(arg->name))) {
         error(
             diag::Code::SpawnPassesType, call.args.front()->location,
