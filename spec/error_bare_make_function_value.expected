@@ -1,0 +1,12 @@
+spec/error_bare_make_function_value.kex:19:12: [KEXET-0570]: Error, `near` takes 1 parameter, and a bare name is a call: write `~near` for the function itself, or `near(...)` to call it
+   |
+19 |     return near * 2
+   |            ^^^^
+spec/error_bare_make_function_value.kex:25:13: [KEXET-0570]: Error, `near` takes 1 parameter, and a bare name is a call: write `~near` for the function itself, or `near(...)` to call it
+   |
+25 |       sum + near
+   |             ^^^^
+spec/error_bare_make_function_value.kex:37:26: [KEXET-0146]: Error, undefined name: `double`
+   |
+37 |   let wrong -> Integer = double
+   |                          ^^^^^^

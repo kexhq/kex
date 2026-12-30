@@ -45,13 +45,25 @@ foul lock -> Integer do
   end
 end
 
+# +tey add <name> --git <url>+: adds a dependency to package.kex and locks it.
+# Without +--tag+, +--branch+ or +--ref+ it takes the newest stable release.
 foul add(name: String, options: ParsedOptions) -> Integer do
   let git = options.value("git", "")
   return Tey.Commands.fail("tey add requires --git URL") if git == ""
   let selected = ["tag", "branch", "ref"].filter { |key| options.value(key).present? }
   return Tey.Commands.fail("choose only one of --tag, --branch, or --ref") if selected.count > 1
-  let selector = selected.first.or("ref")
-  let requested = options.value(selector, "HEAD")
+  let (selector, requested) = match selected.first do
+    Just(selector) => (selector, options.value(selector, ""))
+    None           => do
+      match Tey.Git.tags(git) do
+        Error(error) => return Tey.Commands.fail(error)
+        Ok(tags)     => Tey.Git.defaultPin(tags)
+      end
+    end
+  end
+  if selector == "ref" && selected.empty?
+    IO.printError("${Console.YELLOW}warning:${Console.RESET} ${git} has no stable release; using its default branch")
+  end
   let text = match FS.File.read("package.kex") do
     Ok(value) => value.trim
     Error(_) => return Tey.Commands.fail("package.kex not found")
@@ -784,13 +796,9 @@ foul dependencyRootsAt(start: String) -> [String] do
         Tey.Cache.packagePath(dependency)
       end
     end
-    let source = FS.Path.join(packageRoot, Tey.Commands.sourceDirectoryAt(packageRoot))
-    if FS.Directory.directory?(source)
-      roots.push!("--source-root")
-      roots.push!(source)
-    else
-      missing.push!(Tey.Lockfile.dependencyName(dependency))
-    end
+    let own = Tey.Commands.ownRootsAt(packageRoot)
+    roots = [...roots, ...own]
+    missing.push!(Tey.Lockfile.dependencyName(dependency)) if own.empty?
     ()
   end
   if !missing.empty?
@@ -799,19 +807,16 @@ foul dependencyRootsAt(start: String) -> [String] do
   return roots
 end
 
-# Returns the directory, relative to the package, that its module names are
-# resolved against. That is +src+, or +.+ when package.kex lists top-level
-# source folders with +sources(["app", "config", "db"])+, so that
-# +App.Models.User+ is +./app/models/user.kex+. An unreadable manifest gives
-# +src+; callers report the manifest problem themselves.
-foul sourceDirectoryAt(packageRoot: String) -> String do
-  return match FS.File.read(FS.Path.join(packageRoot, "package.kex")) do
-    Error(_) => "src"
-    Ok(text) => match Tey.Manifest.read(text) do
-      Error(_) => "src"
-      Ok(manifest) => manifest.sourceFolders.empty? then "src" else "."
-    end
-  end
+# Returns the directories, relative to the package, that its module names are
+# resolved against: +src+, and before it +.+ when package.kex lists top-level
+# source folders. With +sources(["app", "config", "db"])+, +App.Models.User+ is
+# +./app/models/user.kex+ and +Billing.Invoice+ is +src/billing/invoice.kex+.
+# An unreadable manifest gives +src+; callers report the manifest problem
+# themselves.
+foul moduleDirectoriesAt(packageRoot: String) -> [String] do
+  let manifest = Tey.Manifest.read(FS.File.read(FS.Path.join(packageRoot, "package.kex")).or(""))
+  let folders = manifest.map(&.sourceFolders).or([])
+  return folders.empty? then ["src"] else [".", "src"]
 end
 
 # Returns a file in the source directory as a path relative to the package,
@@ -832,15 +837,23 @@ end
 # name defined both in the package and in a dependency refers to the
 # package's own module.
 foul sourceRoots -> [String] do
-  let directory = Tey.Commands.sourceDirectoryAt(FS.Directory.current)
-  let own = FS.Directory.directory?(directory) then ["--source-root", directory] else []
+  let own = Tey.Commands.moduleDirectoriesAt(FS.Directory.current)
+    .filter { |directory| FS.Directory.directory?(directory) }
+    .into { |directory| ["--source-root", directory] }
   return [...own, ...Tey.Commands.dependencyRoots]
 end
 
 foul sourceRootsAt(packageRoot: String) -> [String] do
-  let source = FS.Path.join(packageRoot, Tey.Commands.sourceDirectoryAt(packageRoot))
-  let own = FS.Directory.directory?(source) then ["--source-root", source] else []
-  return [...own, ...Tey.Commands.dependencyRootsAt(packageRoot)]
+  return [...Tey.Commands.ownRootsAt(packageRoot), ...Tey.Commands.dependencyRootsAt(packageRoot)]
+end
+
+# A +--source-root+ for each directory the package at +packageRoot+ has its own
+# modules in.
+foul ownRootsAt(packageRoot: String) -> [String] do
+  return Tey.Commands.moduleDirectoriesAt(packageRoot)
+    .map { |directory| FS.Path.join(packageRoot, directory) }
+    .filter { |directory| FS.Directory.directory?(directory) }
+    .into { |directory| ["--source-root", directory] }
 end
 
 # The directories +sourceRootsAt+ passes, without the flags.
@@ -852,13 +865,7 @@ end
 # source directory. Subdirectories are not searched, since a nested module
 # is reached through the file that uses it, and naming it as well would
 # compile it twice and report a duplicate module.
-foul librarySources -> [String] do
-  let directory = Tey.Commands.sourceDirectoryAt(FS.Directory.current)
-  return FS.Directory.files(directory).or([])
-    .filter { |path| Tey.Commands.sourceUnit?(path) }
-    .sort
-    .map { |path| Tey.Commands.sourceUnit(directory, path) }
-end
+foul librarySources -> [String] = Tey.Commands.librarySourcesAt(FS.Directory.current)
 
 # Does what +librarySources+ does for the package at +packageRoot+, with the
 # units relative to it. Run the compiler with +packageRoot+ as the working
@@ -869,11 +876,12 @@ end
 # is also under a +--source-root+, and then reports a function as "defined
 # twice".
 foul librarySourcesAt(packageRoot: String) -> [String] do
-  let directory = Tey.Commands.sourceDirectoryAt(packageRoot)
-  return FS.Directory.files(FS.Path.join(packageRoot, directory)).or([])
-    .filter { |path| Tey.Commands.sourceUnit?(path) }
-    .sort
-    .map { |path| Tey.Commands.sourceUnit(directory, path) }
+  return Tey.Commands.moduleDirectoriesAt(packageRoot).into do |directory|
+    FS.Directory.files(FS.Path.join(packageRoot, directory)).or([])
+      .filter { |path| Tey.Commands.sourceUnit?(path) }
+      .sort
+      .map { |path| Tey.Commands.sourceUnit(directory, path) }
+  end
 end
 
 # Returns the backend flags for +tey run+ and +tey test+: none, so they
@@ -1394,6 +1402,47 @@ foul init(name: String, library: Bool, agentFiles: Bool) -> Integer do
   0
 end
 
+# Returns every file +tey new+ and +tey init+ write into a package, the agent
+# files aside, as (path, content).
+let scaffoldFiles(name: String, library: Bool) -> [(String, String)] do
+  # The commented `command(...)` in the manifest template is the one line of
+  # that file that teaches something the author would otherwise never learn
+  # was possible: the scripts a project needs belong in the manifest, not in
+  # a Makefile beside it. Commented, because a scaffold must not ship a
+  # command that does not run.
+  let manifest = Template.text(Kex.embed("templates/package.kex.ket"))
+  let shared = [
+    ("package.kex", manifest(name, library)),
+    # A README, because a package without one is a package nobody can tell
+    # anything about from its repository page, and for a library that page is
+    # the distribution: there is no registry rendering a description
+    # somewhere else.
+    ("README.md", Tey.Commands.readme(name, Tey.Commands.moduleNameFor(name), library)),
+    (".gitattributes", "tey.lock merge=tey\n"),
+    # tey.lock IS committed; only build output is ignored. erl_crash.dump is
+    # not build output but it lands in the project root the same way: the BEAM
+    # writes one wherever it died, and nobody wants it in a commit.
+    (".gitignore", "${Tey.Commands.outputDirectory}/\nerl_crash.dump\n")
+  ]
+  return Tey.Commands.scaffoldSources(name, library) + shared
+end
+
+# Returns the files in +directory+ that still are as +tey new+ or +tey init+
+# wrote them, so that carrying out +operations+ on them loses nothing. The
+# dependencies +tey add+ put in package.kex do not count as a change when the
+# new package.kex has them too.
+foul freshFiles(directory: String, operations: [Tey.Generator.Operation]) -> [String] do
+  let package = match Tey.Manifest.read(FS.File.read(FS.Path.join(directory, "package.kex")).or("")) do
+    Error(_)    => return []
+    Ok(package) => package
+  end
+  let written = Tey.Commands.scaffoldFiles(package.name, false) + Tey.Commands.scaffoldFiles(package.name, true)
+  return written.filter { |(path, content)| Tey.Commands.asWritten?(directory, path, content) }
+    .map { |(path, _)| path }
+    .reject { |path| path == "package.kex" && !Tey.Commands.keepsDependencies?(package, operations) }
+    .uniq
+end
+
 # Whether +ebin/+ needs building again for +tey run+: its program missing, or
 # older than something it is built from (a source file of the package or of a
 # dependency, the manifest, the lock or the compiler). Times are to the whole
@@ -1903,6 +1952,62 @@ private do
     return words.filter { |word| word != "" }.map { |word| word.capitalize }.join("")
   end
 
+  # A package's first source files. A library ships one function that works
+  # and one spec that proves it: an empty `module X do end` with an empty spec/
+  # meant a new package's first `tey test` said "No specs found", and left the
+  # author to discover the spec layout from a doc.
+  let scaffoldSources(name: String, library: Bool) -> [(String, String)] do
+    if !library
+      let application = Template.text(Kex.embed("templates/main.kex.ket"))
+      return [("src/main.kex", application(name))]
+    end
+    # The resolver finds a module by lowercasing its name and looking for that
+    # file (see sourcePath in src/module/resolver.cxx), so the file has to be
+    # named after the MODULE, not after the package: `hello-world` produces
+    # `HelloWorld` in `helloworld.kex`. Naming it `hello-world.kex` left a
+    # package whose own spec could not see it.
+    let moduleName = Tey.Commands.moduleNameFor(name)
+    let moduleFile = moduleName.lowerCase
+    let source = Template.text(Kex.embed("templates/library.kex.ket"))
+    let spec = Template.text(Kex.embed("templates/library.spec.kex.ket"))
+    return [("src/${moduleFile}.kex", source(moduleName)), ("spec/${moduleFile}.spec.kex", spec(moduleName))]
+  end
+
+  # Whether a file is what Tey wrote. `tey add` puts its lines before the
+  # manifest's last `end`, and leaves the blank lines around them alone.
+  foul asWritten?(directory: String, path: String, content: String) -> Bool do
+    match FS.File.read(FS.Path.join(directory, path)) do
+      Error(_)    => false
+      Ok(current) => do
+        path == "package.kex" then essential(current) == essential(content) else current == content
+      end
+    end
+  end
+
+  # The names of the dependencies a manifest declares; none when it is not one.
+  foul dependencyNames(manifest: String) -> [String] do
+    match Tey.Manifest.read(manifest) do
+      Ok(package) => package.manifestDependencies.map(&.manifestName)
+      Error(_)    => []
+    end
+  end
+
+  # Whether the package.kex that +operations+ write names every dependency
+  # +package+ has.
+  foul keepsDependencies?(package: Tey.Manifest.ManifestPackage, operations: [Tey.Generator.Operation]) -> Bool do
+    let kept = operations.into { |operation|
+      match operation do
+        Tey.Generator.WriteFile("package.kex", content) => dependencyNames(content)
+        _                                               => []
+      end
+    }
+    return package.manifestDependencies.all? { |dependency| kept.contains?(dependency.manifestName) }
+  end
+
+  # A manifest's lines without the dependencies and the blank lines.
+  let essential(manifest: String) -> [String]
+    = manifest.lines.map(&.trim).reject { |line| line.empty? || line.startsWith?("tey(") }
+
   # The starter README. A library's shows how to DEPEND on it — the thing its
   # readers actually need and the thing an author is least likely to write
   # from memory, since it means knowing both the manifest line and the tag
@@ -1991,54 +2096,10 @@ private do
       return Tey.Commands.fail("could not create project '${name}'")
     end
     let moduleName = Tey.Commands.moduleNameFor(name)
-    # A library ships one function that works and one spec that proves it.
-    # An empty `module X do end` with an empty spec/ meant a new package's
-    # first `tey test` said "No specs found" — the on-ramp taught nothing and
-    # left the author to discover the spec layout from a doc.
-    let libraryModule = Template.text(Kex.embed("templates/library.kex.ket"))
-    let application = Template.text(Kex.embed("templates/main.kex.ket"))
-    let source = library then libraryModule(moduleName) else application(name)
-    # The commented `command(...)` in the manifest template is the one line of
-    # that file that teaches something the author would otherwise never learn
-    # was possible: the scripts a project needs belong in the manifest, not in
-    # a Makefile beside it. Commented, because a scaffold must not ship a
-    # command that does not run.
-    let manifest = Template.text(Kex.embed("templates/package.kex.ket"))
-    let manifestText = manifest(name, library)
-    # The resolver finds a module by lowercasing its name and looking for that
-    # file (see sourcePath in src/module/resolver.cxx), so the file has to be
-    # named after the MODULE, not after the package: `hello-world` produces
-    # `HelloWorld` in `helloworld.kex`. Naming it `hello-world.kex` left a
-    # package whose own spec could not see it.
-    let moduleFile = moduleName.lowerCase
-    let sourcePath = library then "${directory}/src/${moduleFile}.kex" else "${directory}/src/main.kex"
-    let wroteManifest = Tey.Commands.writeCreated(directory, "${directory}/package.kex", manifestText)
-    let wroteSource = Tey.Commands.writeCreated(directory, sourcePath, source)
-    if wroteManifest.error? || wroteSource.error?
-      return Tey.Commands.fail("could not write project '${name}'")
-    end
-    if library
-      let librarySpec = Template.text(Kex.embed("templates/library.spec.kex.ket"))
-      let spec = librarySpec(moduleName)
-      if Tey.Commands.writeCreated(directory, "${directory}/spec/${moduleFile}.spec.kex", spec).error?
-        return Tey.Commands.fail("could not write project '${name}'")
-      end
-    end
-    # A README, because a package without one is a package nobody can tell
-    # anything about from its repository page — and for a library, that page
-    # IS the distribution: there is no registry rendering a description
-    # somewhere else. Generated with the manifest's own description so the two
-    # start out saying the same thing.
-    if Tey.Commands.writeCreated(directory, "${directory}/README.md",
-                                 Tey.Commands.readme(name, moduleName, library)).error?
-      return Tey.Commands.fail("could not write project '${name}'")
-    end
-    Tey.Commands.writeCreated(directory, "${directory}/.gitattributes", "tey.lock merge=tey\n")
-    # tey.lock IS committed — only build output is ignored. erl_crash.dump is
-    # not build output but it lands in the project root the same way: the BEAM
-    # writes one wherever it died, and nobody wants it in a commit.
-    Tey.Commands.writeCreated(directory, "${directory}/.gitignore",
-                              "${Tey.Commands.outputDirectory}/\nerl_crash.dump\n")
+    # The manifest and the source first: a package without them is none.
+    let files = Tey.Commands.scaffoldFiles(name, library)
+    let written = files.map { |(path, content)| Tey.Commands.writeCreated(directory, "${directory}/${path}", content) }
+    return Tey.Commands.fail("could not write project '${name}'") if written.any?(&.error?)
     return 0 if !agentFiles
     Tey.Commands.scaffoldAgentFiles(directory, name, library)
   end
@@ -2097,7 +2158,10 @@ private do
     end
     let answer = result.stdout.lines.reject { |line| line.trim == "" }.last.or("")
     let operations = Tey.Generator.decode(answer).try
-    Tey.Generator.apply(operations, context.workspaceRoot, flags.contains?("force")).try
+    let fresh = Tey.Commands.freshFiles(context.workspaceRoot, operations)
+    Tey.Generator.apply(operations, context.workspaceRoot, flags.contains?("force"), fresh).try
+    let message = Tey.Generator.message(answer)
+    IO.printLine("\n${message}") if !message.empty?
     return Ok(0)
   end
 

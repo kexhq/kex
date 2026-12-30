@@ -26,18 +26,35 @@ let decode(text: String) -> [Operation] or! String do
   return Tey.Generator.decodeOperations(JSON.items(values).or([]), [])
 end
 
+# What a generator says to the person who ran it, from the optional +message+
+# of its output: shown once its operations are carried out. Control
+# characters other than line breaks are left out, so that a plugin cannot
+# drive the terminal.
+let message(text: String) -> String do
+  let fields = JSON.parse(text).map { |root| JSON.fields(root).or({}) }.or({})
+  match fields["message"] do
+    Just(said: String) => said.chars.filter { |char| char == '\n' || printable?(char) }.join("").trim
+    _ => ""
+  end
+end
+
+# Whether a character is none of the C0 and C1 control characters.
+let printable?(char: Char) -> Bool = char.codepoint >= 32 && (char.codepoint < 127 || char.codepoint > 159)
+
 # Carries out +operations+ in order under +workspaceRoot+, printing each one.
 # Overwriting or deleting an existing file asks for confirmation unless
-# +force?+ is true. Stops at the first operation that fails.
-foul apply(operations: [Operation], workspaceRoot: String,
-           force?: Bool) -> Void or! String do
+# +force?+ is true, the file is one of +fresh+ (paths of files that hold
+# nothing of the user's), or it already says what would be written. Stops at
+# the first operation that fails.
+foul apply(operations: [Operation], workspaceRoot: String, force?: Bool, fresh: [String] = []) -> Void or! String do
   return Ok(()) if operations.empty?
   let [operation | _] = operations
   match operation do
     WriteFile(path, content) => do
       let target = Tey.Generator.safePath(workspaceRoot, path).try
       let existing = FS.File.file?(target) || FS.Directory.directory?(target)
-      Tey.Generator.confirm("write", path, existing, force?).try
+      let safe? = force? || fresh.contains?(path) || FS.File.read(target) == Ok(content)
+      Tey.Generator.confirm("write", path, existing, safe?).try
       return Error("could not create directory for `${path}`") if !FS.Directory.create(FS.Path.dirname(target)).ok?
       return Error("could not write `${path}`") if FS.File.write(target, content).error?
       IO.printLine("${Console.GREEN}write${Console.RESET} ${path}")
@@ -46,14 +63,14 @@ foul apply(operations: [Operation], workspaceRoot: String,
       let target = Tey.Generator.safePath(workspaceRoot, path).try
       let existing = FS.File.file?(target) || FS.Directory.directory?(target)
       if existing
-        Tey.Generator.confirm("delete", path, true, force?).try
+        Tey.Generator.confirm("delete", path, true, force? || fresh.contains?(path)).try
         return Error("generator may only delete files: `${path}`") if FS.Directory.directory?(target)
         return Error("could not delete `${path}`") if !FS.File.delete(target).ok?
       end
       IO.printLine("${Console.YELLOW}delete${Console.RESET} ${path}")
     end
   end
-  return Tey.Generator.apply(operations.drop(1), workspaceRoot, force?)
+  return Tey.Generator.apply(operations.drop(1), workspaceRoot, force?, fresh)
 end
 
 # Returns the full path for a generator's relative +path+, or an error when

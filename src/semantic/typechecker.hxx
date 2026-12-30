@@ -838,6 +838,8 @@ private:
         const ast::Expr& expr, const std::string& name, const std::vector<TypePtr>& argTypes)
         -> TypePtr;
     auto ownFunctionOfMake(const std::string& name) const -> bool;
+    auto takesThis(const Signature& function) -> bool;
+    auto ownFunctionArguments(const std::string& name) -> std::optional<BareArity>;
     auto withinModule(const std::string& module) const -> bool;
     // Whether `name` is a private function of some module this code is not
     // within (m_privateFreeFunctions).
