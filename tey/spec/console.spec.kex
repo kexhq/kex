@@ -58,15 +58,16 @@ describe("tey console") do
 
   after { FS.Directory.deleteAll(root) }
 
-  it("builds the package and enters the init file's lines") do
-    let shown = entered(root, "\"from the init file\".upperCase\n", "")
-    assert(shown.contains?("=> \"FROM THE INIT FILE\""), shown)
+  it("builds the package and enters the init file's lines, without their values") do
+    let shown = entered(root, "\"from the init file\".upperCase\nIO.printLine(\"printed\".upperCase)\n", "")
+    assert(shown.contains?("PRINTED"), shown)
+    assert(!shown.contains?("FROM THE INIT FILE"), shown)
   end
 
   # A type passed by its name calls nothing in the module that declares it, so
   # the console's VM had not loaded that module (kexhq/kex#1696).
   it("knows a record passed by its name in the first line") do
-    let shown = entered(root, "Shapes.Catalog.square\n", "")
+    let shown = entered(root, "", "Shapes.Catalog.square\n")
     assert(shown.contains?("=> Ok(Shapes.Area.Square { side: 4 })"), shown)
   end
 
