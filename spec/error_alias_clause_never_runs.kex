@@ -1,0 +1,11 @@
+# kex: check-only
+# An alias is the type it stands for, so these two take the same thing and the
+# second never runs.
+type Name = String
+
+let show(name: Name) -> String = "name"
+let show(text: String) -> String = "text"
+
+main do
+  IO.printLine(show("a"))
+end

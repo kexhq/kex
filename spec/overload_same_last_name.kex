@@ -1,0 +1,35 @@
+# Two modules may each have a type `Conn`: overloads on the two are different
+# functions, and each value reaches its own, in a `make` block and out of one.
+module Alpha do
+  record Conn do
+    port : Integer
+  end
+end
+
+module Beta do
+  record Conn do
+    host : String
+  end
+end
+
+let close(conn: Alpha.Conn) -> String = "alpha ${conn.port}"
+let close(conn: Beta.Conn) -> String = "beta ${conn.host}"
+
+record Pool do
+  size : Integer
+end
+
+make Pool do
+  let add(conn: Alpha.Conn) -> String = "add alpha ${conn.port}"
+  let add(conn: Beta.Conn) -> String = "add beta ${conn.host}"
+end
+
+main do
+  let alpha = Alpha.Conn { port: 1 }
+  let beta = Beta.Conn { host: "h" }
+  IO.printLine(close(alpha))
+  IO.printLine(close(beta))
+  let pool = Pool { size: 1 }
+  IO.printLine(pool.add(alpha))
+  IO.printLine(pool.add(beta))
+end

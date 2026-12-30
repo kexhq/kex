@@ -14,7 +14,7 @@ using beam::TermPtr;
 
 constexpr int kMagic = 0x4b584852; // "KXHR"
 // Bump with any change to the shape below.
-constexpr int kVersion = 16;
+constexpr int kVersion = 17;
 
 auto none() -> TermPtr {
     return Term::atom("none");
@@ -177,6 +177,13 @@ auto paramsOf(const ast::Program& program) -> std::vector<const ast::Param*> {
 }
 
 // Every function clause of the program, in the same order.
+auto functionsOf(const ast::Program& program) -> std::vector<const ast::FunctionDef*> {
+    std::vector<const ast::FunctionDef*> functions;
+    ast::forEachFunction(
+        program, [&](const ast::FunctionDef& function) { functions.push_back(&function); });
+    return functions;
+}
+
 auto clausesOf(const ast::Program& program) -> std::vector<const ast::FunctionClause*> {
     std::vector<const ast::FunctionClause*> clauses;
     ast::forEachFunction(program, [&](const ast::FunctionDef& function) {
@@ -345,6 +352,46 @@ auto save(
                 {Term::integer(static_cast<int64_t>(i)), beam::encodeSemanticType(types->result),
                  Term::list(std::move(taken))}));
     }
+    // The overloads no value tells apart: a function by its position, each
+    // overload's clauses by theirs in it.
+    const auto functions = functionsOf(ast);
+    std::vector<TermPtr> inseparable;
+    for (std::size_t i = 0; i < functions.size(); ++i) {
+        const auto* overloads = program.inseparableOverloadsOf(*functions[i]);
+        if (!overloads) {
+            continue;
+        }
+        std::vector<TermPtr> groups;
+        for (const auto& overload : *overloads) {
+            std::vector<TermPtr> positions;
+            for (const auto* clause : overload) {
+                positions.push_back(Term::integer(clause - functions[i]->clauses.data()));
+            }
+            groups.push_back(Term::list(std::move(positions)));
+        }
+        inseparable.push_back(
+            Term::tuple({Term::integer(static_cast<int64_t>(i)), Term::list(std::move(groups))}));
+    }
+    std::unordered_map<const ast::FunctionDef*, int64_t> positionOf;
+    for (std::size_t i = 0; i < functions.size(); ++i) {
+        positionOf.emplace(functions[i], static_cast<int64_t>(i));
+    }
+    std::vector<TermPtr> rivals;
+    for (std::size_t i = 0; i < functions.size(); ++i) {
+        const auto* others = program.rivalsOf(*functions[i]);
+        if (!others) {
+            continue;
+        }
+        std::vector<TermPtr> positions;
+        for (const auto* other : *others) {
+            if (const auto at = positionOf.find(other); at != positionOf.end()) {
+                positions.push_back(Term::integer(at->second));
+            }
+        }
+        rivals.push_back(
+            Term::tuple(
+                {Term::integer(static_cast<int64_t>(i)), Term::list(std::move(positions))}));
+    }
     return beam::encodeEtf(
         Term::tuple({
             Term::atom("hir"),
@@ -361,6 +408,8 @@ auto save(
             Term::list(std::move(parameterTypes)),
             Term::list(std::move(boundTypes)),
             Term::list(std::move(clauseTypes)),
+            Term::list(std::move(inseparable)),
+            Term::list(std::move(rivals)),
         }));
 }
 
@@ -533,6 +582,51 @@ auto load(
             }
             sax.endList();
             answers->clauseTypes.emplace(clauses[index], std::move(types));
+        }
+        sax.endList();
+        const auto functions = functionsOf(ast);
+        const auto inseparable = sax.beginList();
+        for (size_t i = 0; i < inseparable; ++i) {
+            sax.beginTuple();
+            const auto index = static_cast<std::size_t>(sax.readInt());
+            if (index >= functions.size()) {
+                return nullptr;
+            }
+            const auto& written = functions[index]->clauses;
+            auto& overloads = answers->inseparableOverloads[functions[index]];
+            const auto groups = sax.beginList();
+            for (size_t group = 0; group < groups; ++group) {
+                auto& overload = overloads.emplace_back();
+                const auto positions = sax.beginList();
+                for (size_t k = 0; k < positions; ++k) {
+                    const auto position = static_cast<std::size_t>(sax.readInt());
+                    if (position >= written.size()) {
+                        return nullptr;
+                    }
+                    overload.push_back(&written[position]);
+                }
+                sax.endList();
+            }
+            sax.endList();
+        }
+        sax.endList();
+        const auto rivals = sax.beginList();
+        for (size_t i = 0; i < rivals; ++i) {
+            sax.beginTuple();
+            const auto index = static_cast<std::size_t>(sax.readInt());
+            if (index >= functions.size()) {
+                return nullptr;
+            }
+            auto& others = answers->rivalFunctions[functions[index]];
+            const auto positions = sax.beginList();
+            for (size_t k = 0; k < positions; ++k) {
+                const auto position = static_cast<std::size_t>(sax.readInt());
+                if (position >= functions.size()) {
+                    return nullptr;
+                }
+                others.push_back(functions[position]);
+            }
+            sax.endList();
         }
         sax.endList();
         return std::make_unique<Program>(ast, targets, std::move(answers));

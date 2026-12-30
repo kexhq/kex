@@ -2192,7 +2192,7 @@ auto Evaluator::execFunctionDef(
                         signature += "|";
                         const auto* declared = dispatchParamType(param);
                         signature +=
-                            declared ? ast::typeText(*declared, ast::TypeSpelling::Dispatch) : "*";
+                            declared ? ast::typeText(*declared, ast::TypeSpelling::Overload) : "*";
                     }
                     typedSignatures.insert(std::move(signature));
                 }
@@ -2372,28 +2372,30 @@ auto Evaluator::execFunctionDef(
                         return entry.first->location.file == selectedDef->location.file;
                     });
             }
+            // A `make` block's overloads are a function each: of ones no value
+            // tells apart, the one the checker selected.
+            if (selectedDef) {
+                if (const auto* rivals = m_programs.rivalsOf(*selectedDef)) {
+                    std::erase_if(orderedClauses, [&](const auto& entry) {
+                        return std::ranges::find(*rivals, entry.first) != rivals->end();
+                    });
+                }
+            }
             // The overload the checker selected, among ones no value can tell
             // apart: only its clauses (kexhq/kex#1409).
             if (m_selectedOverload) {
                 for (const auto* candidate : m_functionDefs.at(regName)) {
-                    auto cached = m_inseparableOverloads.find(candidate);
-                    if (cached == m_inseparableOverloads.end()) {
-                        cached = m_inseparableOverloads
-                                     .emplace(
-                                         candidate, ast::inseparableOverloads(
-                                                        *candidate,
-                                                        [&](const ast::Param& param) {
-                                                            return m_programs.takesTrait(param);
-                                                        }))
-                                     .first;
+                    const auto* overloads = m_programs.inseparableOverloadsOf(*candidate);
+                    if (!overloads) {
+                        continue;
                     }
                     const auto chosen = std::find_if(
-                        cached->second.begin(), cached->second.end(), [&](const auto& overload) {
+                        overloads->begin(), overloads->end(), [&](const auto& overload) {
                             return std::find(
                                        overload.begin(), overload.end(), m_selectedOverload) !=
                                    overload.end();
                         });
-                    if (chosen != cached->second.end()) {
+                    if (chosen != overloads->end()) {
                         m_selectedOverload = nullptr;
                         std::erase_if(orderedClauses, [&](const auto& entry) {
                             return entry.first == candidate &&
@@ -7103,7 +7105,12 @@ auto Evaluator::runtimeTypeMatches(const ValuePtr& value, const ast::TypeExpr& t
                     return true;
                 }
                 auto actual = dispatchTypeName(value);
-                if (matchesName(actual, expected)) {
+                // A record is of the type the name means, not of any whose name
+                // ends alike (`Alpha.Conn`, `Beta.Conn`).
+                const auto declared = value && std::holds_alternative<RecordValue>(value->data)
+                                          ? m_programs.namedTypeOf(type)
+                                          : std::string{};
+                if (matchesName(actual, expected) && (declared.empty() || declared == actual)) {
                     return true;
                 }
                 if (namedTypeValue(expected)) {

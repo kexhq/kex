@@ -995,7 +995,7 @@ private:
     std::unordered_map<const ast::FunctionDef*, MakeModule> m_makeModules;
     // The clause the checker selected for the bare call being made, read by
     // the function it reaches. Among overloads no value can choose between
-    // (ast::inseparableOverloads), only the selected one's clauses are
+    // (semantic::InseparableOverloads), only the selected one's clauses are
     // tried: in source order, the first answered every call
     // (kexhq/kex#1409).
     const ast::FunctionClause* m_selectedOverload = nullptr;
@@ -1031,9 +1031,6 @@ private:
     // Whether a parameter of the clause is declared as a trait.
     auto clauseTakesTrait(const ast::FunctionClause& clause) -> bool;
     std::unordered_map<const ast::FunctionClause*, bool> m_clauseTakesTrait;
-    std::
-        unordered_map<const ast::FunctionDef*, std::vector<std::vector<const ast::FunctionClause*>>>
-            m_inseparableOverloads;
     // Type names each module declares, for the rule above.
     std::unordered_map<std::string, std::set<std::string>> m_moduleDeclaredTypes;
     std::unordered_map<std::string, std::set<std::string>> m_moduleDeclaredRecords;

@@ -488,6 +488,12 @@ public:
         -> const std::unordered_map<const ast::MakeDef*, std::vector<InheritedDefault>>& {
         return m_inheritedDefaults;
     }
+    auto inseparableOverloads() const -> const InseparableOverloads& {
+        return m_inseparableOverloads;
+    }
+    auto rivalFunctions() const -> const RivalFunctions& {
+        return m_rivalFunctions;
+    }
     auto contractSignatureOf(const ast::TypeAnnotation& contract) const -> const Signature* {
         const auto found = m_contractSignatures.find(&contract);
         return found == m_contractSignatures.end() ? nullptr : &found->second;
@@ -615,6 +621,8 @@ private:
     // Two members of `type` (a union) the run time cannot tell apart: a
     // distinct type and what backs it, or two distinct types backed alike
     // (§14 item 4, decided: an error).
+    auto runtimeType(const TypePtr& type) const -> TypePtr;
+    auto sameAtRunTime(const TypePtr& left, const TypePtr& right) const -> bool;
     auto indistinguishableMembers(const TypePtr& type) const
         -> std::optional<std::pair<TypePtr, TypePtr>>;
     auto reportIndistinguishable(const TypePtr& type, SourceLocation location) -> void;
@@ -993,9 +1001,17 @@ private:
     std::unordered_set<std::string> m_capabilities;
     auto registerLocalConformances(const ast::Program& program) -> void;
     auto checkFunctionDef(const ast::FunctionDef& def) -> void;
+    auto declaredParameterTypes(
+        const ast::FunctionDef& def, const std::vector<const Signature*>& contracts)
+        -> std::vector<std::vector<TypePtr>>;
+    auto refuseShadowedClauses(
+        const ast::FunctionDef& def, const std::function<bool(size_t, size_t)>& sameTypes) -> void;
+    auto noteRivalFunctions() -> void;
     auto
-    checkClauseDefaults(const ast::FunctionDef& def, const std::vector<const Signature*>& contracts)
+    decideOverloads(const ast::FunctionDef& def, const std::vector<std::vector<TypePtr>>& written)
         -> void;
+    auto checkClauseDefaults(
+        const ast::FunctionDef& def, const std::vector<std::vector<TypePtr>>& written) -> void;
     auto settleVoidResult(const ast::Expr& result) -> void;
     // Refuses a name bound by two parameters of one clause or block
     // (`{ |a, b, b| ... }`, `let g(a: Integer, a: Integer)`): BEAM's compiler
@@ -1928,6 +1944,13 @@ private:
     // own function of a name and arity beats a default, whichever block it is in.
     std::unordered_map<std::string, std::set<std::string>> m_ownFunctionsByTarget;
     std::unordered_map<const ast::MakeDef*, std::vector<InheritedDefault>> m_inheritedDefaults;
+    // Each function's overloads no value tells apart (decideOverloads).
+    InseparableOverloads m_inseparableOverloads;
+    RivalFunctions m_rivalFunctions;
+    // The declared parameter types of the functions of the `make` block being
+    // checked, for noteRivalFunctions.
+    std::vector<std::pair<const ast::FunctionDef*, std::vector<std::vector<TypePtr>>>>
+        m_makeFunctionTypes;
     // Every transparent alias the program declares, by name, and what each
     // one a run-time dispatcher tests stands for, as written.
     DeclaredAliases m_declaredAliases;

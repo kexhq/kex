@@ -5,6 +5,13 @@
 // so no later pass resolves the call again (src/hir/); kept
 // apart from typechecker.hxx so lowering can read it without the checker.
 #include <string>
+#include <unordered_map>
+#include <vector>
+
+namespace kex::ast {
+struct FunctionClause;
+struct FunctionDef;
+} // namespace kex::ast
 
 namespace kex::semantic {
 
@@ -95,6 +102,20 @@ struct DecidedCall {
     // swapped: `2 * z` is `z * 2`, since `+` and `*` commute (kexhq/kex#894).
     bool swapped = false;
 };
+
+// The overloads of a function that no test on a value tells apart, for each
+// function with any: `[Integer]` and `[String]` are both lists, a distinct
+// type looks like the type behind it, and any type can implement a trait. The
+// values cannot choose between them, so a backend calls the one the checker
+// selected (kexhq/kex#1409). Each entry is one overload's clauses in source
+// order, with the untyped cases of its arity.
+using InseparableOverloads = std::
+    unordered_map<const ast::FunctionDef*, std::vector<std::vector<const ast::FunctionClause*>>>;
+
+// The same between functions: a `make` block's overloads are a function each,
+// and these are the ones no value tells from the key.
+using RivalFunctions =
+    std::unordered_map<const ast::FunctionDef*, std::vector<const ast::FunctionDef*>>;
 
 } // namespace kex::semantic
 

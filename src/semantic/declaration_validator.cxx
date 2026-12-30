@@ -338,58 +338,6 @@ private:
         }
     }
 
-    // `let f(x: Integer) = 2` after `let f(x: Integer) = 1`: a clause whose
-    // parameters an earlier one takes with the same types and nothing but
-    // names, so every call it could answer the earlier one answers first. A
-    // function clause has no guard, so names alone take every value
-    // (kexhq/kex#1378). One with another result type is KEXET-0527's.
-    auto refuseShadowedClauses(const ast::FunctionDef& def) -> void {
-        const auto takesAnything = [](const ast::Param& param) {
-            return !param.pattern || !*param.pattern ||
-                   std::holds_alternative<ast::VarPattern>((*param.pattern)->kind) ||
-                   std::holds_alternative<ast::WildcardPattern>((*param.pattern)->kind);
-        };
-        // What a parameter takes: its written type, or, when it has none,
-        // the standalone signature line its clause follows (`connect :
-        // Endpoint -> …` above `foul connect(endpoint)`). Two untyped
-        // clauses under different lines are different overloads.
-        const auto parameterKey = [](const ast::FunctionClause& clause, const ast::Param& param) {
-            using Key = std::pair<std::string, const ast::TypeAnnotation*>;
-            return param.type && *param.type
-                       ? Key{ast::typeText(**param.type, ast::TypeSpelling::Dispatch), nullptr}
-                       : Key{{}, clause.signature};
-        };
-        const auto writtenResult = [](const ast::FunctionClause& clause) {
-            return clause.returnAnnotation && *clause.returnAnnotation
-                       ? ast::typeText(**clause.returnAnnotation, ast::TypeSpelling::Dispatch)
-                       : std::string{};
-        };
-        const auto sameParameters = [&](const ast::FunctionClause& a,
-                                        const ast::FunctionClause& b) {
-            if (a.params.size() != b.params.size() || writtenResult(a) != writtenResult(b)) {
-                return false;
-            }
-            return std::ranges::equal(a.params, b.params, [&](const auto& x, const auto& y) {
-                return parameterKey(a, x) == parameterKey(b, y);
-            });
-        };
-        for (std::size_t later = 1; later < def.clauses.size(); ++later) {
-            const auto& clause = def.clauses[later];
-            const auto shadowing = std::find_if(
-                def.clauses.begin(), def.clauses.begin() + static_cast<std::ptrdiff_t>(later),
-                [&](const ast::FunctionClause& earlier) {
-                    return !earlier.refusedGuard &&
-                           std::ranges::all_of(earlier.params, takesAnything) &&
-                           sameParameters(earlier, clause);
-                });
-            if (shadowing != def.clauses.begin() + static_cast<std::ptrdiff_t>(later)) {
-                diagnostics.push_back(makeDiagnostic(
-                    Diagnostic::Level::Error, diag::Code::ClauseNeverRuns, clause.location,
-                    {{"name", def.name}, {"line", std::to_string(shadowing->location.line)}}));
-            }
-        }
-    }
-
     // `make Integer do let +(o: Integer)`: two numbers meet in a built-in
     // operator, which both backends run without looking for one of a `make`
     // (kexhq/kex#1378).
@@ -465,7 +413,6 @@ private:
                         function(*node);
                         moduleInfo(*node, hasReceiver);
                         refuseMissingAt(*node);
-                        refuseShadowedClauses(*node);
                         if (!hasReceiver) {
                             refuseReceiver(*node);
                         }

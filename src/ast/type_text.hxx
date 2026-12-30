@@ -15,6 +15,9 @@ enum class TypeSpelling {
     // `{K: V}`, `Atom`, `[Char]` as `String`, `Any` where nothing is
     // declared.
     Dispatch,
+    // The same with each name whole: what tells two overloads written in one
+    // scope apart. `Alpha.Conn` and `Beta.Conn` are not one type.
+    Overload,
 };
 
 auto typeText(const TypeExpr& type, TypeSpelling spelling = TypeSpelling::Source) -> std::string;

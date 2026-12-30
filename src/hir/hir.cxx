@@ -80,6 +80,8 @@ Program::Program(const ast::Program& ast, const semantic::Analyzer& analysis)
       m_selected(&analysis.selectedCallSignatures()),
       m_shownThrough(&analysis.shownThroughDistinct()),
       m_inheritedDefaults(&analysis.checker().inheritedDefaults()),
+      m_inseparableOverloads(&analysis.checker().inseparableOverloads()),
+      m_rivalFunctions(&analysis.checker().rivalFunctions()),
       m_stringPatterns(&analysis.checker().stringPatterns()),
       m_formOnlyTypePatterns(&analysis.checker().formOnlyTypePatterns()),
       m_constantPatterns(&analysis.checker().constantPatterns()),
@@ -159,6 +161,8 @@ Program::Program(
     m_selected = &m_owned->selected;
     m_shownThrough = &m_owned->shownThroughDistinct;
     m_inheritedDefaults = &m_owned->inheritedDefaults;
+    m_inseparableOverloads = &m_owned->inseparableOverloads;
+    m_rivalFunctions = &m_owned->rivalFunctions;
     m_stringPatterns = &m_owned->stringPatterns;
     m_formOnlyTypePatterns = &m_owned->formOnlyTypePatterns;
     m_constantPatterns = &m_owned->constantPatterns;
@@ -440,6 +444,27 @@ auto Program::inheritedDefaultsOf(const ast::MakeDef& make) const
     -> const std::vector<semantic::InheritedDefault>* {
     const auto found = m_inheritedDefaults->find(&make);
     return found == m_inheritedDefaults->end() ? nullptr : &found->second;
+}
+
+auto Program::inseparableOverloadsOf(const ast::FunctionDef& function) const
+    -> const semantic::InseparableOverloads::mapped_type* {
+    const auto found = m_inseparableOverloads->find(&function);
+    return found == m_inseparableOverloads->end() ? nullptr : &found->second;
+}
+
+auto Program::rivalsOf(const ast::FunctionDef& function) const
+    -> const semantic::RivalFunctions::mapped_type* {
+    const auto found = m_rivalFunctions->find(&function);
+    return found == m_rivalFunctions->end() ? nullptr : &found->second;
+}
+
+auto Program::namedTypeOf(const ast::TypeExpr& type) const -> std::string {
+    if (!m_analysis) {
+        return {};
+    }
+    const auto& annotated = m_analysis->checker().annotatedTypes();
+    const auto found = annotated.find(&type);
+    return found == annotated.end() ? std::string{} : found->second;
 }
 
 auto Program::makeTargetsOf(const ast::MakeDef& make) const -> const std::vector<std::string>* {
@@ -909,6 +934,35 @@ auto ProgramSet::inheritedDefaultsOf(const ast::MakeDef& make) const
         }
     }
     return m_base ? m_base->inheritedDefaultsOf(make) : nullptr;
+}
+
+auto ProgramSet::inseparableOverloadsOf(const ast::FunctionDef& function) const
+    -> const semantic::InseparableOverloads::mapped_type* {
+    for (auto program = m_programs.rbegin(); program != m_programs.rend(); ++program) {
+        if (const auto* overloads = (*program)->inseparableOverloadsOf(function)) {
+            return overloads;
+        }
+    }
+    return m_base ? m_base->inseparableOverloadsOf(function) : nullptr;
+}
+
+auto ProgramSet::rivalsOf(const ast::FunctionDef& function) const
+    -> const semantic::RivalFunctions::mapped_type* {
+    for (auto program = m_programs.rbegin(); program != m_programs.rend(); ++program) {
+        if (const auto* rivals = (*program)->rivalsOf(function)) {
+            return rivals;
+        }
+    }
+    return m_base ? m_base->rivalsOf(function) : nullptr;
+}
+
+auto ProgramSet::namedTypeOf(const ast::TypeExpr& type) const -> std::string {
+    for (auto program = m_programs.rbegin(); program != m_programs.rend(); ++program) {
+        if (auto declared = (*program)->namedTypeOf(type); !declared.empty()) {
+            return declared;
+        }
+    }
+    return m_base ? m_base->namedTypeOf(type) : std::string{};
 }
 
 auto ProgramSet::makeTargetsOf(const ast::MakeDef& make) const -> const std::vector<std::string>* {

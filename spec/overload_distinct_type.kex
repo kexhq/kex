@@ -1,0 +1,31 @@
+# A distinct type is a type of its own: an overload on it and one on the type
+# behind it, or on another distinct type over the same one, are picked by the
+# argument's type, which no value shows at run time.
+distinct type UserId = String
+distinct type TeamId = String
+
+let show(id: UserId) -> String = "user"
+let show(id: TeamId) -> String = "team"
+let show(text: String) -> String = "text"
+
+record Box do
+  size : Integer
+end
+
+make Box do
+  let find(id: UserId) -> String = "find user"
+  let find(id: TeamId) -> String = "find team"
+  let find(text: String) -> String = "find text"
+end
+
+main do
+  let user = "a".as(UserId)
+  let team = "a".as(TeamId)
+  IO.printLine(show(user))
+  IO.printLine(show(team))
+  IO.printLine(show("a"))
+  let box = Box { size: 1 }
+  IO.printLine(box.find(user))
+  IO.printLine(box.find(team))
+  IO.printLine(box.find("a"))
+end
