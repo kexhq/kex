@@ -26,9 +26,9 @@ main do
 
   # What a call answers may be any of them.
   match Signals.Red.next do
-    Signals.Red => IO.printLine("red")
-    Signals.Green => IO.printLine("green")
-    Signals.Blue => IO.printLine("blue")
+    Signals.Red => IO.inspect("red")
+    Signals.Green => IO.inspect("green")
+    Signals.Blue => IO.inspect("blue")
   end
 
   # A `var` that starts as one constructor takes the others, inside a list, a

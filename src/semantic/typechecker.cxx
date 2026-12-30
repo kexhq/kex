@@ -3140,7 +3140,7 @@ auto TypeChecker::registerAdtsInModule(const ast::ModuleDef& mod) -> void {
                               : previousModule + "." + mod.name;
     for (const auto& item : mod.body) {
         std::visit(
-            [this, &mod](const auto& node) {
+            [this](const auto& node) {
                 using T = std::decay_t<decltype(node)>;
                 if constexpr (std::is_same_v<T, std::unique_ptr<ast::TypeDef>>) {
                     if (!node) {

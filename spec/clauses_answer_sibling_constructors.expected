@@ -1,6 +1,6 @@
 Middle : Gear
 High : Gear
-green
+"green" : String
 High : Gear
 [Low, High] : [Gear]
 (2, Middle) : Tuple
