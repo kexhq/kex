@@ -65,7 +65,9 @@ struct ResolvedConstructor {
 class ConstructorTable {
 public:
     auto clear() -> void;
-    // The entry stays where it is: pointers to it hold until clear().
+    // A type met twice, as an import and as a module of this program, is one
+    // entry: the declaration in this program. The entry stays where it is:
+    // pointers to it hold until clear().
     auto add(Constructor constructor) -> Constructor&;
 
     auto named(const std::string& name) const -> const std::vector<Constructor*>&;

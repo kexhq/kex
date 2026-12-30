@@ -57,6 +57,15 @@ int main() {
     declare(table, "Alpha", "Light", "Later");
 
     describe("ConstructorTable::resolve", [&]() {
+        it("keeps one entry for a type met as an import and in this program", []() {
+            ConstructorTable twice;
+            declare(twice, "Tree", "Tree", "Empty", 0, false);
+            declare(twice, "Tree", "Tree", "Empty");
+            declare(twice, "Tree", "Tree", "Empty", 0, false);
+            assertEqual(twice.named("Empty").size(), std::size_t{1});
+            assertTrue(twice.named("Empty").front()->declaredHere);
+            assertEqual(ownerOf(twice, "Empty", "Tree"), std::string("Tree.Tree"));
+        });
         it("finds nothing of a module that is not in scope",
            [&]() { assertEqual(ownerOf(table, "On", ""), std::string("none")); });
         it("takes the enclosing module's before the file's and the prelude's", [&]() {

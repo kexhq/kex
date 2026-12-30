@@ -14,9 +14,15 @@ auto ConstructorTable::clear() -> void {
 }
 
 auto ConstructorTable::add(Constructor constructor) -> Constructor& {
-    auto& entry = m_all.emplace_back(std::move(constructor));
-    m_byName[entry.name].push_back(&entry);
-    return entry;
+    auto& entries = m_byName[constructor.name];
+    if (const auto known = std::ranges::find(entries, constructor.adt, &Constructor::adt);
+        known != entries.end()) {
+        if (constructor.declaredHere || !(*known)->declaredHere) {
+            **known = std::move(constructor);
+        }
+        return **known;
+    }
+    return *entries.emplace_back(&m_all.emplace_back(std::move(constructor)));
 }
 
 auto ConstructorTable::named(const std::string& name) const -> const std::vector<Constructor*>& {
