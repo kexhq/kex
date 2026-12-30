@@ -179,6 +179,26 @@ let chooseFromTags(name: String, tags: [String],
   end
 end
 
+# Returns the entry of +locked+ that is what +dependency+ asks for: from the
+# same repository, and at the same branch or ref, or at a tag in its range.
+let lockedFor(dependency: Tey.Manifest.Dependency,
+              locked: [Tey.Lockfile.Dependency]) -> Tey.Lockfile.Dependency? do
+  match dependency.manifestSource do
+    GitSource(git, selector, requested, subdir) => locked.find do |entry|
+      let ranged? = selector == "tag" && Tey.Semver.range?(requested)
+      let wanted? = if ranged?
+        Tey.Semver.satisfies?(Tey.Semver.versionOf(entry.resolved), requested)
+      else
+        # A tag without a message is locked with its full name.
+        [requested, "refs/tags/${requested}"].contains?(entry.resolved)
+      end
+      let same? = entry.name == dependency.manifestName && entry.source == "git" && entry.git == git
+      same? && wanted? && (subdir == "" || entry.subdir == subdir)
+    end
+    _ => None
+  end
+end
+
 # Rewrites the +workspace: true+ dependencies of a fetched package as Git
 # dependencies on the same repository and commit as +parent+.
 #
@@ -468,26 +488,6 @@ private do
         Error(error) => return Error("`${entry.name}` has an unreadable package.kex: ${error}")
         Ok(manifest) => return Ok(manifest.manifestDependencies)
       end
-    end
-  end
-
-  # Returns the entry of `locked` that is what `dependency` asks for: from the
-  # same repository, and at the same branch or ref, or at a tag in its range.
-  let lockedFor(dependency: Tey.Manifest.Dependency,
-                locked: [Tey.Lockfile.Dependency]) -> Tey.Lockfile.Dependency? do
-    match dependency.manifestSource do
-      GitSource(git, selector, requested, subdir) => locked.find do |entry|
-        let ranged? = selector == "tag" && Tey.Semver.range?(requested)
-        let wanted? = if ranged?
-          Tey.Semver.satisfies?(Tey.Semver.versionOf(entry.resolved), requested)
-        else
-          # A tag without a message is locked with its full name.
-          [requested, "refs/tags/${requested}"].contains?(entry.resolved)
-        end
-        let same? = entry.name == dependency.manifestName && entry.source == "git" && entry.git == git
-        same? && wanted? && (subdir == "" || entry.subdir == subdir)
-      end
-      _ => None
     end
   end
 
