@@ -796,13 +796,9 @@ foul dependencyRootsAt(start: String) -> [String] do
         Tey.Cache.packagePath(dependency)
       end
     end
-    let source = FS.Path.join(packageRoot, Tey.Commands.sourceDirectoryAt(packageRoot))
-    if FS.Directory.directory?(source)
-      roots.push!("--source-root")
-      roots.push!(source)
-    else
-      missing.push!(Tey.Lockfile.dependencyName(dependency))
-    end
+    let own = Tey.Commands.ownRootsAt(packageRoot)
+    roots = [...roots, ...own]
+    missing.push!(Tey.Lockfile.dependencyName(dependency)) if own.empty?
     ()
   end
   if !missing.empty?
@@ -811,19 +807,16 @@ foul dependencyRootsAt(start: String) -> [String] do
   return roots
 end
 
-# Returns the directory, relative to the package, that its module names are
-# resolved against. That is +src+, or +.+ when package.kex lists top-level
-# source folders with +sources(["app", "config", "db"])+, so that
-# +App.Models.User+ is +./app/models/user.kex+. An unreadable manifest gives
-# +src+; callers report the manifest problem themselves.
-foul sourceDirectoryAt(packageRoot: String) -> String do
-  return match FS.File.read(FS.Path.join(packageRoot, "package.kex")) do
-    Error(_) => "src"
-    Ok(text) => match Tey.Manifest.read(text) do
-      Error(_) => "src"
-      Ok(manifest) => manifest.sourceFolders.empty? then "src" else "."
-    end
-  end
+# Returns the directories, relative to the package, that its module names are
+# resolved against: +src+, and before it +.+ when package.kex lists top-level
+# source folders. With +sources(["app", "config", "db"])+, +App.Models.User+ is
+# +./app/models/user.kex+ and +Billing.Invoice+ is +src/billing/invoice.kex+.
+# An unreadable manifest gives +src+; callers report the manifest problem
+# themselves.
+foul moduleDirectoriesAt(packageRoot: String) -> [String] do
+  let manifest = Tey.Manifest.read(FS.File.read(FS.Path.join(packageRoot, "package.kex")).or(""))
+  let folders = manifest.map(&.sourceFolders).or([])
+  return folders.empty? then ["src"] else [".", "src"]
 end
 
 # Returns a file in the source directory as a path relative to the package,
@@ -844,15 +837,23 @@ end
 # name defined both in the package and in a dependency refers to the
 # package's own module.
 foul sourceRoots -> [String] do
-  let directory = Tey.Commands.sourceDirectoryAt(FS.Directory.current)
-  let own = FS.Directory.directory?(directory) then ["--source-root", directory] else []
+  let own = Tey.Commands.moduleDirectoriesAt(FS.Directory.current)
+    .filter { |directory| FS.Directory.directory?(directory) }
+    .into { |directory| ["--source-root", directory] }
   return [...own, ...Tey.Commands.dependencyRoots]
 end
 
 foul sourceRootsAt(packageRoot: String) -> [String] do
-  let source = FS.Path.join(packageRoot, Tey.Commands.sourceDirectoryAt(packageRoot))
-  let own = FS.Directory.directory?(source) then ["--source-root", source] else []
-  return [...own, ...Tey.Commands.dependencyRootsAt(packageRoot)]
+  return [...Tey.Commands.ownRootsAt(packageRoot), ...Tey.Commands.dependencyRootsAt(packageRoot)]
+end
+
+# A +--source-root+ for each directory the package at +packageRoot+ has its own
+# modules in.
+foul ownRootsAt(packageRoot: String) -> [String] do
+  return Tey.Commands.moduleDirectoriesAt(packageRoot)
+    .map { |directory| FS.Path.join(packageRoot, directory) }
+    .filter { |directory| FS.Directory.directory?(directory) }
+    .into { |directory| ["--source-root", directory] }
 end
 
 # The directories +sourceRootsAt+ passes, without the flags.
@@ -864,13 +865,7 @@ end
 # source directory. Subdirectories are not searched, since a nested module
 # is reached through the file that uses it, and naming it as well would
 # compile it twice and report a duplicate module.
-foul librarySources -> [String] do
-  let directory = Tey.Commands.sourceDirectoryAt(FS.Directory.current)
-  return FS.Directory.files(directory).or([])
-    .filter { |path| Tey.Commands.sourceUnit?(path) }
-    .sort
-    .map { |path| Tey.Commands.sourceUnit(directory, path) }
-end
+foul librarySources -> [String] = Tey.Commands.librarySourcesAt(FS.Directory.current)
 
 # Does what +librarySources+ does for the package at +packageRoot+, with the
 # units relative to it. Run the compiler with +packageRoot+ as the working
@@ -881,11 +876,12 @@ end
 # is also under a +--source-root+, and then reports a function as "defined
 # twice".
 foul librarySourcesAt(packageRoot: String) -> [String] do
-  let directory = Tey.Commands.sourceDirectoryAt(packageRoot)
-  return FS.Directory.files(FS.Path.join(packageRoot, directory)).or([])
-    .filter { |path| Tey.Commands.sourceUnit?(path) }
-    .sort
-    .map { |path| Tey.Commands.sourceUnit(directory, path) }
+  return Tey.Commands.moduleDirectoriesAt(packageRoot).into do |directory|
+    FS.Directory.files(FS.Path.join(packageRoot, directory)).or([])
+      .filter { |path| Tey.Commands.sourceUnit?(path) }
+      .sort
+      .map { |path| Tey.Commands.sourceUnit(directory, path) }
+  end
 end
 
 # Returns the backend flags for +tey run+ and +tey test+: none, so they
