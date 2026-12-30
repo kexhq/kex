@@ -1,4 +1,4 @@
-# Generation inside a module produces methods OF that module, not top-level
+# Generation inside a module produces functions OF that module, not top-level
 # functions. Worth its own spec because the first implementation appended
 # everything at top level, and the interpreter HID that: a qualified
 # `Tags.alpha(10)` fell back to a top-level function and returned the right

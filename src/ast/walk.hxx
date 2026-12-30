@@ -64,7 +64,7 @@ auto forEachChild(E& expr, Visit&& visit) -> void {
             using T = std::decay_t<decltype(node)>;
             if constexpr (std::is_same_v<T, StringLiteral> || std::is_same_v<T, TaggedLiteral>) {
                 all(node.values);
-            } else if constexpr (std::is_same_v<T, MethodCall>) {
+            } else if constexpr (std::is_same_v<T, DotCall>) {
                 one(node.receiver);
                 all(node.args);
                 for (auto& [_, value] : node.namedArgs) {
@@ -192,8 +192,8 @@ auto forEachOperand(const Expr& expr, Visit&& visit, bool shortCircuit = true) -
                 if (node.value) {
                     visit(node.value);
                 }
-            } else if constexpr (std::is_same_v<T, MethodCall> || std::is_same_v<T, FunctionCall>) {
-                if constexpr (std::is_same_v<T, MethodCall>) {
+            } else if constexpr (std::is_same_v<T, DotCall> || std::is_same_v<T, FunctionCall>) {
+                if constexpr (std::is_same_v<T, DotCall>) {
                     if (node.receiver) {
                         visit(node.receiver);
                     }
@@ -274,7 +274,7 @@ auto forEachGuard(const Expr& expr, OnGuard&& onGuard) -> void {
 
 // Calls `visit(const Node&)` on every `Node` (a FunctionDef or a RecordDef)
 // `program` declares: at top level, in modules at any depth, in `make` and
-// visibility blocks inside either, and a trait's default methods.
+// visibility blocks inside either, and a trait's default functions.
 template <typename Node, typename Visit>
 auto forEachDeclared(const Program& program, Visit&& visit) -> void {
     auto items = [&](auto& self, const auto& list) -> void {
@@ -423,13 +423,13 @@ inline auto writtenModulePath(const Expr& receiver) -> std::optional<std::string
     if (const auto* root = std::get_if<UpperIdentifier>(&receiver.kind)) {
         return root->name;
     }
-    const auto* segment = std::get_if<MethodCall>(&receiver.kind);
+    const auto* segment = std::get_if<DotCall>(&receiver.kind);
     if (!segment || !segment->receiver || !segment->args.empty() || !segment->namedArgs.empty() ||
-        segment->block || segment->method.empty() || !kex::startsUppercase(segment->method)) {
+        segment->block || segment->name.empty() || !kex::startsUppercase(segment->name)) {
         return std::nullopt;
     }
     auto parent = writtenModulePath(*segment->receiver);
-    return parent ? std::optional<std::string>{*parent + "." + segment->method} : std::nullopt;
+    return parent ? std::optional<std::string>{*parent + "." + segment->name} : std::nullopt;
 }
 
 // The interop path a receiver chain spells out: `BEAM` itself, or `BEAM.lists`
@@ -439,14 +439,14 @@ inline auto writtenForeignPath(const Expr& receiver) -> std::string {
     if (const auto* upper = std::get_if<UpperIdentifier>(&receiver.kind)) {
         return upper->name == names::kForeignRoot ? upper->name : std::string{};
     }
-    if (const auto* call = std::get_if<MethodCall>(&receiver.kind)) {
+    if (const auto* call = std::get_if<DotCall>(&receiver.kind)) {
         if (call->args.empty() && call->namedArgs.empty() && !call->block && call->receiver &&
-            !call->parenthesized && call->method != names::kModuleMember) {
+            !call->parenthesized && call->name != names::kModuleMember) {
             // `BEAM.crypto.module` is the compiler's answer about a module,
             // not a path into it: a call on it is not interop.
             auto parent = writtenForeignPath(*call->receiver);
             if (!parent.empty()) {
-                return parent + "." + call->method;
+                return parent + "." + call->name;
             }
         }
     }

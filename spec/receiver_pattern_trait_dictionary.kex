@@ -1,4 +1,4 @@
-# A trait method written as receiver-pattern clauses (`let price(@Penny)`)
+# A trait function written as receiver-pattern clauses (`let price(@Penny)`)
 # still answers when its type is passed where the trait is expected. BEAM
 # merged those clauses into the bare `price/1` and dropped `price/Coin`,
 # the name the trait dictionary binds, so erlc saw an undefined function.

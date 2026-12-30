@@ -155,14 +155,14 @@ auto TypeChecker::check(
     m_adtOfConstructor.clear();
     m_nullaryConstructors.clear();
     m_nullaryVariants.clear();
-    m_methodSignatures.clear();
+    m_receiverSignatures.clear();
     m_higherKindedRequirements.clear();
     m_traitParameterLetters.clear();
     m_importedTypeBindings.clear();
-    m_slotMethodNames.clear();
-    m_makeMethodNames.clear();
-    m_makeMethodReceivers.clear();
-    m_makeMethodArities.clear();
+    m_slotFunctionNames.clear();
+    m_makeFunctionNames.clear();
+    m_makeFunctionReceivers.clear();
+    m_makeFunctionArities.clear();
     m_qualifiedPublished.clear();
     m_overloadPurity.clear();
     m_scopedDeclaredSignatures.clear();
@@ -674,7 +674,7 @@ auto TypeChecker::check(
                             std::get_if<NamedType>(&function.signature.params.front()->kind);
                         server && server->name == kex::names::kServerType &&
                         server->typeArgs.size() == 1) {
-                        m_slotMethodNames.insert(name);
+                        m_slotFunctionNames.insert(name);
                     }
                 }
             }
@@ -705,7 +705,7 @@ auto TypeChecker::check(
             // A trait over a constructor (`Functor<F<_>>`) another unit declared:
             // its requirements are functions on any `F<…>`, as a local one's are
             // (registerTraits).
-            for (const auto& required : trait.requiredMethods) {
+            for (const auto& required : trait.requiredFunctions) {
                 if (!required.params.empty() && required.params[0] &&
                     std::holds_alternative<TypeApp>(required.params[0]->kind)) {
                     m_higherKindedRequirements[required.name].push_back(required);
@@ -898,11 +898,11 @@ auto TypeChecker::check(
                     if (userFns.count(tagged->tag)) {
                         out.insert(tagged->tag);
                     }
-                } else if (const auto* method = std::get_if<ast::MethodCall>(&e.kind)) {
-                    if (userFns.count(method->method)) {
-                        out.insert(method->method);
+                } else if (const auto* function = std::get_if<ast::DotCall>(&e.kind)) {
+                    if (userFns.count(function->name)) {
+                        out.insert(function->name);
                     }
-                    dependOnProviders(method->method, out);
+                    dependOnProviders(function->name, out);
                 } else if (const auto* id = std::get_if<ast::Identifier>(&e.kind)) {
                     if (topLevelValues.count(id->name)) {
                         out.insert(valueKey(id->name));
@@ -1062,7 +1062,7 @@ auto TypeChecker::check(
 
     popScope();
 
-    // The method captures, now that what they flowed into is resolved.
+    // The function captures, now that what they flowed into is resolved.
     // The capture's own type says it best: a generic parameter's (`A -> Bool`)
     // is the signature's variable, the capture's is what it was used as.
     for (const auto& pending : m_pendingCaptureCalls) {
@@ -1170,7 +1170,7 @@ auto TypeChecker::check(
 
     reportUninferredLetters();
     checkClauseCoverage();
-    reportUnknownMethods();
+    reportUnknownFunctions();
     reportUnmetDemands();
     reportUnmatchedCalls();
     reportNeverConverting();
@@ -1198,8 +1198,8 @@ auto TypeChecker::typeHasFunction(const TypePtr& given, const std::string& name)
             return !sig.params.empty() && argMatchesParam(type, sig.params.front());
         });
     };
-    if (const auto methods = m_methodSignatures.find(name);
-        methods != m_methodSignatures.end() && takes(methods->second)) {
+    if (const auto functions = m_receiverSignatures.find(name);
+        functions != m_receiverSignatures.end() && takes(functions->second)) {
         return true;
     }
     if (const auto user = m_userSignatures.find(name);
@@ -1404,7 +1404,7 @@ auto TypeChecker::reportUnmatchedCalls() -> void {
             return found != table.end() &&
                    std::any_of(found->second.begin(), found->second.end(), takes);
         };
-        if (anyTakes(m_userSignatures) || anyTakes(m_methodSignatures) ||
+        if (anyTakes(m_userSignatures) || anyTakes(m_receiverSignatures) ||
             !reported
                  .emplace(std::string(call.location.file), call.location.line, call.location.column)
                  .second) {
@@ -1424,24 +1424,24 @@ auto TypeChecker::reportUnmatchedCalls() -> void {
     }
 }
 
-// A method call whose NAME is not defined anywhere — the typo case. Both
-// backends already fail on it at runtime ("Undefined method: shout for
+// A dot call whose NAME is not defined anywhere — the typo case. Both
+// backends already fail on it at runtime ("Undefined function: shout for
 // String"); saying so at check time is what makes an editor useful, and it is
 // the single most common mistake a checker can catch.
 //
-// Deliberately name-based, not receiver-based: reporting "no such method FOR
+// Deliberately name-based, not receiver-based: reporting "no such function FOR
 // THIS TYPE" would need the receiver's type to be known, and it very often is
 // not (a constructor-pattern binding carries none). A name that exists
 // somewhere — including on a module-scoped `make` the call cannot see — is
 // left to the runtime, which reports it with the receiver's real type.
-auto TypeChecker::reportUnknownMethods() -> void {
+auto TypeChecker::reportUnknownFunctions() -> void {
     // With no imported interfaces the checker has never been told what the
-    // standard library contains, so every prelude method would read as
+    // standard library contains, so every prelude function would read as
     // undefined. Analyzers built that way (the tagged-literal validation
     // tests) are asking a different question entirely.
     if (!m_importedInterfaces) {
-        m_unresolvedMethods.clear();
-        m_unresolvedMethodImports.clear();
+        m_unresolvedFunctions.clear();
+        m_unresolvedFunctionImports.clear();
         return;
     }
     // Is this module named by a `using` in force at the call — directly, as a
@@ -1504,8 +1504,8 @@ auto TypeChecker::reportUnknownMethods() -> void {
     };
     auto knownSomewhere = [&](const std::string& name, bool fieldMayExist,
                               const TypePtr& receiverType) {
-        if (m_methodSignatures.count(name) || m_userSignatures.count(name) ||
-            m_annotatedMethods.count(name) || m_makeMethodNames.count(name)) {
+        if (m_receiverSignatures.count(name) || m_userSignatures.count(name) ||
+            m_annotatedFunctions.count(name) || m_makeFunctionNames.count(name)) {
             return true;
         }
         if (fieldMayExist) {
@@ -1538,12 +1538,12 @@ auto TypeChecker::reportUnknownMethods() -> void {
             if (!fieldMayExist && receiverType && !m_traits.satisfies(receiverType, traitName)) {
                 continue;
             }
-            for (const auto& required : trait.requiredMethods) {
+            for (const auto& required : trait.requiredFunctions) {
                 if (required.name == name) {
                     return true;
                 }
             }
-            for (const auto& defaulted : trait.defaultMethods) {
+            for (const auto& defaulted : trait.defaultFunctions) {
                 if (defaulted == name) {
                     return true;
                 }
@@ -1555,9 +1555,9 @@ auto TypeChecker::reportUnknownMethods() -> void {
             // modules included — `ImportedFunction::sourceModule` is kept
             // precisely so lexical `using` policy still applies to it. It was
             // not applied here, so ANY member name of ANY known module passed
-            // as a method on ANY receiver: `box.sha256`, `box.shiftLeft(1)`,
+            // as a function on ANY receiver: `box.sha256`, `box.shiftLeft(1)`,
             // `Headers.empty.set("a", "b")` all checked clean and then died at
-            // runtime with "Undefined method" (rodolfo docs/kex-issues.md #5).
+            // runtime with "Undefined function" (rodolfo docs/kex-issues.md #5).
             if (auto providers = m_importedInterfaces->receiverFunctions.find(name);
                 providers != m_importedInterfaces->receiverFunctions.end() &&
                 std::any_of(
@@ -1571,9 +1571,9 @@ auto TypeChecker::reportUnknownMethods() -> void {
                 // Only a module whose members COULD be in scope may suppress
                 // the diagnostic. Every known module used to, imported or not,
                 // so any member name of any opt-in stdlib module passed as a
-                // method on any receiver: `box.sha256`, `box.shiftLeft(1)`,
+                // function on any receiver: `box.sha256`, `box.shiftLeft(1)`,
                 // `headers.set("a", "b")` all checked clean and then died at
-                // runtime with "Undefined method" (rodolfo docs/kex-issues.md
+                // runtime with "Undefined function" (rodolfo docs/kex-issues.md
                 // #5). A module the call's own imports bring in still
                 // suppresses — and so does the file-level prelude, whose
                 // functions are named bare. Not another automatically imported
@@ -1585,7 +1585,7 @@ auto TypeChecker::reportUnknownMethods() -> void {
                     continue;
                 }
                 // Nor one whose functions of the name take another type: the
-                // call had them as its candidates (usingImportedMethods), and
+                // call had them as its candidates (usingImportedFunctions), and
                 // `5.sequence` under `using Algebra` or `"a".and(1)` under
                 // `using Bits` checked clean, then failed as an undefined
                 // function.
@@ -1608,10 +1608,10 @@ auto TypeChecker::reportUnknownMethods() -> void {
         }
         return false;
     };
-    for (size_t i = 0; i < m_unresolvedMethods.size(); ++i) {
-        const auto& unresolved = m_unresolvedMethods[i];
+    for (size_t i = 0; i < m_unresolvedFunctions.size(); ++i) {
+        const auto& unresolved = m_unresolvedFunctions[i];
         callImports =
-            i < m_unresolvedMethodImports.size() ? &m_unresolvedMethodImports[i] : nullptr;
+            i < m_unresolvedFunctionImports.size() ? &m_unresolvedFunctionImports[i] : nullptr;
         // An opt-in module out of scope adds it: say which `using` it lacks.
         if (!unresolved.optInModule.empty()) {
             error(
@@ -1660,15 +1660,17 @@ auto TypeChecker::reportUnknownMethods() -> void {
             }
         }
         if (unresolved.receiver.empty() || unresolved.receiver == kex::names::kUnknownType) {
-            error(diag::Code::UndefinedMethod, unresolved.location, {{"name", unresolved.name}});
+            error(
+                diag::Code::UndefinedReceiverFunction, unresolved.location,
+                {{"name", unresolved.name}});
         } else {
             error(
-                diag::Code::UndefinedMethodFor, unresolved.location,
+                diag::Code::UndefinedFunctionFor, unresolved.location,
                 {{"name", unresolved.name}, {"receiver", unresolved.receiver}});
         }
     }
-    m_unresolvedMethods.clear();
-    m_unresolvedMethodImports.clear();
+    m_unresolvedFunctions.clear();
+    m_unresolvedFunctionImports.clear();
 }
 
 // `namesOnly` runs the same traversal for its record IDENTITIES alone. Type
@@ -2062,15 +2064,15 @@ auto TypeChecker::traitDeclaresOperator(const TypePtr& type, const std::string& 
         return false;
     }
     if (const auto* trait = m_traits.lookup(bound ? bound->traitName : named->name)) {
-        for (const auto& required : trait->requiredMethods) {
+        for (const auto& required : trait->requiredFunctions) {
             if (required.name == op) {
                 return true;
             }
         }
-        return std::find(trait->defaultMethods.begin(), trait->defaultMethods.end(), op) !=
-               trait->defaultMethods.end();
+        return std::find(trait->defaultFunctions.begin(), trait->defaultFunctions.end(), op) !=
+               trait->defaultFunctions.end();
     }
-    return m_traits.declaresMethod(m_traits.implementorKey(type), op);
+    return m_traits.declaresFunction(m_traits.implementorKey(type), op);
 }
 
 auto TypeChecker::constructorPatternType(const ast::Pattern& pattern) const -> std::string {
@@ -2122,7 +2124,7 @@ auto TypeChecker::traitOperatorResult(
     if (!trait) {
         return nullptr;
     }
-    for (const auto& required : trait->requiredMethods) {
+    for (const auto& required : trait->requiredFunctions) {
         if (required.name != op || requirementArity(required) != 2 || !required.result) {
             continue;
         }
@@ -2181,7 +2183,7 @@ auto TypeChecker::unaryOperatorResult(const ast::Expr& expr, const TypePtr& oper
         m_decidedCalls[&expr] = std::move(decided);
         return signature.result ? bindThis(signature.result, operand) : Type::unknown();
     };
-    if (const auto local = m_methodSignatures.find(op); local != m_methodSignatures.end()) {
+    if (const auto local = m_receiverSignatures.find(op); local != m_receiverSignatures.end()) {
         for (const auto& signature : local->second) {
             if (unary(signature)) {
                 return decide(signature, nullptr);
@@ -2199,7 +2201,7 @@ auto TypeChecker::unaryOperatorResult(const ast::Expr& expr, const TypePtr& oper
     if (const auto* trait = bound   ? m_traits.lookup(bound->traitName)
                             : named ? m_traits.lookup(named->name)
                                     : nullptr) {
-        for (const auto& required : trait->requiredMethods) {
+        for (const auto& required : trait->requiredFunctions) {
             if (required.name == op && requirementArity(required) == 1) {
                 m_decidedCalls[&expr] = {CallKind::Dispatch, {}, op};
                 return required.result ? bindThis(required.result, operand) : Type::unknown();
@@ -2222,7 +2224,7 @@ auto TypeChecker::declaresOperatorFor(const TypePtr& type, const std::string& op
                !std::holds_alternative<UnknownType>(receiver->kind) &&
                argMatchesParam(type, signature.params[0]);
     };
-    if (auto local = m_methodSignatures.find(op); local != m_methodSignatures.end()) {
+    if (auto local = m_receiverSignatures.find(op); local != m_receiverSignatures.end()) {
         if (std::any_of(local->second.begin(), local->second.end(), owns)) {
             return true;
         }
@@ -2439,7 +2441,7 @@ auto TypeChecker::resolveRecordName(const std::string& name) const -> std::strin
     // Checked last: an unaliased, directly-registered name always wins
     // first (see the declaration-precedence comment above) — construction
     // through the alias otherwise inferred a DIFFERENT type ("Geo.Circle")
-    // than the SAME record's field/method-derived type elsewhere
+    // than the SAME record's field/function-derived type elsewhere
     // ("Geometry.Circle"), so passing one to a function expecting the
     // other was rejected as a type mismatch despite being the identical
     // value (kexhq/kex#alias).
@@ -2653,13 +2655,13 @@ auto TypeChecker::resolveModulePath(const std::string& name, const std::string& 
 }
 
 auto TypeChecker::sameNameModuleFitting(
-    const std::string& written, const std::string& resolved, const ast::MethodCall& call) const
+    const std::string& written, const std::string& resolved, const ast::DotCall& call) const
     -> std::optional<std::string> {
     // The module's signatures for the function, from this unit or an
     // imported one.
     const auto signaturesOf = [&](const std::string& module) {
         std::vector<const Signature*> found;
-        if (const auto own = m_userSignatures.find(kex::mangle::qualify(module, call.method));
+        if (const auto own = m_userSignatures.find(kex::mangle::qualify(module, call.name));
             own != m_userSignatures.end() && m_localModules.contains(module)) {
             for (const auto& signature : own->second) {
                 found.push_back(&signature);
@@ -2671,7 +2673,7 @@ auto TypeChecker::sameNameModuleFitting(
                 if (interface == m_importedInterfaces->modules.end()) {
                     continue;
                 }
-                const auto exported = interface->second.exports.find(call.method);
+                const auto exported = interface->second.exports.find(call.name);
                 if (exported == interface->second.exports.end()) {
                     continue;
                 }
@@ -2758,7 +2760,7 @@ auto TypeChecker::sameNameModules(const std::string& written, const std::string&
 auto TypeChecker::resolveImportedModulePath(
     const std::string& name, const std::string& member) const -> std::string {
     // A `make X<A> do ... end` block unconditionally creates a placeholder
-    // `ifaces.modules[typeName]` entry while scanning its own methods
+    // `ifaces.modules[typeName]` entry while scanning its own functions
     // (`prelude_interfaces.hxx`'s `collectMakeMember`), keyed by the type's
     // BARE written name regardless of the file's enclosing `module` header —
     // so `ifaces.modules["Set"]` exists even though `Set`'s static
@@ -3738,7 +3740,7 @@ auto TypeChecker::representationsCompatible(const TypePtr& from, const TypePtr& 
 // against and was rejected (kexhq/kex#175). Registering the declared
 // (type, trait) pairs up front fixes that; `checkTraitImplementation` still
 // runs later and still reports a make block that fails to provide the
-// trait's required methods.
+// trait's required functions.
 // `capability Name do ... end` declares an interface AND its default
 // implementation in one. The interface half is a trait synthesized from the
 // module's own public functions, so `make Fake, implement: Name` works with
@@ -3832,7 +3834,7 @@ auto TypeChecker::registerCapabilityTraits(const ast::Program& program) -> void 
                                 // Its letters are each implementation's own (`A` of
                                 // `(TCPListener -> A) -> Result<A, NetError>`).
                                 generalizeSignature(sig, varMark, nullptr, true);
-                                td.requiredMethods.push_back(std::move(sig));
+                                td.requiredFunctions.push_back(std::move(sig));
                             }
                             m_currentModulePath = outerPath;
                         }
@@ -3893,19 +3895,19 @@ auto TypeChecker::registerCapabilityTraits(const ast::Program& program) -> void 
                     }
                     Signature sig = overload.signature;
                     sig.name = member;
-                    td.requiredMethods.push_back(std::move(sig));
+                    td.requiredFunctions.push_back(std::move(sig));
                 }
             }
             // `exports` is a hash map, so the loop above yields its members in
             // an order that differs between standard-library implementations.
-            // A trait's required methods are its DICTIONARY LAYOUT — slot i
-            // means one method to whoever builds the dictionary and another to
+            // A trait's required functions are its DICTIONARY LAYOUT — slot i
+            // means one function to whoever builds the dictionary and another to
             // whoever indexes it — so an unsorted list makes the emitted code
             // depend on the host's hash order. It built and passed on macOS
             // and died `badarg` on Linux, on both glibc and musl
             // (kexhq/kex#143).
             std::stable_sort(
-                td.requiredMethods.begin(), td.requiredMethods.end(),
+                td.requiredFunctions.begin(), td.requiredFunctions.end(),
                 [](const Signature& a, const Signature& b) {
                     if (a.name != b.name) {
                         return a.name < b.name;
@@ -4039,14 +4041,14 @@ auto TypeChecker::registerTraits(const ast::Program& program) -> void {
                                 // that bound (`xs: F<Integer>`, §8.2).
                                 if (!sig->params.empty() && sig->params[0] &&
                                     std::holds_alternative<TypeApp>(sig->params[0]->kind)) {
-                                    auto asMethod = *sig;
-                                    asMethod.makeModule = modulePath;
+                                    auto asFunction = *sig;
+                                    asFunction.makeModule = modulePath;
                                     // Its variables are each call's own: generalized.
-                                    generalizeSignature(asMethod, varMark, nullptr, true);
-                                    m_higherKindedRequirements[asMethod.name].push_back(
-                                        std::move(asMethod));
+                                    generalizeSignature(asFunction, varMark, nullptr, true);
+                                    m_higherKindedRequirements[asFunction.name].push_back(
+                                        std::move(asFunction));
                                 }
-                                td.requiredMethods.push_back(std::move(*sig));
+                                td.requiredFunctions.push_back(std::move(*sig));
                             }
                         }
                         // FunctionDef items are default implementations: no
@@ -4054,7 +4056,7 @@ auto TypeChecker::registerTraits(const ast::Program& program) -> void {
                         // every implementing type inherits it.
                         else if constexpr (std::is_same_v<BT, std::unique_ptr<ast::FunctionDef>>) {
                             if (bi) {
-                                td.defaultMethods.push_back(bi->name);
+                                td.defaultFunctions.push_back(bi->name);
                                 td.defaultBodies.push_back(bi->name);
                                 if (bi->isFoul) {
                                     td.foulDefaults.push_back(bi->name);
@@ -4628,10 +4630,10 @@ auto TypeChecker::checkRepeatedDeclaration(
 
 auto TypeChecker::registerMakeSignature(const ast::MakeDef& def, const std::string& modulePath)
     -> void {
-    // Every method name this block defines, private ones included. Only the
-    // NAME is needed here: it answers "does this method exist anywhere?" for
-    // the unknown-method report, which is name-based by design.
-    auto noteName = [&](const ast::FunctionDef& fn) { m_makeMethodNames.insert(fn.name); };
+    // Every function name this block defines, private ones included. Only the
+    // NAME is needed here: it answers "does this function exist anywhere?" for
+    // the unknown-function report, which is name-based by design.
+    auto noteName = [&](const ast::FunctionDef& fn) { m_makeFunctionNames.insert(fn.name); };
     for (const auto& item : def.body) {
         if (const auto* fn = std::get_if<std::unique_ptr<ast::FunctionDef>>(&item)) {
             if (*fn) {
@@ -4657,7 +4659,7 @@ auto TypeChecker::registerMakeSignature(const ast::MakeDef& def, const std::stri
     // The target names a type the way source inside the module does, so it has
     // to resolve in that module's scope. Without this a `make Server` inside
     // `module CollisionWeb` resolved bare `Server` through the global
-    // unique-suffix fallback and registered its methods against the prelude's
+    // unique-suffix fallback and registered its functions against the prelude's
     // `Web.Server`, which checkMakeDef (which does set the path) then
     // registered a second time under the right name.
     const auto previousModulePath = m_currentModulePath;
@@ -4699,22 +4701,22 @@ auto TypeChecker::registerMakeSignature(const ast::MakeDef& def, const std::stri
             target = std::move(saved);
         }
     } restoreHoles{m_currentMakeHoles, savedMakeHoles};
-    // Every method this block defines, keyed by the RECEIVER it answers on —
-    // needed before the body is checked, when the method's own signature is
+    // Every function this block defines, keyed by the RECEIVER it answers on —
+    // needed before the body is checked, when the function's own signature is
     // not registered yet. A sibling defined lower in the block (a `private
     // do` helper especially) is then missing from the call-site candidate
     // list, and a same-named import's mismatch read as this call's error
     // (kexhq/kex#292).
     {
         auto record = [&](const ast::FunctionDef& fn) {
-            auto& owners = m_makeMethodReceivers[fn.name];
+            auto& owners = m_makeFunctionReceivers[fn.name];
             auto resolvedReceiver = resolve(receiver);
             if (std::none_of(owners.begin(), owners.end(), [&](const TypePtr& existing) {
                     return typesEqual(existing, resolvedReceiver);
                 })) {
                 owners.push_back(std::move(resolvedReceiver));
             }
-            auto& arities = m_makeMethodArities[fn.name];
+            auto& arities = m_makeFunctionArities[fn.name];
             for (const auto& clause : fn.clauses) {
                 const auto required = static_cast<std::size_t>(std::count_if(
                     clause.params.begin(), clause.params.end(),
@@ -4743,7 +4745,7 @@ auto TypeChecker::registerMakeSignature(const ast::MakeDef& def, const std::stri
             }
         }
     }
-    // Record which of these methods a `private do ... end` block hides, now
+    // Record which of these functions a `private do ... end` block hides, now
     // that the receiver type has a name to key them by.
     if (auto* named = std::get_if<NamedType>(&receiver->kind)) {
         for (const auto& item : def.body) {
@@ -4752,7 +4754,7 @@ auto TypeChecker::registerMakeSignature(const ast::MakeDef& def, const std::stri
                 for (const auto& inner : (*visibility)->items) {
                     if (const auto* vfn = std::get_if<std::unique_ptr<ast::FunctionDef>>(&inner);
                         vfn && *vfn) {
-                        m_privateMakeMethods[named->name + "#" + (*vfn)->name].insert(modulePath);
+                        m_privateMakeFunctions[named->name + "#" + (*vfn)->name].insert(modulePath);
                     }
                 }
             }
@@ -4788,7 +4790,7 @@ auto TypeChecker::registerMakeSignature(const ast::MakeDef& def, const std::stri
             slots.insert(slotWaits.begin(), slotWaits.end());
         }
     }
-    m_slotMethodNames.insert(slotNames.begin(), slotNames.end());
+    m_slotFunctionNames.insert(slotNames.begin(), slotNames.end());
 
     // A slot as its sender sees it (senderSignature).
     auto remoteSlotSignature = [&](const Signature& handler, bool waits) -> Signature {
@@ -4869,16 +4871,16 @@ auto TypeChecker::registerMakeSignature(const ast::MakeDef& def, const std::stri
             // prelude interface stores these as per-call placeholders, and
             // this makes the source agree.
             generalizeSignature(*sig, targetVarMark, nullptr, true);
-            m_annotatedMethods.insert(ann->name);
+            m_annotatedFunctions.insert(ann->name);
             noteAnnotatedReceiver(ann->name, receiver, *sig, modulePath);
             // Skip a signature already registered with the same parameters —
             // the same guard checkFunctionDef applies. A prelude type whose
-            // method is registered both from the imported interface and from
+            // function is registered both from the imported interface and from
             // the `:>` annotation in its own source otherwise ends up with two
             // identical entries, and overload resolution reports the call
             // ambiguous against ITSELF: `m.get(1, "")` on a Regex.Match (the
             // documented example) failed with the same signature printed twice.
-            auto& existing = m_methodSignatures[ann->name];
+            auto& existing = m_receiverSignatures[ann->name];
             const bool duplicate =
                 std::any_of(existing.begin(), existing.end(), [&](const Signature& other) {
                     return sameParameters(other, *sig) && other.makeModule == modulePath;
@@ -4947,36 +4949,36 @@ auto TypeChecker::registerMakeSignature(const ast::MakeDef& def, const std::stri
         }
     }
 
-    // A method written as a plain `let` — no `:>` — was registered only when
+    // A function written as a plain `let` — no `:>` — was registered only when
     // its make block was CHECKED, which is after every top-level function body.
     // So `let grow(c: Crate) = c.doubled` found no `doubled` at all and typed
     // as unknown, while the identical call inside `main` (checked last) worked.
-    // Registering the declared shape here makes the method visible to whatever
+    // Registering the declared shape here makes the function visible to whatever
     // is checked first; the body still refines it later.
     // `letters`: what an inherited default reads its letters as, the target's
     // and the trait's parameters as this type's claim fills them.
-    const auto preRegister = [&](const ast::FunctionDef& method, const ast::FunctionClause& clause,
-                                 bool inherited = false,
+    const auto preRegister = [&](const ast::FunctionDef& function,
+                                 const ast::FunctionClause& clause, bool inherited = false,
                                  std::unordered_map<std::string, TypePtr>* letters = nullptr) {
         auto& vars = letters ? *letters : targetVars;
-        // After an explicit receiver if the method matches one (`let
+        // After an explicit receiver if the function matches one (`let
         // factor(@Px)` in `make CssUnit`): that first parameter IS the receiver,
         // so the arity gains none. A parameter matched by a literal, `_` or a
         // name (`let productKind(:mass, :acceleration)`) takes any value, typed
         // by the body like an untyped name; a constructor or structure pattern,
         // or a type-selector argument (`let to(String)`), is not a parameter
-        // type at all, and the method registers when its body is checked.
+        // type at all, and the function registers when its body is checked.
         const bool explicitReceiver = ast::takesReceiverPattern(clause);
-        // Only THIS type's own `:>` contract for `method.name` at this arity
+        // Only THIS type's own `:>` contract for `function.name` at this arity
         // should defer to it — an unrelated type's same-named annotation
         // (Char's `string :> String` vs. Input's own plain `let string(...)`)
-        // must not block this type's method from registering at all (#251),
+        // must not block this type's function from registering at all (#251),
         // and neither must its own contract for another arity: String's
         // `split :> String -> [String]` kept `split(sep, limit: Integer)`
         // from registering, and `this.split(pattern, 2)` in the prelude was
         // left to the value at run time.
         if (hasAnnotatedSignatureForReceiver(
-                method.name, receiver, clause.params.size() - (explicitReceiver ? 1 : 0),
+                function.name, receiver, clause.params.size() - (explicitReceiver ? 1 : 0),
                 modulePath)) {
             return;
         }
@@ -4995,18 +4997,18 @@ auto TypeChecker::registerMakeSignature(const ast::MakeDef& def, const std::stri
             }
         }
         Signature signature;
-        signature.name = method.name;
-        signature.isFoul = method.isFoul;
+        signature.name = function.name;
+        signature.isFoul = function.isFoul;
         signature.params.push_back(receiver);
         // A param or return type written as `This` needs `m_currentMakeType`
         // set to resolve to `receiver` — `resolveTypeExpr`'s only path for
         // it — but this pre-pass runs before any make block is "entered" for
         // checking, so neither was set here otherwise. Without this, a
-        // method's `This` self-registered as the literal, unsubstituted
+        // function's `This` self-registered as the literal, unsubstituted
         // placeholder rather than `receiver`: harmless for a type with its
         // own separate `:>` contract (nothing here gets consulted for it),
-        // but `m_annotatedMethods` is name-only, not receiver-scoped, so a
-        // method sharing a NAME with some UNRELATED type's `:>`-annotated
+        // but `m_annotatedFunctions` is name-only, not receiver-scoped, so a
+        // function sharing a NAME with some UNRELATED type's `:>`-annotated
         // one (`Router`'s inline-only `+`, next to `Stack`/`Queue`/`Set`'s
         // own separately-declared `+`) still matched itself back out of
         // this very table later, comparing its real inline `-> This`
@@ -5014,7 +5016,7 @@ auto TypeChecker::registerMakeSignature(const ast::MakeDef& def, const std::stri
         // stale, self-registered "This" — reporting the two as disagreeing
         // (kexhq/rodolfo's docs/kex-issues.md #27, follow-up: reachable
         // simply by `using` any stdlib module that pulls in a same-named
-        // `:>`-annotated method, `URI`'s `query` next to Rodolfo's own
+        // `:>`-annotated function, `URI`'s `query` next to Rodolfo's own
         // `Context.query` being the original trigger).
         const bool wasInMakeBlock = m_inMakeBlock;
         const auto previousMakeType = m_currentMakeType;
@@ -5043,7 +5045,7 @@ auto TypeChecker::registerMakeSignature(const ast::MakeDef& def, const std::stri
         m_inMakeBlock = wasInMakeBlock;
         m_currentMakeType = previousMakeType;
         // Without the names a call site cannot place named arguments, and
-        // lowering refused `router.launchOn(port: 4000)` for a method this
+        // lowering refused `router.launchOn(port: 4000)` for a function this
         // pass — not checkFunctionDef — registered.
         for (std::size_t i = explicitReceiver ? 1 : 0; i < clause.params.size(); ++i) {
             signature.paramNames.push_back(clause.params[i].name.value_or(""));
@@ -5062,18 +5064,18 @@ auto TypeChecker::registerMakeSignature(const ast::MakeDef& def, const std::stri
         signature.typeValueOwner = typeValueOwner(receiver);
         signature.receiverBounds = receiverBounds;
         generalizeTargetVariables(signature, receiver);
-        auto& existing = m_methodSignatures[method.name];
+        auto& existing = m_receiverSignatures[function.name];
         // Another module's function of the same name is not this one: each
         // module's own calls find their own (kexhq/kex#1444, #1457).
         const bool duplicate =
             std::any_of(existing.begin(), existing.end(), [&](const Signature& other) {
-                return sameMethod(other, signature) && other.makeModule == modulePath;
+                return sameFunction(other, signature) && other.makeModule == modulePath;
             });
         if (!duplicate) {
             existing.push_back(signature);
         }
-        if (def.isServing && method.isSlot) {
-            auto remote = remoteSlotSignature(signature, !method.isAsync);
+        if (def.isServing && function.isSlot) {
+            auto remote = remoteSlotSignature(signature, !function.isAsync);
             const bool remoteDuplicate =
                 std::any_of(existing.begin(), existing.end(), [&](const Signature& other) {
                     return sameParameters(other, remote) && other.makeModule == modulePath;
@@ -5081,7 +5083,7 @@ auto TypeChecker::registerMakeSignature(const ast::MakeDef& def, const std::stri
             if (!remoteDuplicate) {
                 existing.push_back(std::move(remote));
             }
-            if (method.isAsync) {
+            if (function.isAsync) {
                 addDelayed(existing, signature);
             }
         }
@@ -5090,8 +5092,8 @@ auto TypeChecker::registerMakeSignature(const ast::MakeDef& def, const std::stri
     // would otherwise inherit stays the trait's (see below).
     std::set<std::string> overridden;
     for (const auto& item : def.body) {
-        // One registration per signature the method declares: clauses folded
-        // into one method may each type their parameters differently.
+        // One registration per signature the function declares: clauses folded
+        // into one function may each type their parameters differently.
         const auto registerEach = [&](const ast::FunctionDef& function) {
             if (!function.clauses.empty()) {
                 overridden.insert(
@@ -5109,26 +5111,25 @@ auto TypeChecker::registerMakeSignature(const ast::MakeDef& def, const std::stri
                        std::get_if<std::unique_ptr<ast::VisibilityBlock>>(&item);
                    visibility && *visibility) {
             for (const auto& visible : (*visibility)->items) {
-                if (const auto* function =
-                        std::get_if<std::unique_ptr<ast::FunctionDef>>(&visible)) {
-                    if (*function) {
-                        registerEach(**function);
+                if (const auto* inner = std::get_if<std::unique_ptr<ast::FunctionDef>>(&visible)) {
+                    if (*inner) {
+                        registerEach(**inner);
                     }
                 }
             }
         }
     }
-    // A type implementing a trait has the trait's defaults as its own methods
+    // A type implementing a trait has the trait's defaults as its own functions
     // (`make Coin, implement: Addable` gives Coin `twice`), unless the type
     // defines that name at that arity itself, in this block or another of its
     // blocks: `make String, implement: Monoid` (algebra.kex) inherits no
     // `repeat`, because string.kex's `make String` defines one. Registered for
     // this receiver like the block's own, so a call checked before either body
     // finds it, and recorded for the backends (inheritedDefaultsOf).
-    const auto own = m_ownMethodsByTarget.find(ownTargetKey(receiver));
+    const auto own = m_ownFunctionsByTarget.find(ownTargetKey(receiver));
     const auto ownsKey = [&](const std::string& key) {
         return overridden.contains(key) ||
-               (own != m_ownMethodsByTarget.end() && own->second.contains(key));
+               (own != m_ownFunctionsByTarget.end() && own->second.contains(key));
     };
     // A default known only by name (a trait of another unit): any arity of
     // the type's own counts.
@@ -5138,7 +5139,7 @@ auto TypeChecker::registerMakeSignature(const ast::MakeDef& def, const std::stri
             const auto found = keys.lower_bound(prefix);
             return found != keys.end() && found->starts_with(prefix);
         };
-        return any(overridden) || (own != m_ownMethodsByTarget.end() && any(own->second));
+        return any(overridden) || (own != m_ownFunctionsByTarget.end() && any(own->second));
     };
     auto& inheritedHere = m_inheritedDefaults[&def];
     std::set<std::string> inheritedKeys;
@@ -5180,18 +5181,18 @@ auto TypeChecker::registerMakeSignature(const ast::MakeDef& def, const std::stri
                 }
             }
         }
-        const auto inherit = [&](const std::string& method) {
-            if (inheritedNames.insert(method).second) {
-                inheritedHere.push_back({traitIdentity, method});
+        const auto inherit = [&](const std::string& function) {
+            if (inheritedNames.insert(function).second) {
+                inheritedHere.push_back({traitIdentity, function});
             }
         };
         const auto defaults = m_traitDefaults.find(traitIdentity);
         if (defaults == m_traitDefaults.end()) {
             // Declared in another unit: the defaults its implementors carry.
             if (const auto* trait = m_traits.get(traitIdentity)) {
-                for (const auto& method : trait->defaultBodies) {
-                    if (!ownsName(method)) {
-                        inherit(method);
+                for (const auto& function : trait->defaultBodies) {
+                    if (!ownsName(function)) {
+                        inherit(function);
                     }
                 }
             }
@@ -5202,7 +5203,7 @@ auto TypeChecker::registerMakeSignature(const ast::MakeDef& def, const std::stri
             if (inherited->clauses.empty()) {
                 continue;
             }
-            const auto key = ownMethodKey(*inherited);
+            const auto key = ownFunctionKey(*inherited);
             if (ownsKey(key) || inheritedKeys.contains(key)) {
                 continue;
             }
@@ -5233,11 +5234,11 @@ auto TypeChecker::registerMakeSignature(const ast::MakeDef& def, const std::stri
                     // its own would be: checking the body does not retype it.
                     noteAnnotatedReceiver(inherited->name, applied, *signature, modulePath);
                     // In place of an untyped one an earlier pass registered.
-                    auto& existing = m_methodSignatures[inherited->name];
+                    auto& existing = m_receiverSignatures[inherited->name];
                     if (const auto same = std::find_if(
                             existing.begin(), existing.end(),
                             [&](const Signature& other) {
-                                return sameMethod(other, *signature) &&
+                                return sameFunction(other, *signature) &&
                                        other.makeModule == modulePath;
                             });
                         same != existing.end()) {
@@ -5301,13 +5302,13 @@ auto forEachMakeDef(const Items& items, const std::string& path, const Visit& vi
 
 } // namespace
 
-// Two passes: every block's own methods are known, by the type they are for,
+// Two passes: every block's own functions are known, by the type they are for,
 // before any block decides which trait defaults it inherits (registerMakeSignature).
 auto TypeChecker::registerMakeSignatures(const ast::Program& program) -> void {
-    m_ownMethodsByTarget.clear();
+    m_ownFunctionsByTarget.clear();
     m_inheritedDefaults.clear();
     forEachMakeDef(program.items, "", [this](const ast::MakeDef& def, const std::string& path) {
-        noteOwnMethods(def, path);
+        noteOwnFunctions(def, path);
     });
     forEachMakeDef(program.items, "", [this](const ast::MakeDef& def, const std::string& path) {
         registerMakeSignature(def, path);
@@ -5413,7 +5414,7 @@ auto TypeChecker::preRegisterFunctionSigs(const ast::Program& program) -> void {
 }
 
 auto TypeChecker::preRegisterFunctionDef(const ast::FunctionDef& def) -> void {
-    // Skip make-block methods (they have an implicit `this` that mis-counts
+    // Skip make-block functions (they have an implicit `this` that mis-counts
     // arity in checkCall's UFCS desugaring, same exclusion as checkFunctionDef).
     if (m_inMakeBlock) {
         return;
@@ -7282,7 +7283,7 @@ auto TypeChecker::resolveTypeExprNode(
                 }
                 // Bare `List` is the erased form of `[X]`, the way `type
                 // List<X> = [X]` declares it. Left nominal, a `to(List)` result
-                // matched no `[A]` receiver and every list method on it reported
+                // matched no `[A]` receiver and every list function on it reported
                 // whatever unrelated overload sorted first (`zip` blamed Range).
                 if (last == kex::names::kListType && node.parts.size() == 1) {
                     return Type::list(Type::unknown());
@@ -7305,7 +7306,7 @@ auto TypeChecker::resolveTypeExprNode(
                     // in Net.HTTP's interface became a bare `Endpoint` (Net.Socket
                     // is not loaded where Net.HTTP is checked), which no user of
                     // `Server.localAddress` could resolve: `.port` on it was
-                    // Unknown, and an undefined method passed the check.
+                    // Unknown, and an undefined function passed the check.
                     (void)isNominal;
                     return Type::named(qualified);
                 }
@@ -8077,7 +8078,7 @@ auto TypeChecker::bindPatternVars(const ast::Pattern& pat, TypePtr expected) -> 
                 // enclosing modules — and otherwise by the ADT being matched on,
                 // which is how an imported one (`using Model`) is reached. Left
                 // unfound, the payload stayed untyped, and `entry.fields` on a
-                // record held in it resolved to whichever `fields` METHOD existed
+                // record held in it resolved to whichever `fields` FUNCTION existed
                 // rather than the record's own field.
                 for (auto module = m_currentModulePath; !declaration && !module.empty();) {
                     if (auto found =
@@ -8550,8 +8551,8 @@ auto TypeChecker::checkModule(const ast::ModuleDef& mod) -> void {
         [&](const ast::Expr& e, std::set<std::string>& out) {
             if (const auto* call = std::get_if<ast::FunctionCall>(&e.kind)) {
                 out.insert(call->name);
-            } else if (const auto* method = std::get_if<ast::MethodCall>(&e.kind)) {
-                out.insert(method->method);
+            } else if (const auto* function = std::get_if<ast::DotCall>(&e.kind)) {
+                out.insert(function->name);
             } else if (const auto* id = std::get_if<ast::Identifier>(&e.kind)) {
                 out.insert(id->name);
             } else if (const auto* constant = std::get_if<ast::UpperIdentifier>(&e.kind)) {
@@ -8801,7 +8802,7 @@ auto TypeChecker::settleVoidResult(const ast::Expr& result) -> void {
         }
     } else if (const auto* block = std::get_if<ast::BlockExpr>(&result.kind)) {
         last(block->body);
-    } else if (std::holds_alternative<ast::MethodCall>(result.kind)) {
+    } else if (std::holds_alternative<ast::DotCall>(result.kind)) {
         const auto typed = m_typeMap.find(&result);
         if (typed == m_typeMap.end() ||
             std::holds_alternative<UnknownType>(resolve(typed->second)->kind)) {
@@ -8852,7 +8853,7 @@ auto TypeChecker::checkFunctionDef(const ast::FunctionDef& def) -> void {
     for (const auto& clause : def.clauses) {
         m_definitionOfClause.emplace(&clause, &def);
     }
-    // A method of a `make` for a trait takes its receiver's dictionary.
+    // A function of a `make` for a trait takes its receiver's dictionary.
     if (m_currentMakeType) {
         if (auto trait = declaredTraitOf(m_currentMakeType); !trait.empty()) {
             m_makeTargetTraits[&def] = std::move(trait);
@@ -8863,7 +8864,7 @@ auto TypeChecker::checkFunctionDef(const ast::FunctionDef& def) -> void {
         m_declarationImports = imports->second;
     }
     // Purity is scoped to the RECEIVER as well as the module: two types'
-    // methods are not overloads of each other, so `FileHandle`'s pure `read`
+    // functions are not overloads of each other, so `FileHandle`'s pure `read`
     // and a `make Mock.Files` block's `foul read` are unrelated definitions
     // that merely share a name (kexhq/kex#143).
     //
@@ -8929,11 +8930,11 @@ auto TypeChecker::checkFunctionDef(const ast::FunctionDef& def) -> void {
         }
     }
     // `declarationKey` is module-scoped only, not receiver-scoped — a
-    // standalone annotation for a free fn (or another make block's method)
-    // sharing this name would otherwise claim a make method that has no
+    // standalone annotation for a free fn (or another make block's function)
+    // sharing this name would otherwise claim a make function that has no
     // relation to it at all, e.g. a free `tag : String -> String` leaking
     // onto `make String`'s own `tag` and tripping a spurious arity-mismatch
-    // warning downstream (#105). A make-block method's contract comes only
+    // warning downstream (#105). A make-block function's contract comes only
     // from its own receiver-matched signature (below, `makeDeclared`), never
     // from this module-scoped, receiver-blind lookup.
     auto* declared = [&]() -> const Signature* {
@@ -9040,13 +9041,13 @@ auto TypeChecker::checkFunctionDef(const ast::FunctionDef& def) -> void {
         }
     }
 
-    // A `:>` declaration inside `make` is the method's contract just as a
+    // A `:>` declaration inside `make` is the function's contract just as a
     // standalone annotation is for a top-level function. The registered
     // receiver signature includes `this`; FunctionDef clauses do not, so use
     // a receiver-less copy while checking their parameters and return bodies.
     // Without this, clause-style implementations were inferred from scratch:
     // a generic callback parameter could collapse to Void and poison calls in
-    // a later method even though the declared interface returned `[X]`.
+    // a later function even though the declared interface returned `[X]`.
     // A contract belongs to the type whose `make` declares it. `argMatchesParam`
     // alone is not enough: any value passes as an Optional, so `Rational`'s `to`
     // would take Optional's `to :> Type<T> -> T?` as its own.
@@ -9064,11 +9065,12 @@ auto TypeChecker::checkFunctionDef(const ast::FunctionDef& def) -> void {
         return argMatchesParam(m_currentMakeType, receiver) && sameNamedType(receiver);
     };
     std::optional<Signature> makeDeclared;
-    if (!declared && m_inMakeBlock && m_currentMakeType && m_annotatedMethods.count(def.name)) {
-        if (auto methods = m_methodSignatures.find(def.name); methods != m_methodSignatures.end()) {
+    if (!declared && m_inMakeBlock && m_currentMakeType && m_annotatedFunctions.count(def.name)) {
+        if (auto functions = m_receiverSignatures.find(def.name);
+            functions != m_receiverSignatures.end()) {
             const auto arity = def.clauses.empty() ? size_t(0) : def.clauses.front().params.size();
             const auto receiverOffset = receiverIsFirstParam ? 0u : 1u;
-            for (const auto& signature : methods->second) {
+            for (const auto& signature : functions->second) {
                 if (signature.makeModule != m_currentMakeModule ||
                     signature.params.size() != arity + receiverOffset ||
                     !isOwnReceiver(signature.params.front())) {
@@ -9100,9 +9102,9 @@ auto TypeChecker::checkFunctionDef(const ast::FunctionDef& def) -> void {
             const auto defined = m_definedReceiverKeys.find(def.name);
             const Signature* unmet = nullptr;
             bool several = false;
-            if (auto methods = m_methodSignatures.find(def.name);
-                methods != m_methodSignatures.end()) {
-                for (const auto& signature : methods->second) {
+            if (auto functions = m_receiverSignatures.find(def.name);
+                functions != m_receiverSignatures.end()) {
+                for (const auto& signature : functions->second) {
                     if (signature.params.empty() || signature.clause ||
                         signature.makeModule != m_currentMakeModule ||
                         !isOwnReceiver(signature.params.front())) {
@@ -9115,7 +9117,7 @@ auto TypeChecker::checkFunctionDef(const ast::FunctionDef& def) -> void {
                          defined->second.contains(
                              {m_currentMakeModule,
                               annotatedReceiverKey(m_currentMakeType, takes)})) ||
-                        std::ranges::any_of(methods->second, [&](const Signature& other) {
+                        std::ranges::any_of(functions->second, [&](const Signature& other) {
                             return other.clause && other.makeModule == m_currentMakeModule &&
                                    other.params.size() == signature.params.size() &&
                                    isOwnReceiver(other.params.front());
@@ -9227,8 +9229,8 @@ auto TypeChecker::checkFunctionDef(const ast::FunctionDef& def) -> void {
                 }
                 return true;
             };
-            if (const auto own = m_methodSignatures.find(def.name);
-                own != m_methodSignatures.end() &&
+            if (const auto own = m_receiverSignatures.find(def.name);
+                own != m_receiverSignatures.end() &&
                 std::any_of(own->second.begin(), own->second.end(), implemented)) {
                 requirement = nullptr;
             }
@@ -10037,7 +10039,7 @@ auto TypeChecker::checkFunctionDef(const ast::FunctionDef& def) -> void {
         }
         Signature checkedSignature{
             def.name, std::move(paramTypes), resultType, def.isFoul, required};
-        // Kept so a call site can place NAMED arguments into this method's
+        // Kept so a call site can place NAMED arguments into this function's
         // parameter slots. Only a FunctionDef knows the names; a `:>`
         // annotation does not spell them.
         for (const auto& param : clause.params) {
@@ -10120,35 +10122,35 @@ auto TypeChecker::checkFunctionDef(const ast::FunctionDef& def) -> void {
     // are not known yet. Copy the checked required arity back now. UFCS counts
     // an implicit receiver as an argument; an explicit @/range receiver
     // pattern already occupies that slot in the clause.
-    if (m_inMakeBlock && m_currentMakeType && m_annotatedMethods.count(def.name)) {
-        auto methods = m_methodSignatures.find(def.name);
-        if (methods != m_methodSignatures.end()) {
-            for (auto& method : methods->second) {
-                if (method.makeModule != m_currentMakeModule || method.params.empty() ||
-                    !sameNamedType(method.params.front())) {
+    if (m_inMakeBlock && m_currentMakeType && m_annotatedFunctions.count(def.name)) {
+        auto functions = m_receiverSignatures.find(def.name);
+        if (functions != m_receiverSignatures.end()) {
+            for (auto& function : functions->second) {
+                if (function.makeModule != m_currentMakeModule || function.params.empty() ||
+                    !sameNamedType(function.params.front())) {
                     continue;
                 }
                 for (const auto& checked : signatures) {
                     const auto receiverOffset = receiverIsFirstParam ? 0u : 1u;
-                    if (method.params.size() != checked.params.size() + receiverOffset) {
+                    if (function.params.size() != checked.params.size() + receiverOffset) {
                         continue;
                     }
-                    method.requiredParams =
+                    function.requiredParams =
                         checked.requiredParams.value_or(checked.params.size()) + receiverOffset;
                     // The annotation gave the types, the definition gives the
                     // names — a named argument at a call site needs both.
-                    method.paramNames = checked.paramNames;
+                    function.paramNames = checked.paramNames;
                 }
             }
         }
     }
 
-    // make-block methods have an implicit `this` receiver, not a regular
+    // make-block functions have an implicit `this` receiver, not a regular
     // param — checkCall's UFCS desugaring (receiver as argument 0) would
     // mis-count their arity, so they're checked (body inference still
     // runs above) but not registered for call-site checking.
-    // A make-block method defined with `let` (no `:>` annotation) still has to
-    // be visible as a local method: m_methodSignatures was populated ONLY from
+    // A make-block function defined with `let` (no `:>` annotation) still has to
+    // be visible as a local function: m_receiverSignatures was populated ONLY from
     // `:>` declarations, so `make Vec2 do let to(target) -> String? ... end`
     // registered nothing and every `v.to(String)` call resolved to the prelude's
     // generic `to` instead — on BEAM that lowered to `kex_prelude:to`, ignoring
@@ -10158,7 +10160,7 @@ auto TypeChecker::checkFunctionDef(const ast::FunctionDef& def) -> void {
             def.name, m_currentMakeType,
             def.clauses.empty() ? 0 : def.clauses[0].params.size() - (receiverIsFirstParam ? 1 : 0),
             m_currentMakeModule)) {
-        // A method reaches its receiver implicitly through `this`, or as a
+        // A function reaches its receiver implicitly through `this`, or as a
         // first parameter that MATCHES the receiver: `let head(@[x | _])`,
         // `let rangeStart(x.._)`. Only the implicit form needs a receiver
         // prepended — doing it for the pattern form invents a wrong arity and
@@ -10167,7 +10169,7 @@ auto TypeChecker::checkFunctionDef(const ast::FunctionDef& def) -> void {
         // A constructor pattern in first position is the type-selector idiom
         // (`let to(String) -> String?`), an ARGUMENT naming the conversion
         // target — not a receiver match like `@[x | _]` or `x.._`.
-        auto& existing = m_methodSignatures[def.name];
+        auto& existing = m_receiverSignatures[def.name];
         for (const auto& signature : signatures) {
             Signature withReceiver = signature;
             withReceiver.makeModule = m_currentMakeModule;
@@ -10232,16 +10234,16 @@ auto TypeChecker::checkFunctionDef(const ast::FunctionDef& def) -> void {
                     other = std::move(bound);
                 }
             }
-            // Clauses of one default are one method: rebound, `repeat(0)` and
+            // Clauses of one default are one function: rebound, `repeat(0)` and
             // `repeat(n: Integer)` both take `(Word, Integer)`, which kept
             // apart read as an ambiguous overload. The first stays, as the
-            // first registration does for a `make` method's own clauses.
+            // first registration does for a `make` function's own clauses.
             if (traitDefault) {
                 for (auto later = existing.begin(); later != existing.end();) {
                     later = std::any_of(
                                 existing.begin(), later,
                                 [&](const Signature& earlier) {
-                                    return sameMethod(earlier, *later) &&
+                                    return sameFunction(earlier, *later) &&
                                            earlier.makeModule == later->makeModule;
                                 })
                                 ? existing.erase(later)
@@ -10258,7 +10260,7 @@ auto TypeChecker::checkFunctionDef(const ast::FunctionDef& def) -> void {
             }
             const bool duplicate =
                 std::any_of(existing.begin(), existing.end(), [&](const Signature& other) {
-                    return sameMethod(other, withReceiver) &&
+                    return sameFunction(other, withReceiver) &&
                            other.makeModule == withReceiver.makeModule;
                 });
             if (!duplicate) {
@@ -10467,32 +10469,32 @@ auto TypeChecker::makeModuleVisible(const std::string& module) const -> bool {
 
 auto TypeChecker::hiddenMakeTaking(const std::string& name, const std::vector<TypePtr>& argTypes)
     -> std::string {
-    const auto methods = m_methodSignatures.find(name);
-    if (methods == m_methodSignatures.end() || argTypes.empty()) {
+    const auto functions = m_receiverSignatures.find(name);
+    if (functions == m_receiverSignatures.end() || argTypes.empty()) {
         return {};
     }
     const auto receiver = resolve(argTypes.front());
     std::string hidden;
-    for (const auto& method : methods->second) {
-        if (method.makeModule.empty() || makeModuleVisible(method.makeModule) ||
-            method.params.empty()) {
+    for (const auto& function : functions->second) {
+        if (function.makeModule.empty() || makeModuleVisible(function.makeModule) ||
+            function.params.empty()) {
             continue;
         }
-        const auto required = method.requiredParams.value_or(method.params.size());
-        if (argTypes.size() < required || argTypes.size() > method.params.size()) {
+        const auto required = function.requiredParams.value_or(function.params.size());
+        if (argTypes.size() < required || argTypes.size() > function.params.size()) {
             continue;
         }
         // A make for its module's own type travels with that type's values.
-        const auto declared = resolve(method.params.front());
+        const auto declared = resolve(function.params.front());
         if (const auto* named = std::get_if<NamedType>(&declared->kind);
-            named && named->name.starts_with(method.makeModule + ".")) {
+            named && named->name.starts_with(function.makeModule + ".")) {
             continue;
         }
         if (!argMatchesParam(receiver, declared)) {
             continue;
         }
-        if (hidden.empty() || method.makeModule < hidden) {
-            hidden = method.makeModule;
+        if (hidden.empty() || function.makeModule < hidden) {
+            hidden = function.makeModule;
         }
     }
     return hidden;
@@ -10674,7 +10676,7 @@ auto TypeChecker::rejectRedefinedImport(
             continue;
         }
         error(
-            diag::Code::RedefinesPreludeMethod, function.location,
+            diag::Code::RedefinesPreludeFunction, function.location,
             {{"name", function.name}, {"receiver", head}});
         return true;
     }
@@ -10726,8 +10728,8 @@ auto TypeChecker::rejectRedefinedImports(const ast::MakeDef& def) -> void {
         const auto arity = params.size() + (receiverWritten ? 0 : 1);
         // This function as the checker registered it, when it has.
         const Signature* own = nullptr;
-        if (const auto registered = m_methodSignatures.find(function.name);
-            registered != m_methodSignatures.end()) {
+        if (const auto registered = m_receiverSignatures.find(function.name);
+            registered != m_receiverSignatures.end()) {
             for (const auto& signature : registered->second) {
                 if (signature.params.size() == arity &&
                     signature.makeModule == m_currentModulePath &&
@@ -10817,7 +10819,7 @@ auto TypeChecker::checkMakeDef(const ast::MakeDef& def) -> void {
                 } else if constexpr (std::is_same_v<T, std::unique_ptr<ast::VisibilityBlock>>) {
                     // A `private do ... end` block is checked as the rest are:
                     // visibility is not a type-system concept, and every make
-                    // method is registered before any body is checked.
+                    // function is registered before any body is checked.
                     if (node) {
                         for (const auto& inner : node->items) {
                             if (const auto* fn =
@@ -10844,7 +10846,7 @@ auto TypeChecker::checkMakeDef(const ast::MakeDef& def) -> void {
     m_declarationImports = std::move(savedDeclarationImports);
 }
 
-// A trait's default bodies are checked as `make` methods: `this` is any value
+// A trait's default bodies are checked as `make` functions: `this` is any value
 // claiming the trait, and their calls are decided as every other
 // body's are (lowering emits each default once per claiming type).
 auto TypeChecker::checkTraitDef(const ast::TraitDef& def) -> void {
@@ -10885,7 +10887,7 @@ auto TypeChecker::checkTraitImplementation(const ast::MakeDef& def) -> void {
         typeName = name->parts[0];
     }
 
-    // Collect method names and their foul status from this make block, and
+    // Collect function names and their foul status from this make block, and
     // how many arguments each clause takes: at least its parameters without a
     // default, at most all of them, a receiver pattern (`@Watt`) not counted.
     std::unordered_map<std::string, bool> provided; // name -> isFoul
@@ -10978,7 +10980,7 @@ auto TypeChecker::checkTraitImplementation(const ast::MakeDef& def) -> void {
         }
         checkImplementingKind(def, *trait, written);
         const auto shownType = typeName.empty() ? std::string{"?"} : typeName;
-        const auto definedElsewhere = [&](const std::string& method) {
+        const auto definedElsewhere = [&](const std::string& function) {
             if (!def.target) {
                 return false;
             }
@@ -10987,9 +10989,9 @@ auto TypeChecker::checkTraitImplementation(const ast::MakeDef& def) -> void {
             m_reportUnknownTypes = false;
             const auto key = ownTargetKey(resolveTypeExpr(*def.target, vars));
             m_reportUnknownTypes = reporting;
-            if (const auto own = m_ownMethodsByTarget.find(key);
-                own != m_ownMethodsByTarget.end()) {
-                const auto prefix = method + "/";
+            if (const auto own = m_ownFunctionsByTarget.find(key);
+                own != m_ownFunctionsByTarget.end()) {
+                const auto prefix = function + "/";
                 const auto found = own->second.lower_bound(prefix);
                 if (found != own->second.end() && found->starts_with(prefix)) {
                     return true;
@@ -11003,7 +11005,7 @@ auto TypeChecker::checkTraitImplementation(const ast::MakeDef& def) -> void {
             if (!m_importedInterfaces) {
                 return false;
             }
-            const auto imported = m_importedInterfaces->receiverFunctions.find(method);
+            const auto imported = m_importedInterfaces->receiverFunctions.find(function);
             if (imported == m_importedInterfaces->receiverFunctions.end()) {
                 return false;
             }
@@ -11015,17 +11017,17 @@ auto TypeChecker::checkTraitImplementation(const ast::MakeDef& def) -> void {
             };
             return std::any_of(
                 imported->second.begin(), imported->second.end(),
-                [&](const ImportedFunction& function) {
-                    if (sameType(function.implementationHead)) {
+                [&](const ImportedFunction& candidate) {
+                    if (sameType(candidate.implementationHead)) {
                         return true;
                     }
-                    if (function.signature.params.empty() || !function.signature.params[0]) {
+                    if (candidate.signature.params.empty() || !candidate.signature.params[0]) {
                         return false;
                     }
                     const auto* receiver =
-                        std::get_if<NamedType>(&resolve(function.signature.params[0])->kind);
+                        std::get_if<NamedType>(&resolve(candidate.signature.params[0])->kind);
                     return (receiver && sameType(receiver->name)) ||
-                           ownTargetKey(function.signature.params[0]) == key;
+                           ownTargetKey(candidate.signature.params[0]) == key;
                 });
         };
         std::set<std::pair<std::string, std::size_t>> reportedArities;
@@ -11068,12 +11070,12 @@ auto TypeChecker::checkTraitImplementation(const ast::MakeDef& def) -> void {
                 }
                 m_owedFunctions[&def].push_back(std::move(owed));
                 error(
-                    diag::Code::MissingRequiredMethod, def.location,
-                    {{"type", shownType}, {"trait", written}, {"method", req.name}});
+                    diag::Code::MissingRequiredFunction, def.location,
+                    {{"type", shownType}, {"trait", written}, {"function", req.name}});
             } else if (req.isFoul && !it->second) {
                 error(
-                    diag::Code::RequiredMethodNotFoul, def.location,
-                    {{"type", shownType}, {"trait", written}, {"method", req.name}});
+                    diag::Code::RequiredFunctionNotFoul, def.location,
+                    {{"type", shownType}, {"trait", written}, {"function", req.name}});
             } else if (const auto clauses = takes.find(req.name);
                        clauses != takes.end() &&
                        !(req.params.empty() &&
@@ -11109,7 +11111,7 @@ auto TypeChecker::checkTraitImplementation(const ast::MakeDef& def) -> void {
                         diag::Code::RequiredArity, def.location,
                         {{"type", shownType},
                          {"trait", written},
-                         {"method", req.name},
+                         {"function", req.name},
                          {"expected", std::to_string(wanted)},
                          {"actual", std::to_string(clauses->second.front().most)}});
                 }
@@ -11275,7 +11277,7 @@ auto TypeChecker::importedCandidates(const std::string& name, const TypePtr& rec
     return result;
 }
 
-auto TypeChecker::usingImportedMethods(const std::string& name, bool asMethod) const
+auto TypeChecker::usingImportedFunctions(const std::string& name, bool asFunction) const
     -> std::vector<const ImportedFunction*> {
     std::vector<const ImportedFunction*> result;
     if (!m_importedInterfaces) {
@@ -11288,14 +11290,14 @@ auto TypeChecker::usingImportedMethods(const std::string& name, bool asMethod) c
         // module's: `xs.traverse { … }` under `using Algebra` was left untyped
         // where the module was not compiled for the program, and the walker,
         // told no type for its `F`, found no `F.wrap` (kexhq/kex#1618).
-        const bool offered = module.compiledApart || (asMethod && module.automaticImport);
+        const bool offered = module.compiledApart || (asFunction && module.automaticImport);
         if (!offered || m_localModules.contains(moduleName) ||
-            !moduleMemberImported(moduleName, name, /*bare=*/!asMethod)) {
+            !moduleMemberImported(moduleName, name, /*bare=*/!asFunction)) {
             continue;
         }
         if (auto functions = module.exports.find(name); functions != module.exports.end()) {
             for (const auto& function : functions->second) {
-                if (!asMethod || !function.signature.params.empty()) {
+                if (!asFunction || !function.signature.params.empty()) {
                     result.push_back(&function);
                 }
             }
@@ -11307,7 +11309,7 @@ auto TypeChecker::usingImportedMethods(const std::string& name, bool asMethod) c
 auto TypeChecker::importedFunctionVisible(
     const ImportedFunction& function, bool throughReceiver, const TypePtr& receiver) const -> bool {
     // A constructor is never a receiver function: reached bare or not at all.
-    if (function.isConstructor && !function.isReceiverMethod &&
+    if (function.isConstructor && !function.isReceiverFunction &&
         topLevelTypeScoped(function.sourceModule, function.constructorOwner)) {
         return false;
     }
@@ -11323,13 +11325,13 @@ auto TypeChecker::importedFunctionVisible(
     // A `make` of a module for a type it does not declare (Blankable's `make
     // String`): reached wherever a `using` brings that module in, as its
     // provider is at run time.
-    if (function.isReceiverMethod && function.foreignTarget && throughReceiver &&
+    if (function.isReceiverFunction && function.foreignTarget && throughReceiver &&
         makeModuleVisible(function.sourceModule)) {
         return true;
     }
     // A value of a type declared inside that module (`Date.Weekday.Weekday`
     // for Date's `make Weekday`) carries those functions with it.
-    if (function.isReceiverMethod && throughReceiver && receiver &&
+    if (function.isReceiverFunction && throughReceiver && receiver &&
         !function.sourceModule.empty() && !function.signature.params.empty()) {
         const auto* actual = std::get_if<NamedType>(&resolve(receiver)->kind);
         const auto* declared = std::get_if<NamedType>(&function.signature.params.front()->kind);
@@ -11345,19 +11347,19 @@ auto TypeChecker::importedFunctionVisible(
             return true;
         }
     }
-    // `sourceName` on a receiver method is the METHOD's own name (`close`,
+    // `sourceName` on a receiver function is the FUNCTION's own name (`close`,
     // set by `addReceiverSig` in prelude_interfaces.hxx) — but `only:`/
     // `except:` on a `using` name the DECLARING TYPE (`using
-    // Net.HTTP.WebSocket, only: [Connection]`), not the method. Gating a
-    // dot-call candidate on the method's own name checked "close" against
-    // ["Connection"] and always lost, so a same-named, same-shaped method on
+    // Net.HTTP.WebSocket, only: [Connection]`), not the function. Gating a
+    // dot-call candidate on the function's own name checked "close" against
+    // ["Connection"] and always lost, so a same-named, same-shaped function on
     // some OTHER, always-visible type (`FileHandle`'s own nullary `close`)
     // was the only candidate left standing — silently wrong overload
     // resolution rather than a missing-import error (kexhq/kex#383). Try the
-    // receiver's own type name first; fall back to the method-name check,
+    // receiver's own type name first; fall back to the function-name check,
     // which is still right for a bare `only: [someFunction]` import of an
     // ordinary module-level export.
-    if (function.isReceiverMethod && !function.signature.params.empty()) {
+    if (function.isReceiverFunction && !function.signature.params.empty()) {
         auto* named = std::get_if<NamedType>(&function.signature.params.front()->kind);
         const auto* declared = named;
         // A function of `make Server<X>` belongs to `X` as much as one of
@@ -11370,14 +11372,14 @@ auto TypeChecker::importedFunctionVisible(
         }
         if (named) {
             // A qualified receiver carries access to its own companion's
-            // methods, even when obtained without a using declaration.
+            // functions, even when obtained without a using declaration.
             if (throughReceiver && named->name == function.sourceModule) {
                 return true;
             }
             // A value of a type its module declares (not foreignTarget) reaches
             // that type's `make` functions, as checked: the receiver's type
             // is the one the function was declared for (`URI.URI`).
-            if (throughReceiver && receiver && function.isReceiverMethod &&
+            if (throughReceiver && receiver && function.isReceiverFunction &&
                 !function.foreignTarget) {
                 const auto* actual = std::get_if<NamedType>(&resolve(receiver)->kind);
                 // A `Server<X>` reaches `make Server<X>` by its `X`.
@@ -11608,7 +11610,7 @@ auto TypeChecker::markThreadedBlocks(const ast::Expr& statement) -> void {
     } else if (const auto* assign = std::get_if<ast::AssignExpr>(&statement.kind)) {
         source = assign->value.get();
     } else if (
-        std::holds_alternative<ast::MethodCall>(statement.kind) ||
+        std::holds_alternative<ast::DotCall>(statement.kind) ||
         std::holds_alternative<ast::FunctionCall>(statement.kind)) {
         source = &statement;
     }
@@ -11622,7 +11624,7 @@ auto TypeChecker::markThreadedBlocks(const ast::Expr& statement) -> void {
         }
     };
     std::function<void(const ast::Expr&)> visit = [&](const ast::Expr& expr) {
-        if (const auto* call = std::get_if<ast::MethodCall>(&expr.kind)) {
+        if (const auto* call = std::get_if<ast::DotCall>(&expr.kind)) {
             for (const auto& argument : call->args) {
                 passed(argument);
             }
@@ -11752,7 +11754,7 @@ auto TypeChecker::functionValueType(const std::string& name) -> TypePtr {
             }
         }
         const auto* only = candidates.size() == 1 ? candidates.front() : nullptr;
-        if (!only || only->isReceiverMethod || !only->signature.result ||
+        if (!only || only->isReceiverFunction || !only->signature.result ||
             only->signature.params.empty()) {
             return nullptr;
         }
@@ -12164,20 +12166,20 @@ auto TypeChecker::ownFunctionOnThis(
     // item 9). Typed by the requirement; lowering emits the default per
     // claiming type, as before.
     if (m_currentTrait && isThisPlaceholder(resolve(m_currentMakeType))) {
-        for (const auto& required : m_currentTrait->requiredMethods) {
+        for (const auto& required : m_currentTrait->requiredFunctions) {
             if (required.name == name && required.params.size() == argTypes.size()) {
                 // Lowered as `name(this)` in each claiming type's copy of the
                 // default: a bare `label` was lowered as a variable on BEAM
                 // ("unbound variable 'Label'").
-                DecidedCall own{CallKind::OwnMethod, typeToString(m_currentMakeType)};
+                DecidedCall own{CallKind::MakeFunction, typeToString(m_currentMakeType)};
                 own.onThis = true;
                 m_decidedCalls[&expr] = std::move(own);
                 return required.result ? required.result : Type::unknown();
             }
         }
     }
-    const auto functions = m_methodSignatures.find(name);
-    if (functions == m_methodSignatures.end()) {
+    const auto functions = m_receiverSignatures.find(name);
+    if (functions == m_receiverSignatures.end()) {
         return nullptr;
     }
     const auto* wanted = std::get_if<NamedType>(&resolve(m_currentMakeType)->kind);
@@ -12203,7 +12205,7 @@ auto TypeChecker::ownFunctionOnThis(
     withThis.insert(withThis.end(), argTypes.begin(), argTypes.end());
     auto result = checkCall(name, withThis, expr.location, true, nullptr, &expr);
     // Whatever the call itself decided, this is what it is.
-    DecidedCall own{CallKind::OwnMethod, typeToString(m_currentMakeType)};
+    DecidedCall own{CallKind::MakeFunction, typeToString(m_currentMakeType)};
     own.onThis = true;
     m_decidedCalls[&expr] = std::move(own);
     return result;
@@ -12211,13 +12213,13 @@ auto TypeChecker::ownFunctionOnThis(
 
 // Inside a `make` block, whether `name` is one of the functions the block's
 // own type defines (any block for it), all of which are known before any
-// body is checked (noteOwnMethods).
+// body is checked (noteOwnFunctions).
 auto TypeChecker::ownFunctionOfMake(const std::string& name) const -> bool {
     if (!m_inMakeBlock || !m_currentMakeType) {
         return false;
     }
-    const auto own = m_ownMethodsByTarget.find(ownTargetKey(m_currentMakeType));
-    if (own == m_ownMethodsByTarget.end()) {
+    const auto own = m_ownFunctionsByTarget.find(ownTargetKey(m_currentMakeType));
+    if (own == m_ownFunctionsByTarget.end()) {
         return false;
     }
     const auto prefix = name + "/";
@@ -12258,16 +12260,16 @@ auto TypeChecker::reportHiddenImport(
     };
     const Signature* own = nullptr;
     if (ownFunctionOfMake(name)) {
-        for (const auto& method : m_methodSignatures[name]) {
-            if (method.makeModule != m_currentMakeModule || method.params.empty() ||
-                !argMatchesParam(resolve(m_currentMakeType), method.params.front())) {
+        for (const auto& function : m_receiverSignatures[name]) {
+            if (function.makeModule != m_currentMakeModule || function.params.empty() ||
+                !argMatchesParam(resolve(m_currentMakeType), function.params.front())) {
                 continue;
             }
             // On `this`, or on its first argument.
-            if (takes(method, 1) || takes(method, 0)) {
+            if (takes(function, 1) || takes(function, 0)) {
                 return false;
             }
-            own = own ? own : &method;
+            own = own ? own : &function;
         }
     }
     std::vector<std::pair<std::string, const Signature*>> imported;
@@ -12292,7 +12294,7 @@ auto TypeChecker::reportHiddenImport(
     if (!own) {
         return false;
     }
-    for (const auto* function : usingImportedMethods(name, false)) {
+    for (const auto* function : usingImportedFunctions(name, false)) {
         imported.emplace_back(function->sourceModule, &function->signature);
     }
     std::set<std::string> fitting;
@@ -12312,21 +12314,21 @@ auto TypeChecker::reportHiddenImport(
     return true;
 }
 
-// A bare call that only `make` methods answer is a method call, as both
+// A bare call that only `make` functions answer is a dot call, as both
 // backends run it (lowering's FunctionCall cascade): inside a make block,
-// written one argument short of the block's own method, `this` is the
+// written one argument short of the block's own function, `this` is the
 // receiver (`decorate(@name)`, kexhq/kex#281); otherwise the first argument
 // is (`shout(tag)`, UFCS). A binding of the name, or a function at the
 // written arity, still answers it instead. Null when neither applies.
-auto TypeChecker::bareMethodCall(
+auto TypeChecker::bareDotCall(
     const ast::Expr& expr, const ast::FunctionCall& call, const std::vector<TypePtr>& argTypes)
     -> TypePtr {
     const auto& name = call.name;
     if (kex::mangle::hasScope(name) || lookupVar(name)) {
         return nullptr;
     }
-    const auto methods = m_methodSignatures.find(name);
-    if (methods == m_methodSignatures.end()) {
+    const auto functions = m_receiverSignatures.find(name);
+    if (functions == m_receiverSignatures.end()) {
         return nullptr;
     }
     const auto suffix = std::string(kex::mangle::kSeparator) + name;
@@ -12341,23 +12343,23 @@ auto TypeChecker::bareMethodCall(
             }
         }
     }
-    // A method of `arity` parameters, receiver included; of `receiver`'s
+    // A function of `arity` parameters, receiver included; of `receiver`'s
     // type when one is given.
-    const auto methodAt = [&](std::size_t arity, const TypePtr& receiver) {
+    const auto functionAt = [&](std::size_t arity, const TypePtr& receiver) {
         const auto* wanted = receiver ? std::get_if<NamedType>(&resolve(receiver)->kind) : nullptr;
         return std::any_of(
-            methods->second.begin(), methods->second.end(), [&](const Signature& method) {
-                if (method.params.size() != arity) {
+            functions->second.begin(), functions->second.end(), [&](const Signature& function) {
+                if (function.params.size() != arity) {
                     return false;
                 }
                 if (!receiver) {
                     return true;
                 }
-                const auto* own = std::get_if<NamedType>(&resolve(method.params.front())->kind);
+                const auto* own = std::get_if<NamedType>(&resolve(function.params.front())->kind);
                 if (wanted && own) {
                     return ownTypeIdentity(own->name) == ownTypeIdentity(wanted->name);
                 }
-                return typesEqual(resolve(method.params.front()), resolve(receiver));
+                return typesEqual(resolve(function.params.front()), resolve(receiver));
             });
     };
     if (auto own = ownFunctionOnThis(expr, name, argTypes)) {
@@ -12370,13 +12372,14 @@ auto TypeChecker::bareMethodCall(
     if (ownFunctionOfMake(name)) {
         const bool throughFirst =
             !argTypes.empty() &&
-            (methodAt(argTypes.size(), argTypes.front()) ||
-             (isUndetermined(resolve(argTypes.front())) && methodAt(argTypes.size(), nullptr)));
+            (functionAt(argTypes.size(), argTypes.front()) ||
+             (isUndetermined(resolve(argTypes.front())) && functionAt(argTypes.size(), nullptr)));
         if (!throughFirst) {
             std::set<std::size_t> arities;
-            for (const auto& method : methods->second) {
-                if (!method.params.empty() && methodAt(method.params.size(), m_currentMakeType)) {
-                    arities.insert(method.params.size() - 1);
+            for (const auto& function : functions->second) {
+                if (!function.params.empty() &&
+                    functionAt(function.params.size(), m_currentMakeType)) {
+                    arities.insert(function.params.size() - 1);
                 }
             }
             std::string expected;
@@ -12384,13 +12387,13 @@ auto TypeChecker::bareMethodCall(
                 expected += (expected.empty() ? "" : ", ") + std::to_string(arity);
             }
             error(
-                arities.size() > 1 ? diag::Code::MethodArityChoice : diag::Code::MethodArity,
+                arities.size() > 1 ? diag::Code::FunctionArityChoice : diag::Code::FunctionArity,
                 expr.location,
                 {{"name", name}, {"count", expected}, {"given", std::to_string(argTypes.size())}});
             return Type::unknown();
         }
     }
-    if (argTypes.empty() || !methodAt(argTypes.size(), nullptr)) {
+    if (argTypes.empty() || !functionAt(argTypes.size(), nullptr)) {
         return nullptr;
     }
     auto result = checkCall(name, argTypes, expr.location, true, nullptr, &expr);
@@ -12414,7 +12417,7 @@ auto TypeChecker::decideDispatch(const ast::Expr* callExpr, const std::string& n
     // One imported module answering it, as this scope sees the providers:
     // its dispatcher is the target, and lowering calls it rather than
     // searching the providers itself.
-    const auto* call = std::get_if<ast::MethodCall>(&callExpr->kind);
+    const auto* call = std::get_if<ast::DotCall>(&callExpr->kind);
     if (!m_importedInterfaces || !m_linkedModules || !call || !call->receiver ||
         m_resolvedCalls.contains(call)) {
         return;
@@ -12423,17 +12426,18 @@ auto TypeChecker::decideDispatch(const ast::Expr* callExpr, const std::string& n
         m_resolvedCalls[call] = std::move(*choice);
         return;
     }
-    // A `make` method or function of this program by that name competes
-    // with the import at run time: that stays the value's to decide.
+    // A function of this program by that name, in a `make` block or a module,
+    // competes with the import at run time: that stays the value's to decide.
     // A higher-kinded trait's requirement registered under the name (`map`
     // on any `F<A>`, §8.2) is no definition of this program.
     const auto definedHere = [&] {
-        const auto methods = m_methodSignatures.find(name);
-        return methods != m_methodSignatures.end() &&
-               std::any_of(methods->second.begin(), methods->second.end(), [](const Signature& s) {
-                   return s.params.empty() || !s.params[0] ||
-                          !std::holds_alternative<TypeApp>(s.params[0]->kind);
-               });
+        const auto functions = m_receiverSignatures.find(name);
+        return functions != m_receiverSignatures.end() &&
+               std::any_of(
+                   functions->second.begin(), functions->second.end(), [](const Signature& s) {
+                       return s.params.empty() || !s.params[0] ||
+                              !std::holds_alternative<TypeApp>(s.params[0]->kind);
+                   });
     }();
     if (definedHere || m_userSignatures.contains(name)) {
         return;
@@ -12531,13 +12535,13 @@ auto TypeChecker::decideDispatch(const ast::Expr* callExpr, const std::string& n
     m_resolvedCalls[call] = std::move(target);
 }
 
-// A free function a `using` brings into scope beside records' own methods of
+// A free function a `using` brings into scope beside records' own functions of
 // the name, on a receiver of unknown type (`bag.get(name)` with `using Dsl`
-// and `make Bag`): each record's method for a value of its type, the import
+// and `make Bag`): each record's function for a value of its type, the import
 // for every other value, as the walker decides by the value. Functions of
 // this unit are named as lowering emits them (`Dsl.get`, a record's bare
 // dispatcher), with no module.
-auto TypeChecker::importedFunctionChoice(const ast::MethodCall& call, const std::string& name)
+auto TypeChecker::importedFunctionChoice(const ast::DotCall& call, const std::string& name)
     -> std::optional<ResolvedCallTarget> {
     const auto arity = call.args.size() + call.namedArgs.size() + 1 + (call.block ? 1 : 0);
     if (!call.namedArgs.empty()) {
@@ -12568,10 +12572,11 @@ auto TypeChecker::importedFunctionChoice(const ast::MethodCall& call, const std:
         const auto* named = std::get_if<NamedType>(&resolve(receiver)->kind);
         return named && m_recordFields.contains(named->name) ? named->name : std::string{};
     };
-    if (const auto methods = m_methodSignatures.find(name); methods != m_methodSignatures.end()) {
-        for (const auto& method : methods->second) {
-            if (method.params.size() == arity) {
-                if (const auto type = record(method.params.front());
+    if (const auto functions = m_receiverSignatures.find(name);
+        functions != m_receiverSignatures.end()) {
+        for (const auto& function : functions->second) {
+            if (function.params.size() == arity) {
+                if (const auto type = record(function.params.front());
                     !type.empty() && m_programRecords.contains(type) && seen.insert(type).second) {
                     alternatives.push_back({type, {}, name});
                 }
@@ -12824,7 +12829,7 @@ auto TypeChecker::memberCompletions(const TypePtr& given, const ast::Expr& at)
     }
     const auto& context = m_scopeContexts[names->second.context];
 
-    // Every name a method call could reach, with the signatures that say at
+    // Every name a dot call could reach, with the signatures that say at
     // which arities to ask. Which of them a call here takes is checkCall's
     // to say; the tables only bound the question.
     std::map<std::string, std::vector<Signature>> candidates;
@@ -12835,7 +12840,7 @@ auto TypeChecker::memberCompletions(const TypePtr& given, const ast::Expr& at)
         }
         candidates[name].push_back(signature);
     };
-    for (const auto& [name, signatures] : m_methodSignatures) {
+    for (const auto& [name, signatures] : m_receiverSignatures) {
         for (const auto& signature : signatures) {
             add(name, signature);
         }
@@ -12892,8 +12897,8 @@ auto TypeChecker::memberCompletions(const TypePtr& given, const ast::Expr& at)
     auto* savedDiagnostics = std::exchange(m_diagnostics, &probeDiagnostics);
     std::vector<int> journal;
     auto* savedJournal = std::exchange(m_substJournal, &journal);
-    const auto unresolvedMark = m_unresolvedMethods.size();
-    const auto unresolvedImportsMark = m_unresolvedMethodImports.size();
+    const auto unresolvedMark = m_unresolvedFunctions.size();
+    const auto unresolvedImportsMark = m_unresolvedFunctionImports.size();
 
     const auto probe = [&](const std::string& name, std::size_t arity) -> TypePtr {
         std::vector<TypePtr> arguments{receiver};
@@ -12903,12 +12908,12 @@ auto TypeChecker::memberCompletions(const TypePtr& given, const ast::Expr& at)
         probeDiagnostics.clear();
         auto result = checkCall(name, arguments, at.location, true);
         const bool accepted =
-            probeDiagnostics.empty() && m_unresolvedMethods.size() == unresolvedMark;
+            probeDiagnostics.empty() && m_unresolvedFunctions.size() == unresolvedMark;
         if (accepted && result) {
             result = resolvedThroughout(result);
         }
-        m_unresolvedMethods.resize(unresolvedMark);
-        m_unresolvedMethodImports.resize(unresolvedImportsMark);
+        m_unresolvedFunctions.resize(unresolvedMark);
+        m_unresolvedFunctionImports.resize(unresolvedImportsMark);
         for (const int id : journal) {
             m_subst.erase(id);
         }
@@ -12972,7 +12977,7 @@ auto TypeChecker::memberCompletions(const TypePtr& given, const ast::Expr& at)
                         });
                 }
                 const auto& signature = chosen != signatures.end() ? *chosen : signatures.front();
-                const bool slot = servingReceiver && m_slotMethodNames.contains(name);
+                const bool slot = servingReceiver && m_slotFunctionNames.contains(name);
                 // A slot is declared on the state: its handler's signature
                 // (the state first) says whether it was written `foul`.
                 bool declaredFoul = signature.isFoul;
@@ -13187,10 +13192,10 @@ auto TypeChecker::recordNames(const ast::Expr& expr) -> void {
         if (capture->module.empty() && !capture->isOperator) {
             name = &capture->name;
         }
-    } else if (const auto* method = std::get_if<ast::MethodCall>(&expr.kind)) {
-        if (method->receiver &&
-            std::holds_alternative<ast::UpperIdentifier>(method->receiver->kind)) {
-            m_namespaceRoots.insert(method->receiver.get());
+    } else if (const auto* function = std::get_if<ast::DotCall>(&expr.kind)) {
+        if (function->receiver &&
+            std::holds_alternative<ast::UpperIdentifier>(function->receiver->kind)) {
+            m_namespaceRoots.insert(function->receiver.get());
         }
     }
     if (!name || name->empty() || *name == "_" || m_namespaceRoots.contains(&expr)) {
@@ -13538,13 +13543,13 @@ auto TypeChecker::bareFunctionReachable(const std::string& name) const -> bool {
 
 auto TypeChecker::captureNameKnown(const std::string& name) const -> bool {
     for (const auto& [_, trait] : m_traits.all()) {
-        for (const auto& required : trait.requiredMethods) {
+        for (const auto& required : trait.requiredFunctions) {
             if (required.name == name) {
                 return true;
             }
         }
-        if (std::find(trait.defaultMethods.begin(), trait.defaultMethods.end(), name) !=
-            trait.defaultMethods.end()) {
+        if (std::find(trait.defaultFunctions.begin(), trait.defaultFunctions.end(), name) !=
+            trait.defaultFunctions.end()) {
             return true;
         }
     }
@@ -13570,7 +13575,7 @@ auto TypeChecker::bareNameDeclared(const std::string& name) const -> bool {
     if (m_topLevelValueNames.contains(name) || bareFunctionReachable(name)) {
         return true;
     }
-    if (m_inMakeBlock && m_methodSignatures.contains(name)) {
+    if (m_inMakeBlock && m_receiverSignatures.contains(name)) {
         return true;
     }
     // A function of a module compiled apart, where a `using` brings its
@@ -13906,7 +13911,7 @@ auto TypeChecker::spellingHasSeveralArities(const std::string& name) const -> bo
 
 namespace kex::semantic {
 
-// The type a `make` block's methods belong to, as one key for every block
+// The type a `make` block's functions belong to, as one key for every block
 // of it: `make String` and `make String, implement: Monoid` are one type's.
 auto TypeChecker::makeTargetKey(const TypePtr& receiver) const -> std::string {
     // The key trait implementations are filed under: one notion of which type.
@@ -13933,16 +13938,16 @@ auto TypeChecker::ownTargetKey(const TypePtr& receiver) const -> std::string {
     return makeTargetKey(resolved);
 }
 
-// A method's key for overriding: its name and its parameters past the receiver.
-auto TypeChecker::ownMethodKey(const ast::FunctionDef& method) -> std::string {
-    return method.name + "/" +
-           std::to_string(method.clauses.empty() ? 0 : method.clauses[0].params.size());
+// A function's key for overriding: its name and its parameters past the receiver.
+auto TypeChecker::ownFunctionKey(const ast::FunctionDef& function) -> std::string {
+    return function.name + "/" +
+           std::to_string(function.clauses.empty() ? 0 : function.clauses[0].params.size());
 }
 
 // What a `make` block defines for its target, resolved where the block is
 // written (its module and its imports), so a trait default the type defines
 // in another block is not inherited by this one.
-auto TypeChecker::noteOwnMethods(const ast::MakeDef& def, const std::string& modulePath) -> void {
+auto TypeChecker::noteOwnFunctions(const ast::MakeDef& def, const std::string& modulePath) -> void {
     if (!def.target) {
         return;
     }
@@ -13959,20 +13964,19 @@ auto TypeChecker::noteOwnMethods(const ast::MakeDef& def, const std::string& mod
     m_reportUnknownTypes = reporting;
     m_currentModulePath = previousModulePath;
     m_declarationImports = std::move(previousImports);
-    auto& own = m_ownMethodsByTarget[key];
+    auto& own = m_ownFunctionsByTarget[key];
     for (const auto& item : def.body) {
         if (const auto* function = std::get_if<std::unique_ptr<ast::FunctionDef>>(&item)) {
             if (*function) {
-                own.insert(ownMethodKey(**function));
+                own.insert(ownFunctionKey(**function));
             }
         } else if (const auto* visibility =
                        std::get_if<std::unique_ptr<ast::VisibilityBlock>>(&item);
                    visibility && *visibility) {
             for (const auto& visible : (*visibility)->items) {
-                if (const auto* function =
-                        std::get_if<std::unique_ptr<ast::FunctionDef>>(&visible)) {
-                    if (*function) {
-                        own.insert(ownMethodKey(**function));
+                if (const auto* inner = std::get_if<std::unique_ptr<ast::FunctionDef>>(&visible)) {
+                    if (*inner) {
+                        own.insert(ownFunctionKey(**inner));
                     }
                 }
             }
@@ -14429,7 +14433,7 @@ auto TypeChecker::reshapedApplication(Application application, std::size_t arity
 
 namespace kex::semantic {
 
-auto TypeChecker::boundTypeCall(const TypePtr& variable, const ast::MethodCall& call) -> TypePtr {
+auto TypeChecker::boundTypeCall(const TypePtr& variable, const ast::DotCall& call) -> TypePtr {
     const auto placeholder = resolve(variable);
     std::vector<std::string> traits;
     if (const auto* bound = std::get_if<ConstrainedType>(&placeholder->kind)) {
@@ -14446,10 +14450,10 @@ auto TypeChecker::boundTypeCall(const TypePtr& variable, const ast::MethodCall& 
         if (!trait) {
             continue;
         }
-        for (const auto& required : trait->requiredMethods) {
+        for (const auto& required : trait->requiredFunctions) {
             // A requirement that writes its receiver (`into : F<A> -> ...`) is
             // called on a value, never on the type (letterReceiverCall).
-            if (required.name != call.method || required.params.size() != call.args.size() ||
+            if (required.name != call.name || required.params.size() != call.args.size() ||
                 implicitReceivers(required) == 0) {
                 continue;
             }
@@ -14553,7 +14557,7 @@ auto TypeChecker::boundTypeCall(const TypePtr& variable, const ast::MethodCall& 
 }
 
 auto TypeChecker::letterReceiverCall(
-    const ast::Expr& expr, const ast::MethodCall& call, const TypePtr& letter) -> TypePtr {
+    const ast::Expr& expr, const ast::DotCall& call, const TypePtr& letter) -> TypePtr {
     // The values passed, the receiver first and a trailing block last:
     // `M.into(m) { |x| ... }` is `m.into { |x| ... }`.
     std::vector<const ast::Expr*> values;
@@ -14583,10 +14587,9 @@ auto TypeChecker::letterReceiverCall(
     const bool required = std::any_of(traits.begin(), traits.end(), [&](const std::string& name) {
         const auto* trait = m_traits.get(name);
         return trait && std::any_of(
-                            trait->requiredMethods.begin(), trait->requiredMethods.end(),
+                            trait->requiredFunctions.begin(), trait->requiredFunctions.end(),
                             [&](const Signature& r) {
-                                return r.name == call.method &&
-                                       requirementArity(r) == values.size();
+                                return r.name == call.name && requirementArity(r) == values.size();
                             });
     });
     if (!required) {
@@ -14609,12 +14612,12 @@ auto TypeChecker::letterReceiverCall(
         typeMismatch(values.front()->location, placeholder, resolve(argTypes.front()));
         return Type::unknown();
     }
-    return decideCallOnFirstValue(expr, call.method, values, argTypes);
+    return decideCallOnFirstValue(expr, call.name, values, argTypes);
 }
 
 auto TypeChecker::decideCallOnFirstValue(
     const ast::Expr& expr,
-    const std::string& function,
+    const std::string& functionName,
     const std::vector<const ast::Expr*>& values,
     const std::vector<TypePtr>& argTypes) -> TypePtr {
     constexpr const char* kSelf = "__letterSelf";
@@ -14625,20 +14628,20 @@ auto TypeChecker::decideCallOnFirstValue(
         identifier->kind = ast::Identifier{std::move(written)};
         return identifier;
     };
-    ast::MethodCall method;
-    method.receiver = name(*values.front(), kSelf);
-    method.method = function;
-    method.parenthesized = true;
+    ast::DotCall dotCall;
+    dotCall.receiver = name(*values.front(), kSelf);
+    dotCall.name = functionName;
+    dotCall.parenthesized = true;
     for (std::size_t i = 1; i < values.size(); ++i) {
-        method.args.push_back(name(*values[i], kArgument + std::to_string(i)));
+        dotCall.args.push_back(name(*values[i], kArgument + std::to_string(i)));
     }
     auto decided = std::make_unique<ast::Expr>();
     decided->location = expr.location;
-    decided->kind = std::move(method);
+    decided->kind = std::move(dotCall);
     // A function the receiver has none of is reported later, with the
     // program's other unresolved names (`List.foldLeft(xs, ...)`, a private
     // intrinsic): it is no error here, so it is counted apart.
-    const auto unresolvedBefore = m_unresolvedMethods.size();
+    const auto unresolvedBefore = m_unresolvedFunctions.size();
     // Checked aside, as a capture's call is (decideCaptureAsOwnerCall), its
     // errors then reported as the call's own.
     std::vector<Diagnostic> aside;
@@ -14652,7 +14655,7 @@ auto TypeChecker::decideCallOnFirstValue(
     const auto result = inferExpr(*decided);
     popScope();
     m_diagnostics = reported;
-    const bool clean = m_unresolvedMethods.size() == unresolvedBefore &&
+    const bool clean = m_unresolvedFunctions.size() == unresolvedBefore &&
                        std::none_of(aside.begin(), aside.end(), [](const Diagnostic& diagnostic) {
                            return diagnostic.level == Diagnostic::Level::Error;
                        });
@@ -14680,7 +14683,7 @@ namespace kex::semantic {
 auto TypeChecker::recordTypeArguments(const ast::Program& program) -> void {
     m_typeParameters.clear();
     m_typeArguments.clear();
-    m_methodTypeArguments.clear();
+    m_functionTypeArguments.clear();
     std::unordered_map<const ast::FunctionClause*, const ast::FunctionDef*> defOf;
     std::unordered_map<const ast::FunctionDef*, std::vector<std::string>> letters;
     std::unordered_map<std::string, const ast::FunctionDef*> byName;
@@ -14792,16 +14795,16 @@ auto TypeChecker::recordTypeArguments(const ast::Program& program) -> void {
             if (function->block && *function->block) {
                 args.push_back(function->block->get());
             }
-        } else if (const auto* method = std::get_if<ast::MethodCall>(&call.kind)) {
-            const auto given = method->args.size() + (method->block && *method->block ? 1 : 0);
+        } else if (const auto* dotCall = std::get_if<ast::DotCall>(&call.kind)) {
+            const auto given = dotCall->args.size() + (dotCall->block && *dotCall->block ? 1 : 0);
             if (given < parameters) {
-                args.push_back(method->receiver.get());
+                args.push_back(dotCall->receiver.get());
             }
-            for (const auto& arg : method->args) {
+            for (const auto& arg : dotCall->args) {
                 args.push_back(arg.get());
             }
-            if (method->block && *method->block) {
-                args.push_back(method->block->get());
+            if (dotCall->block && *dotCall->block) {
+                args.push_back(dotCall->block->get());
             }
         }
         return args;
@@ -14961,8 +14964,8 @@ auto TypeChecker::recordTypeArguments(const ast::Program& program) -> void {
         m_typeArguments[call.expr] = importedArgumentsAt(call);
     }
     for (const auto& [expr, passed] : m_typeArguments) {
-        if (const auto* method = std::get_if<ast::MethodCall>(&expr->kind)) {
-            m_methodTypeArguments[method] = passed;
+        if (const auto* function = std::get_if<ast::DotCall>(&expr->kind)) {
+            m_functionTypeArguments[function] = passed;
         }
     }
 }
@@ -15086,7 +15089,7 @@ auto TypeChecker::checkBodyAt(const ast::FunctionDef& def, const std::vector<Typ
         m_declarationImports = imports->second;
     }
     const auto marks = std::make_tuple(
-        m_demandedCalls.size(), m_unresolvedMethods.size(), m_unresolvedMethodImports.size(),
+        m_demandedCalls.size(), m_unresolvedFunctions.size(), m_unresolvedFunctionImports.size(),
         m_pendingCaptureCalls.size(), m_patternBindings.size(), m_bindingSites.size(),
         m_scopeContexts.size(), m_typeReferences.size(), m_recordKeys.size(),
         m_clauseCoverageGaps.size());
@@ -15149,8 +15152,8 @@ auto TypeChecker::checkBodyAt(const ast::FunctionDef& def, const std::vector<Typ
     m_demandedCalls.resize(std::get<0>(marks));
     m_patternCalls.resize(patternCalls);
     m_conversionCalls.resize(conversionCalls);
-    m_unresolvedMethods.resize(std::get<1>(marks));
-    m_unresolvedMethodImports.resize(std::get<2>(marks));
+    m_unresolvedFunctions.resize(std::get<1>(marks));
+    m_unresolvedFunctionImports.resize(std::get<2>(marks));
     m_pendingCaptureCalls.resize(std::get<3>(marks));
     m_patternBindings.resize(std::get<4>(marks));
     m_bindingSites.resize(std::get<5>(marks));
@@ -15375,10 +15378,10 @@ auto TypeChecker::checkUnannotatedCalls(const ast::Program& program) -> void {
 
 auto TypeChecker::forgetAnswers(const ast::FunctionDef& copy) -> void {
     std::unordered_set<const ast::Expr*> nodes;
-    std::unordered_set<const ast::MethodCall*> calls;
+    std::unordered_set<const ast::DotCall*> calls;
     std::function<void(const ast::Expr&)> collect = [&](const ast::Expr& expr) {
         nodes.insert(&expr);
-        if (const auto* call = std::get_if<ast::MethodCall>(&expr.kind)) {
+        if (const auto* call = std::get_if<ast::DotCall>(&expr.kind)) {
             calls.insert(call);
         }
         ast::forEachChild(expr, [&](const ast::ExprPtr& child) { collect(*child); });
@@ -15426,7 +15429,7 @@ auto TypeChecker::forgetAnswers(const ast::FunctionDef& copy) -> void {
     forget(m_moduleInfoCalls, calls);
     forget(m_foreignModuleInfoCalls, calls);
     forget(m_supportsCalls, calls);
-    forget(m_methodTypeArguments, calls);
+    forget(m_functionTypeArguments, calls);
 }
 
 } // namespace kex::semantic
@@ -15439,7 +15442,7 @@ namespace kex::semantic {
 // applied to fresh letters (`[A]` for List), so the call is checked, and
 // answered, as `[A].wrap(1)` would be.
 auto TypeChecker::namedConstructorCall(
-    const std::string& name, const ast::Expr& expr, const ast::MethodCall& call) -> TypePtr {
+    const std::string& name, const ast::Expr& expr, const ast::DotCall& call) -> TypePtr {
     if (lookupVar(name) || m_bodyTypeVars.contains(name)) {
         return nullptr;
     }
@@ -15448,8 +15451,8 @@ auto TypeChecker::namedConstructorCall(
             continue;
         }
         const bool required = std::any_of(
-            trait.requiredMethods.begin(), trait.requiredMethods.end(), [&](const auto& r) {
-                return r.name == call.method && implicitReceivers(r) == 1 &&
+            trait.requiredFunctions.begin(), trait.requiredFunctions.end(), [&](const auto& r) {
+                return r.name == call.name && implicitReceivers(r) == 1 &&
                        requirementParams(r).size() == call.args.size();
             });
         if (!required) {
@@ -15476,28 +15479,28 @@ auto TypeChecker::namedConstructorCall(
         for (const auto& arg : call.args) {
             argTypes.push_back(arg ? inferExpr(*arg) : Type::unknown());
         }
-        auto result = checkCall(call.method, argTypes, expr.location, true, &call, &expr);
+        auto result = checkCall(call.name, argTypes, expr.location, true, &call, &expr);
         answerThroughTypeDispatcher(expr, call);
         return result;
     }
     return nullptr;
 }
 
-auto TypeChecker::answerThroughTypeDispatcher(const ast::Expr& expr, const ast::MethodCall& call)
+auto TypeChecker::answerThroughTypeDispatcher(const ast::Expr& expr, const ast::DotCall& call)
     -> void {
-    m_decidedCalls[&expr] = {CallKind::Dispatch, call.method};
+    m_decidedCalls[&expr] = {CallKind::Dispatch, call.name};
     // A program defining its own keeps its dispatcher, which falls back to it.
-    if (m_methodSignatures.contains(call.method) || !m_importedInterfaces) {
+    if (m_receiverSignatures.contains(call.name) || !m_importedInterfaces) {
         return;
     }
-    const auto providers = m_importedInterfaces->receiverFunctions.find(call.method);
+    const auto providers = m_importedInterfaces->receiverFunctions.find(call.name);
     if (providers == m_importedInterfaces->receiverFunctions.end()) {
         return;
     }
     const int arity = static_cast<int>(call.args.size()) + 1;
     for (const auto& provider : providers->second) {
         if (provider.backendModule == names::kPreludeModule &&
-            provider.backendFunction == call.method && provider.backendArity == arity) {
+            provider.backendFunction == call.name && provider.backendArity == arity) {
             m_resolvedCalls[&call] = dispatcherTarget(provider);
             return;
         }
@@ -15521,13 +15524,13 @@ auto TypeChecker::declaredWithoutConstructors(const std::string& name) const -> 
 }
 
 auto TypeChecker::checkPrivateSlot(
-    const std::string& name, const TypePtr& state, const ast::MethodCall* call) -> void {
+    const std::string& name, const TypePtr& state, const ast::DotCall* call) -> void {
     const auto* named = std::get_if<NamedType>(&resolve(state)->kind);
     if (!named) {
         return;
     }
-    const auto hidden = m_privateMakeMethods.find(named->name + "#" + name);
-    if (hidden == m_privateMakeMethods.end()) {
+    const auto hidden = m_privateMakeFunctions.find(named->name + "#" + name);
+    if (hidden == m_privateMakeFunctions.end()) {
         // A private slot of another unit's serving: only its own module sends it.
         if (!m_importedInterfaces) {
             return;

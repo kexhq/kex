@@ -1,7 +1,7 @@
 # kex: run-beam — the walker has no sockets (UnsupportedBackend)
 #
-# Trait methods bypass `with` substitution: `close` is a `Closeable`
-# method, not a capability member, so it keeps working on real handles
+# Trait functions bypass `with` substitution: `close` is a `Closeable`
+# function, not a capability member, so it keeps working on real handles
 # inside a mocked region. The server observing EOF proves the close
 # really happened.
 

@@ -220,7 +220,7 @@ auto markReachedUnits(semantic::ImportedInterfaces& below) -> void {
     // A `make` function travels with its receiver unless it was declared for
     // a type its module does not declare (KexiReceiverFunction::foreignTarget).
     const auto travelsWithReceiver = [](const semantic::ImportedFunction& function) {
-        return function.isReceiverMethod && !function.foreignTarget;
+        return function.isReceiverFunction && !function.foreignTarget;
     };
     for (auto& [_, functions] : below.receiverFunctions) {
         for (auto& function : functions) {
@@ -396,10 +396,10 @@ auto LinkAnalysis::run(Unit& unit, UnitAnalysisManager& analyses) -> Result {
     Result link{
         *analyses.result<UnitExternalsAnalysis>(unit), preludeRecordLayouts(),
         preludeVariantTags()};
-    const auto methodOwners = unitMethodOwners(registry);
+    const auto makeFunctionOwners = unitFunctionOwners(registry);
     const auto ownerOf = [&](const std::string& type) {
-        const auto found = methodOwners.find(type);
-        return found == methodOwners.end() ? std::string{} : found->second;
+        const auto found = makeFunctionOwners.find(type);
+        return found == makeFunctionOwners.end() ? std::string{} : found->second;
     };
     // A type of a unit below that claims a trait has the trait's defaults
     // (`Enumerable`'s `any?` on `Data.Set`) in the module holding its `make`
@@ -409,13 +409,13 @@ auto LinkAnalysis::run(Unit& unit, UnitAnalysisManager& analyses) -> Result {
     static const auto preludeTraitDefaults = [] {
         std::map<std::string, std::vector<std::string>> defaults;
         for (const auto& trait : ::preludeSemanticInterfaces().traits) {
-            defaults[trait.name] = trait.defaultMethods;
+            defaults[trait.name] = trait.defaultFunctions;
         }
         return defaults;
     }();
     auto traitDefaults = preludeTraitDefaults;
     for (const auto& trait : analyses.result<BelowInterfacesAnalysis>(unit)->traits) {
-        traitDefaults[trait.name] = trait.defaultMethods;
+        traitDefaults[trait.name] = trait.defaultFunctions;
     }
     for (const auto* module : registry.allLoadedModules()) {
         for (const auto& conformance : module->chunk.metadata.traitConformances) {
@@ -445,7 +445,7 @@ auto LinkAnalysis::run(Unit& unit, UnitAnalysisManager& analyses) -> Result {
             }
         }
     }
-    addUnitLayouts(registry, methodOwners, link.layouts, link.variants);
+    addUnitLayouts(registry, makeFunctionOwners, link.layouts, link.variants);
 
     return link;
 }
@@ -805,10 +805,9 @@ auto CompanionForwardsPass::run(Unit& unit, UnitAnalysisManager&) -> pass::Prese
                            std::get_if<std::unique_ptr<ast::VisibilityBlock>>(&member);
                        block && *block && (*block)->isPublic) {
                 for (const auto& inner : (*block)->items) {
-                    if (const auto* function =
-                            std::get_if<std::unique_ptr<ast::FunctionDef>>(&inner);
-                        function && *function) {
-                        note(**function);
+                    if (const auto* nested = std::get_if<std::unique_ptr<ast::FunctionDef>>(&inner);
+                        nested && *nested) {
+                        note(**nested);
                     }
                 }
             }
@@ -861,8 +860,8 @@ auto CompanionForwardsPass::run(Unit& unit, UnitAnalysisManager&) -> pass::Prese
     return changedModulesOnly();
 }
 
-// KexI advertises a receiver method at its plain name. A unit can emit only
-// the receiver-qualified implementation when an imported field or method
+// KexI advertises a receiver function at its plain name. A unit can emit only
+// the receiver-qualified implementation when an imported field or function
 // shares that name (`Grant.teamId`, `OrganizationId.empty?`). The companion
 // gets the advertised entry point when it has one local owner and no
 // dispatcher of its own.
@@ -1064,11 +1063,12 @@ auto DescribePass::run(Unit& unit, UnitAnalysisManager& analyses) -> pass::Prese
                 // coreExports reads its source for as long as it is used.
                 const auto header = module.source.substr(0, module.source.find('\n'));
                 const auto exports = beam::coreExports(header);
-                for (auto& method : chunk.typeInterface.receiverFunctions) {
-                    if (method.receiverType && method.receiverType->kind == beam::KexiType::Named) {
-                        if (auto own = beam::emittedImplementationOf(method, exports);
+                for (auto& function : chunk.typeInterface.receiverFunctions) {
+                    if (function.receiverType &&
+                        function.receiverType->kind == beam::KexiType::Named) {
+                        if (auto own = beam::emittedImplementationOf(function, exports);
                             !own.empty()) {
-                            method.beamFunction = std::move(own);
+                            function.beamFunction = std::move(own);
                         }
                     }
                 }
@@ -1339,10 +1339,10 @@ auto runBuild(
 
 } // namespace kex::build
 
-auto unitMethodOwners(const kex::beam::KexiRegistry& registry)
+auto unitFunctionOwners(const kex::beam::KexiRegistry& registry)
     -> std::map<std::string, std::string> {
-    std::map<std::string, std::string> methodOwners;
-    // The module that declares a type owns its methods when it has any: a
+    std::map<std::string, std::string> makeFunctionOwners;
+    // The module that declares a type owns its functions when it has any: a
     // unit that only adds to the type (Culture's `make DateTime`) loaded
     // first, and `<` on two DateTimes called a `<` Culture has not got.
     std::set<std::pair<std::string, std::string>> declared;
@@ -1357,17 +1357,17 @@ auto unitMethodOwners(const kex::beam::KexiRegistry& registry)
     }
     const auto own = [&](const std::string& type, const std::string& module) {
         if (declared.contains({module, type})) {
-            methodOwners.insert_or_assign(type, module);
+            makeFunctionOwners.insert_or_assign(type, module);
         } else {
-            methodOwners.try_emplace(type, module);
+            makeFunctionOwners.try_emplace(type, module);
         }
     };
     for (const auto* module : registry.allLoadedModules()) {
-        for (const auto& method : module->chunk.typeInterface.receiverFunctions) {
-            if (method.moduleFunction || method.typeOnly || !method.receiverType) {
+        for (const auto& function : module->chunk.typeInterface.receiverFunctions) {
+            if (function.moduleFunction || function.typeOnly || !function.receiverType) {
                 continue;
             }
-            const auto& receiver = *method.receiverType;
+            const auto& receiver = *function.receiverType;
             if (receiver.kind == kex::beam::KexiType::Named) {
                 own(receiver.name, module->beamAtom);
             } else if (receiver.kind == kex::beam::KexiType::Union) {
@@ -1380,24 +1380,24 @@ auto unitMethodOwners(const kex::beam::KexiRegistry& registry)
         }
     }
 
-    return methodOwners;
+    return makeFunctionOwners;
 }
 
 auto addUnitLayouts(
     const kex::beam::KexiRegistry& registry,
-    const std::map<std::string, std::string>& methodOwners,
+    const std::map<std::string, std::string>& makeFunctionOwners,
     std::vector<kex::ir::ExternalRecordLayout>& layouts,
     std::vector<kex::ir::ExternalVariantTag>& variants) -> void {
     const auto ownerOf = [&](const std::string& type) {
-        const auto found = methodOwners.find(type);
-        return found == methodOwners.end() ? std::string{} : found->second;
+        const auto found = makeFunctionOwners.find(type);
+        return found == makeFunctionOwners.end() ? std::string{} : found->second;
     };
     for (const auto* module : registry.allLoadedModules()) {
         for (const auto& record : module->chunk.metadata.records) {
             kex::ir::ExternalRecordLayout layout;
             layout.name = record.tagAtom.empty() ? record.name : record.tagAtom;
             layout.moduleAtom = module->beamAtom;
-            layout.methodOwner = ownerOf(layout.name);
+            layout.functionOwner = ownerOf(layout.name);
             layout.declaringModule = module->chunk.metadata.sourceModule;
             for (const auto& field : record.fields) {
                 layout.fields.push_back(field.name);

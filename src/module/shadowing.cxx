@@ -368,8 +368,8 @@ private:
         }
         if (auto* upper = std::get_if<ast::UpperIdentifier>(&node.kind)) {
             upper->name += names::kShadowMark;
-        } else if (auto* segment = std::get_if<ast::MethodCall>(&node.kind)) {
-            segment->method += names::kShadowMark;
+        } else if (auto* segment = std::get_if<ast::DotCall>(&node.kind)) {
+            segment->name += names::kShadowMark;
         }
     }
 
@@ -380,7 +380,7 @@ private:
         std::visit(
             [&](auto& kind) {
                 using T = std::decay_t<decltype(kind)>;
-                if constexpr (std::is_same_v<T, ast::MethodCall>) {
+                if constexpr (std::is_same_v<T, ast::DotCall>) {
                     if (kind.receiver) {
                         receiver(*kind.receiver);
                     }

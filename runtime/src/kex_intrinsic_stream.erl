@@ -5,7 +5,7 @@
 %% the end. The `done` case is what lets a stream be FINITE — a file's lines
 %% converted with Feed.toStream — rather than only the endlessly generated kind
 %% take/2 used to assume. The 'Stream' tag matches the compiler's record-style
-%% dispatch guard (is_tuple, element(1)), so prelude Stream methods dispatch on
+%% dispatch guard (is_tuple, element(1)), so prelude Stream functions dispatch on
 %% it like any make-block type. map/filter stay lazy (they wrap the thunk);
 %% take/2 and each/2 are the materializers.
 %%

@@ -61,7 +61,7 @@ auto assignedNames(const std::vector<ast::ExprPtr>& body) -> std::unordered_set<
     std::function<void(const ast::Expr&)> visit = [&](const ast::Expr& expr) {
         if (const auto* assignment = std::get_if<ast::AssignExpr>(&expr.kind)) {
             names.insert(assignment->name);
-        } else if (const auto* call = std::get_if<ast::MethodCall>(&expr.kind);
+        } else if (const auto* call = std::get_if<ast::DotCall>(&expr.kind);
                    call && call->mutating && call->receiver) {
             if (const auto* receiver = std::get_if<ast::Identifier>(&call->receiver->kind)) {
                 names.insert(receiver->name);
@@ -1054,7 +1054,7 @@ auto Evaluator::defineImported(
     // otherwise rebound the plain `to` to a function whose first parameter is
     // annotated `Measure`, and since a bare-name call cannot consult that
     // annotation, every conversion in the program went there and answered
-    // None. The import stays reachable: resolveMethodName finds it through
+    // None. The import stays reachable: resolveFunctionName finds it through
     // m_importScopes when the receiver actually matches.
     if (m_env->get(bindingName)) {
         auto defs = m_functionDefs.find(kex::mangle::qualify(sourceModule, logicalName));
@@ -1597,12 +1597,12 @@ auto Evaluator::traitIdentityOf(
     for (auto frame = m_usingModules.rbegin(); frame != m_usingModules.rend(); ++frame) {
         imported.insert(imported.end(), frame->begin(), frame->end());
     }
-    const auto known = [this](const std::string& name) { return m_traitMethods.count(name) > 0; };
+    const auto known = [this](const std::string& name) { return m_traitFunctions.count(name) > 0; };
     const auto eachKnown = [&](const auto& visit) {
         if (!lastResort) {
             return;
         }
-        for (const auto& [name, _] : m_traitMethods) {
+        for (const auto& [name, _] : m_traitFunctions) {
             visit(name);
         }
     };
@@ -1633,7 +1633,7 @@ auto Evaluator::execTraitDef(const ast::TraitDef& def, const std::string& module
     // Known by its identity: `Geo.Shape` inside `module Geo`, so a `Shape`
     // another module declares is a different trait.
     const auto identity = kex::traitIdentity(moduleScope, def.name);
-    auto& required = m_traitMethods[identity];
+    auto& required = m_traitFunctions[identity];
     required.clear();
     m_traitRequires[identity] = {moduleScope, def.requiredTraits};
     for (const auto& item : def.body) {
@@ -1642,7 +1642,7 @@ auto Evaluator::execTraitDef(const ast::TraitDef& def, const std::string& module
             required.push_back((*annotation)->name);
         }
     }
-    // Register default method implementations from the trait body under
+    // Register default function implementations from the trait body under
     // the trait name so `make X, implement: Trait` can inherit them.
     for (const auto& item : def.body) {
         if (auto* fn = std::get_if<std::unique_ptr<ast::FunctionDef>>(&item)) {
@@ -1698,7 +1698,7 @@ auto Evaluator::execTypeDef(const ast::TypeDef& def, const std::string& moduleSc
     // With-arg constructors (Just(A), Ok(A), ...) are registered as
     // callable functions that build a VariantValue with a positional args
     // list. Both kinds get an entry in m_variantParent so `make TypeName
-    // do ... end` method dispatch can map the variant tag back to the
+    // do ... end` function dispatch can map the variant tag back to the
     // declaring type.
     //
     // Skip transparent type aliases (single bare TypeName, e.g.
@@ -1969,7 +1969,7 @@ auto Evaluator::resolveRecordTypeName(const std::string& name) const -> std::str
     // inside `using Http` is `Http.Router.Config`. Getting this wrong is not
     // a lookup miss but a wrong VALUE — the construction would carry an
     // unknown type name, skip its field defaults, and then look like a
-    // namespace placeholder to method dispatch.
+    // namespace placeholder to function dispatch.
     for (auto scope = m_usingModules.rbegin(); scope != m_usingModules.rend(); ++scope) {
         for (const auto& imported : *scope) {
             if (m_recordDefs.count(imported + "." + name)) {
@@ -2153,7 +2153,7 @@ auto Evaluator::execFunctionDef(
     // for those `typeScope` names the receiver and the module — the scope that
     // decides which `private do` helpers are reachable — arrives separately.
     const std::string moduleScope = hasImplicitReceiver ? enclosingModule : typeScope;
-    bool isMethod = hasImplicitReceiver;
+    bool isFunction = hasImplicitReceiver;
     auto capturedImports = std::make_shared<CapturedImports>();
     if (!moduleScope.empty()) {
         const auto prefix = moduleScope + std::string(kex::mangle::kSeparator);
@@ -2172,7 +2172,7 @@ auto Evaluator::execFunctionDef(
     }
     funcValue->data = FunctionValue{
         def.name,
-        [this, regName, isMethod, moduleScope,
+        [this, regName, isFunction, moduleScope,
          capturedImports](std::vector<ValuePtr> args) -> ValuePtr {
             struct ModuleScopeGuard {
                 std::string& current;
@@ -2204,7 +2204,7 @@ auto Evaluator::execFunctionDef(
                 m_dispatchThisType,
                 std::exchange(
                     m_dispatchThisType,
-                    isMethod && !args.empty() ? dispatchTypeName(args[0]) : std::string{})};
+                    isFunction && !args.empty() ? dispatchTypeName(args[0]) : std::string{})};
             // With several declared signatures sharing this name, argument types
             // are supposed to pick the clause — but a clause declaring NO types
             // passed that filter untouched, and the prelude's definitions load
@@ -2212,7 +2212,7 @@ auto Evaluator::execFunctionDef(
             // first and swallowed the call meant for the user's typed overload
             // registered under the same mangled name: `this.sum(this)` inside
             // `make [Book]` ran the prelude's `sum` and returned 0 instead of
-            // the block's own method (kexhq/kex#292). When some clause's
+            // the block's own function (kexhq/kex#292). When some clause's
             // declared parameter types match the arguments, clauses that do not
             // fully declare (or do not match) step aside — untyped clauses stay
             // the fallback they always were.
@@ -2224,7 +2224,7 @@ auto Evaluator::execFunctionDef(
                         required++;
                     }
                 }
-                if (!firstIsThis && isMethod && !args.empty() &&
+                if (!firstIsThis && isFunction && !args.empty() &&
                     (args.size() == required + 1 || args.size() > clause.params.size())) {
                     return static_cast<size_t>(1);
                 }
@@ -2304,7 +2304,7 @@ auto Evaluator::execFunctionDef(
                     orderedClauses.emplace_back(funcDef, &clause);
                 }
             }
-            // A private method of another module's `make` block for this
+            // A private function of another module's `make` block for this
             // type is that module's own: the caller, in its own module, gets
             // its own one (kexhq/kex#1444).
             const auto foreignPrivate = [&](const auto& entry) {
@@ -2421,7 +2421,7 @@ auto Evaluator::execFunctionDef(
                     withReceiver != m_receiverDefs.end() && withReceiver->second.count(candidate);
                 const bool receiverless = withoutReceiver != m_receiverlessDefs.end() &&
                                           withoutReceiver->second.count(candidate);
-                return receiver == receiverless ? isMethod : receiver;
+                return receiver == receiverless ? isFunction : receiver;
             };
             // Whether the function takes its receiver as its first parameter: its
             // first clause matches it by a pattern (`@Hero { health: 0 }`).
@@ -2433,7 +2433,7 @@ auto Evaluator::execFunctionDef(
                        !(*first)->clauses.empty() &&
                        ast::takesReceiverPattern((*first)->clauses.front());
             };
-            const bool anyTakesReceiver = isMethod || withReceiver != m_receiverDefs.end();
+            const bool anyTakesReceiver = isFunction || withReceiver != m_receiverDefs.end();
             if (anyTakesReceiver) {
                 std::stable_partition(
                     orderedClauses.begin(), orderedClauses.end(), [&](const auto& entry) {
@@ -2527,22 +2527,22 @@ auto Evaluator::execFunctionDef(
                         }
                         std::string written = kex::join(type->parts, ".");
                         const auto identity = traitIdentityOf(written, m_currentModule);
-                        if (!m_traitMethods.contains(identity)) {
+                        if (!m_traitFunctions.contains(identity)) {
                             continue;
                         }
                         // Its requirements and those of every trait it builds on.
-                        std::vector<std::string> methods;
+                        std::vector<std::string> functions;
                         for (const auto& held : traitWithRequired(identity)) {
-                            if (const auto found = m_traitMethods.find(held);
-                                found != m_traitMethods.end()) {
-                                methods.insert(
-                                    methods.end(), found->second.begin(), found->second.end());
+                            if (const auto found = m_traitFunctions.find(held);
+                                found != m_traitFunctions.end()) {
+                                functions.insert(
+                                    functions.end(), found->second.begin(), found->second.end());
                             }
                         }
-                        for (const auto& method : methods) {
-                            auto methodArgs = std::vector<ValuePtr>{args[i + argOffset]};
+                        for (const auto& function : functions) {
+                            auto functionArgs = std::vector<ValuePtr>{args[i + argOffset]};
                             auto resolved =
-                                resolveMethodName(args[i + argOffset], method, &methodArgs);
+                                resolveFunctionName(args[i + argOffset], function, &functionArgs);
                             auto target = m_env->get(resolved);
                             if (!target) {
                                 if (auto global = m_functionValues.find(resolved);
@@ -2552,7 +2552,7 @@ auto Evaluator::execFunctionDef(
                             }
                             if (!target) {
                                 const auto fallback =
-                                    kex::mangle::qualify(type->parts.front(), method);
+                                    kex::mangle::qualify(type->parts.front(), function);
                                 target = m_env->get(fallback);
                                 if (!target) {
                                     if (auto global = m_functionValues.find(fallback);
@@ -2562,7 +2562,7 @@ auto Evaluator::execFunctionDef(
                                 }
                             }
                             if (!target) {
-                                target = m_env->get(method);
+                                target = m_env->get(function);
                             }
                             if (!target) {
                                 continue;
@@ -2570,15 +2570,16 @@ auto Evaluator::execFunctionDef(
                             auto dictionary = std::make_shared<Value>();
                             dictionary->data =
                                 FunctionValue{resolved, [target](std::vector<ValuePtr> callArgs) {
-                                                  auto* function =
+                                                  auto* answer =
                                                       std::get_if<FunctionValue>(&target->data);
-                                                  if (!function || !function->native) {
+                                                  if (!answer || !answer->native) {
                                                       return Value::none();
                                                   }
-                                                  return function->native(std::move(callArgs));
+                                                  return answer->native(std::move(callArgs));
                                               }};
                             dictionaries.push_back(
-                                {"__trait_dictionary__" + kex::mangle::qualify(*param.name, method),
+                                {"__trait_dictionary__" +
+                                     kex::mangle::qualify(*param.name, function),
                                  std::move(dictionary)});
                         }
                     }
@@ -2617,7 +2618,7 @@ auto Evaluator::execFunctionDef(
                     };
                     bool matched = true;
 
-                    // UFCS: if this function is a type-scoped method (its name carries a scope),
+                    // UFCS: if this function is scoped to a type (its name carries a scope),
                     // the first arg is always "this" (the receiver). Fall back to the old
                     // args.size() > params heuristic for free functions that might receive
                     // extra args through some other path.
@@ -2628,7 +2629,7 @@ auto Evaluator::execFunctionDef(
                     // 1. If the first param is a ThisPattern (@Pat), it explicitly
                     //    matches the receiver — argOffset stays 0.
                     // 2. If args has one MORE element than the (non-default) params
-                    //    and this is a type-scoped method, the extra arg is the
+                    //    and this is a type-scoped function, the extra arg is the
                     //    receiver — argOffset = 1. This handles `from(table)` called
                     //    as `q.from(:users)` (args=[q,:users], params=[table]).
                     // 3. Legacy: any extra arg beyond params is the receiver (the
@@ -2643,7 +2644,7 @@ auto Evaluator::execFunctionDef(
                     } else if (
                         takesReceiver(funcDef) && !args.empty() &&
                         args.size() == requiredParams + 1) {
-                        // Type-scoped method called with exactly required-params + 1 args:
+                        // Type-scoped function called with exactly required-params + 1 args:
                         // the extra arg is the receiver.
                         m_env->define("this", args[0]);
                         m_env->define("new", args[0], /*isMutable=*/true);
@@ -2936,7 +2937,7 @@ auto Evaluator::execFunctionDef(
                         m_lastCallLocation);
                 }
             }
-            if (dispatchByParamType && !isMethod) {
+            if (dispatchByParamType && !isFunction) {
                 std::string shown;
                 for (const auto& arg : args) {
                     shown +=
@@ -3000,7 +3001,7 @@ auto Evaluator::execMakeDefFor(
     const ast::MakeDef& def, const std::string& typeName, const std::string& enclosingModule)
     -> void {
 
-    // A method's call arity: AST param count, +1 for the implicit `this` unless
+    // A function's call arity: AST param count, +1 for the implicit `this` unless
     // the first param IS the receiver (an `@`/record/range pattern). So
     // `count(@[])` is arity 1 but `count(pred)` is arity 2 — a type may define
     // both, and a trait default for one must NOT be blocked by the other.
@@ -3011,11 +3012,11 @@ auto Evaluator::execMakeDefFor(
         return ast::makeFunctionArity(fd->clauses[0]);
     };
 
-    // Collect the make block's own methods keyed by (name, arity).
-    std::set<std::pair<std::string, size_t>> ownMethods;
+    // Collect the make block's own functions keyed by (name, arity).
+    std::set<std::pair<std::string, size_t>> ownFunctions;
     auto addOwn = [&](const ast::FunctionDef* fd) {
         if (fd) {
-            ownMethods.insert({fd->name, arityOf(fd)});
+            ownFunctions.insert({fd->name, arityOf(fd)});
         }
     };
     for (const auto& item : def.body) {
@@ -3067,7 +3068,7 @@ auto Evaluator::execMakeDefFor(
         }
     }
 
-    // Process the make block's own methods.
+    // Process the make block's own functions.
     for (const auto& item : def.body) {
         std::visit(
             [this, &typeName, &enclosingModule](const auto& node) {
@@ -3084,17 +3085,17 @@ auto Evaluator::execMakeDefFor(
             item);
     }
 
-    // Inherit default methods from implemented traits: those the checker
-    // decided this block inherits (a type's own method in any of its blocks
+    // Inherit default functions from implemented traits: those the checker
+    // decided this block inherits (a type's own function in any of its blocks
     // beats a default), the same ones lowering splices in.
     if (const auto* inherited = m_programs.inheritedDefaultsOf(def)) {
         // Each default's clauses, where the trait registered them (the
         // prelude's traits included), collected before any is defined:
         // defining inserts into m_functionDefs.
         std::vector<const ast::FunctionDef*> bodies;
-        for (const auto& [trait, method] : *inherited) {
+        for (const auto& [trait, defaultName] : *inherited) {
             if (const auto found =
-                    m_functionDefs.find(trait + std::string(kex::mangle::kSeparator) + method);
+                    m_functionDefs.find(trait + std::string(kex::mangle::kSeparator) + defaultName);
                 found != m_functionDefs.end()) {
                 for (const auto* function : found->second) {
                     if (function && !function->clauses.empty() &&
@@ -3110,7 +3111,7 @@ auto Evaluator::execMakeDefFor(
         return;
     }
     // Unchecked (`--no-check`): no checker answers, so the block's own
-    // methods alone decide. Each trait claimed, and each one they build on.
+    // functions alone decide. Each trait claimed, and each one they build on.
     std::vector<std::string> claimedTraits;
     for (const auto& written : def.implements) {
         const auto traitName = traitIdentityOf(written, enclosingModule, true);
@@ -3126,7 +3127,7 @@ auto Evaluator::execMakeDefFor(
     }
     for (const auto& traitName : claimedTraits) {
         std::string prefix = traitName + std::string(kex::mangle::kSeparator);
-        std::vector<const ast::FunctionDef*> inheritedMethods;
+        std::vector<const ast::FunctionDef*> inheritedFunctions;
         for (const auto& [key, fns] : m_functionDefs) {
             if (key.rfind(prefix, 0) != 0) {
                 continue; // doesn't start with prefix
@@ -3138,16 +3139,16 @@ auto Evaluator::execMakeDefFor(
                 if (traitFn->clauses.empty() || traitFn->clauses[0].body.empty()) {
                     continue;
                 }
-                if (ownMethods.count({traitFn->name, arityOf(traitFn)})) {
+                if (ownFunctions.count({traitFn->name, arityOf(traitFn)})) {
                     continue;
                 }
-                inheritedMethods.push_back(traitFn);
+                inheritedFunctions.push_back(traitFn);
             }
         }
         // execFunctionDef inserts into m_functionDefs. Do that only after
         // traversal: inserting while iterating an unordered_map can rehash it,
-        // invalidating the iterator and silently dropping later trait methods.
-        for (const auto* traitFn : inheritedMethods) {
+        // invalidating the iterator and silently dropping later trait functions.
+        for (const auto* traitFn : inheritedFunctions) {
             execFunctionDef(*traitFn, typeName, true);
         }
     }
@@ -3250,12 +3251,12 @@ auto Evaluator::execMainBlock(const ast::MainBlock& block) -> ValuePtr {
 // The module function whose signature the checker selected for `call`, as
 // the walker binds it, unless its module is a capability a `with` replaced
 // here (the replacement answers, on the run-time path). "" otherwise.
-auto Evaluator::decidedModuleFunction(const ast::Expr& expr, const ast::MethodCall& call) const
+auto Evaluator::decidedModuleFunction(const ast::Expr& expr, const ast::DotCall& call) const
     -> std::string {
     if (const auto* selected = m_programs.selectedSignatureOf(expr);
         selected && !selected->declaringModule.empty() &&
-        !replacedCapability(selected->declaringModule, call.method)) {
-        if (auto qualified = kex::mangle::qualify(selected->declaringModule, call.method);
+        !replacedCapability(selected->declaringModule, call.name)) {
+        if (auto qualified = kex::mangle::qualify(selected->declaringModule, call.name);
             m_functionDefs.count(qualified)) {
             return qualified;
         }
@@ -3263,8 +3264,8 @@ auto Evaluator::decidedModuleFunction(const ast::Expr& expr, const ast::MethodCa
     return {};
 }
 
-// The function the checker decided a method call reaches, as the walker binds
-// it: the receiver type's own method for `OwnMethod`, else the module function
+// The function the checker decided a dot call reaches, as the walker binds
+// it: the receiver type's own function for `MakeFunction`, else the module function
 // whose signature it selected (a label such as `in:` reaching the clause that
 // declares it), unless that module is a capability a `with` replaced here:
 // the replacement answers, on the run-time path, as lowering's
@@ -3303,8 +3304,8 @@ auto Evaluator::selectOverload(const ast::Expr& call) -> OverloadScope {
     SelectedCall made;
     if (selected) {
         made.signature = selected;
-        if (const auto* method = std::get_if<ast::MethodCall>(&call.kind)) {
-            made.name = &method->method;
+        if (const auto* dotCall = std::get_if<ast::DotCall>(&call.kind)) {
+            made.name = &dotCall->name;
         } else if (const auto* function = std::get_if<ast::FunctionCall>(&call.kind)) {
             made.name = &function->name;
         }
@@ -3361,7 +3362,7 @@ auto Evaluator::importedRecord(const ast::Expr& written, const std::string& name
 
 auto Evaluator::liftNumber(const ValuePtr& number, const ValuePtr& like) -> ValuePtr {
     const std::vector<ValuePtr> args{like, number};
-    const auto lift = resolveMethodName(like, names::kFromNumberFunction, &args);
+    const auto lift = resolveFunctionName(like, names::kFromNumberFunction, &args);
 
     return lift == names::kFromNumberFunction ? nullptr : callFunction(lift, args, {}, {});
 }
@@ -3401,7 +3402,7 @@ auto Evaluator::declaredCompare(const ValuePtr& a, const ValuePtr& b) const -> s
         return {};
     }
     const std::vector<ValuePtr> args{a, b};
-    const auto compare = resolveMethodName(a, names::kCompareFunction, &args);
+    const auto compare = resolveFunctionName(a, names::kCompareFunction, &args);
 
     return compare == names::kCompareFunction ? std::string{} : compare;
 }
@@ -3428,18 +3429,18 @@ auto Evaluator::equalityHooks() -> EqualityHooks {
     };
 }
 
-auto Evaluator::decidedFunction(const ast::Expr& expr, const ast::MethodCall& call) const
+auto Evaluator::decidedFunction(const ast::Expr& expr, const ast::DotCall& call) const
     -> std::string {
     if (const auto& decided = m_programs.targetOf(call);
-        decided.kind == hir::TargetKind::OwnMethod) {
-        return ownMethodName(decided.owner, call.method);
+        decided.kind == hir::TargetKind::MakeFunction) {
+        return ownFunctionName(decided.owner, call.name);
     }
     // An imported make-block function the checker proved this receiver's type
     // runs: that type's own, before a same-named free function a `using`
     // brought in, which the value-decided lookup below finds first.
     if (const auto& decided = m_programs.targetOf(call);
         decided.kind == hir::TargetKind::Imported && !decided.receiverHead.empty()) {
-        if (auto own = ownMethodName(decided.receiverHead, call.method); !own.empty()) {
+        if (auto own = ownFunctionName(decided.receiverHead, call.name); !own.empty()) {
             return own;
         }
     }
@@ -3452,7 +3453,7 @@ auto Evaluator::decidedFunction(const ast::Expr& expr, const ast::MethodCall& ca
     // but its body is Enumerable's, while `Map.count` is the zero-argument one:
     // the value decides that call, as BEAM's dispatcher does.
     if (const auto owner = m_programs.receiverTypeOf(expr); !owner.empty()) {
-        const auto name = ownMethodName(owner, call.method);
+        const auto name = ownFunctionName(owner, call.name);
         const auto given = call.args.size() + call.namedArgs.size() + (call.block ? 1 : 0);
         const auto defs = m_functionDefs.find(name);
         const bool atThisArity =
@@ -3472,14 +3473,14 @@ auto Evaluator::decidedFunction(const ast::Expr& expr, const ast::MethodCall& ca
     return {};
 }
 
-// The function a labelled method call reaches: the one the walker defined
+// The function a labelled dot call reaches: the one the walker defined
 // from the clause the checker selected, of a union `make` target's names the
 // receiver's type's. A signature read from an interface (an opt-in stdlib
 // module's) names no clause; then the receiver type's, or a supertype's,
 // function with a clause declaring the labels. "" when neither answers.
-auto Evaluator::labelledMethodOwner(
+auto Evaluator::labelledFunctionOwner(
     const ast::Expr& expr,
-    const std::string& method,
+    const std::string& function,
     const std::vector<ValuePtr>& args,
     const NamedArgs& namedArgs) const -> std::string {
     const auto receiverType = args.empty() ? std::string{} : dispatchTypeName(args.front());
@@ -3500,7 +3501,7 @@ auto Evaluator::labelledMethodOwner(
     auto types = dispatchSupertypes(receiverType);
     types.insert(types.begin(), receiverType);
     for (const auto& type : types) {
-        const auto candidate = kex::mangle::qualify(type, method);
+        const auto candidate = kex::mangle::qualify(type, function);
         if (m_functionDefs.count(candidate) &&
             findNamedClause(candidate, namedArgs, args.size() - 1)) {
             return candidate;
@@ -3544,8 +3545,7 @@ auto Evaluator::evalConversion(const ast::Expr& receiver, const std::string& tar
 // m_globalEnv; the category-qualified identity is authoritative, so no bare
 // name leaks across categories.
 auto Evaluator::evalIntrinsicCall(
-    const ast::MethodCall& call, const std::string& path, const SourceLocation& location)
-    -> ValuePtr {
+    const ast::DotCall& call, const std::string& path, const SourceLocation& location) -> ValuePtr {
     std::vector<ValuePtr> args;
     for (const auto& arg : call.args) {
         args.push_back(arg ? eval(*arg) : Value::none());
@@ -3555,19 +3555,19 @@ auto Evaluator::evalIntrinsicCall(
     }
     const auto scope = kex::mangle::scopeOf(path);
     const auto category = scope.substr(scope.rfind('.') + 1);
-    const auto native = m_intrinsicEnv->get(kex::mangle::qualify(category, call.method));
+    const auto native = m_intrinsicEnv->get(kex::mangle::qualify(category, call.name));
     if (!native) {
         // One this build does not define (#856): an ordinary runtime error
         // that names it.
         throw RuntimeError(
-            category + "." + call.method + " is not supported on " +
+            category + "." + call.name + " is not supported on " +
                 std::string(names::kWalkerSpokenName) + "; see kex --features",
             location);
     }
     if (auto* function = std::get_if<FunctionValue>(&native->data)) {
         return function->native(std::move(args));
     }
-    throw RuntimeError("intrinsic " + call.method + " is not a function", location);
+    throw RuntimeError("intrinsic " + call.name + " is not a function", location);
 }
 
 auto Evaluator::testBuiltinCalled(const ast::FunctionCall& call) const
@@ -3771,7 +3771,7 @@ auto Evaluator::evalNode(const ast::Expr& expr) -> ValuePtr {
                 }
                 // A generated `make` may hold driver loops of its own. Run them
                 // HERE, in the scope that has this make's loop variable bound, and
-                // take whatever they declared as this make's methods — they are
+                // take whatever they declared as this make's functions — they are
                 // not top-level declarations and must not be recorded as such.
                 std::vector<GeneratedDeclaration> nested;
                 if (const auto* makeTemplate =
@@ -3866,17 +3866,17 @@ auto Evaluator::evalNode(const ast::Expr& expr) -> ValuePtr {
                 // `blockOnly`: one of a `make` block of this module's own.
                 const auto siblingCall = [&](bool blockOnly) -> ValuePtr {
                     // A bare reference to one of the enclosing `make` block's own
-                    // PARAMETERLESS methods — the identifier form of the
+                    // PARAMETERLESS functions — the identifier form of the
                     // implicit-receiver call rule: `seed` means `this.seed`
                     // exactly as `decorate(x)` means `this.decorate(x)`
-                    // (kexhq/kex#292). Only a method whose every argument is the
+                    // (kexhq/kex#292). Only a function whose every argument is the
                     // receiver qualifies; one taking explicit arguments keeps
                     // reading as undefined here, as it does on BEAM.
                     if (auto receiver = m_env->get("this")) {
                         std::vector<ValuePtr> withReceiver{receiver};
-                        auto methodName = resolveMethodName(receiver, node.name, &withReceiver);
-                        if (methodName != node.name &&
-                            (m_env->get(methodName) || m_functionValues.count(methodName))) {
+                        auto resolvedName = resolveFunctionName(receiver, node.name, &withReceiver);
+                        if (resolvedName != node.name &&
+                            (m_env->get(resolvedName) || m_functionValues.count(resolvedName))) {
                             auto parameterless = [&](const std::string& resolved) {
                                 auto defs = m_functionDefs.find(resolved);
                                 if (defs == m_functionDefs.end()) {
@@ -3902,9 +3902,9 @@ auto Evaluator::evalNode(const ast::Expr& expr) -> ValuePtr {
                                 }
                                 return false;
                             };
-                            if (parameterless(methodName)) {
+                            if (parameterless(resolvedName)) {
                                 return callFunction(
-                                    methodName, std::move(withReceiver), {}, expr.location);
+                                    resolvedName, std::move(withReceiver), {}, expr.location);
                             }
                         }
                     }
@@ -3998,7 +3998,7 @@ auto Evaluator::evalNode(const ast::Expr& expr) -> ValuePtr {
                 // builds a value from both sides, so both are evaluated.
                 auto overloaded = [&](const ValuePtr& left, const char* symbol) {
                     return left && !std::holds_alternative<BoolValue>(left->data) &&
-                           resolveMethodName(left, symbol) != symbol;
+                           resolveFunctionName(left, symbol) != symbol;
                 };
                 if (node.op == TokenType::AmpAmp) {
                     auto left = node.left ? eval(*node.left) : Value::none();
@@ -4058,7 +4058,7 @@ auto Evaluator::evalNode(const ast::Expr& expr) -> ValuePtr {
                 if (target.kind == hir::TargetKind::Operator &&
                     m_erasedReceiverTypes.contains(target.owner)) {
                     const auto candidate =
-                        ownMethodName(target.owner, std::string(tokenTypeName(node.op)));
+                        ownFunctionName(target.owner, std::string(tokenTypeName(node.op)));
                     if (!candidate.empty()) {
                         return callFunction(candidate, {left, right}, {}, expr.location);
                     }
@@ -4067,15 +4067,15 @@ auto Evaluator::evalNode(const ast::Expr& expr) -> ValuePtr {
             } else if constexpr (std::is_same_v<T, ast::UnaryOp>) {
                 auto operand = node.operand ? eval(*node.operand) : Value::none();
                 // A type's own unary `-` (`let -()`), as the checker decided it:
-                // resolved on the operand like a method taking only `this`.
+                // resolved on the operand like a function taking only `this`.
                 if (const auto& target = m_programs.targetOf(node);
                     target.kind == hir::TargetKind::Operator ||
                     target.kind == hir::TargetKind::Dispatch) {
                     std::vector<ValuePtr> operatorArgs{operand};
                     const std::string symbol(tokenTypeName(node.op));
-                    if (auto method = resolveMethodName(operand, symbol, &operatorArgs);
-                        method != symbol) {
-                        return callFunction(method, {operand}, {}, expr.location);
+                    if (auto function = resolveFunctionName(operand, symbol, &operatorArgs);
+                        function != symbol) {
+                        return callFunction(function, {operand}, {}, expr.location);
                     }
                 }
                 return evalUnaryOp(node.op, operand, expr.location);
@@ -4117,7 +4117,7 @@ auto Evaluator::evalNode(const ast::Expr& expr) -> ValuePtr {
                 return callFunction(
                     node.tag, {Value::list(std::move(parts)), Value::list(std::move(values))}, {},
                     expr.location);
-            } else if constexpr (std::is_same_v<T, ast::MethodCall>) {
+            } else if constexpr (std::is_same_v<T, ast::DotCall>) {
                 // `Shapes.size(["x"])` as much as a bare `size(["x"])`.
                 const auto selectedOverload = selectOverload(expr);
                 // `T.combine(a, b)` through `T is Monoid` is `a.combine(b)`: the
@@ -4130,7 +4130,7 @@ auto Evaluator::evalNode(const ast::Expr& expr) -> ValuePtr {
                 // checker knows of the module, judged against this walker's
                 // intrinsics. The receiver of `X.module` is a module path, no
                 // value, so it is not evaluated.
-                if (node.method == names::kModuleMember) {
+                if (node.name == names::kModuleMember) {
                     if (const auto* info = m_programs.moduleInfoOf(node)) {
                         return moduleInfoValue(*info);
                     }
@@ -4138,7 +4138,7 @@ auto Evaluator::evalNode(const ast::Expr& expr) -> ValuePtr {
                         "`.module` is answered by the checker, which --no-check skips",
                         expr.location);
                 }
-                if (node.method == names::kSupportsCall && node.receiver) {
+                if (node.name == names::kSupportsCall && node.receiver) {
                     if (const auto* name = m_programs.supportsNameOf(node)) {
                         return moduleSupports(eval(*node.receiver), *name);
                     }
@@ -4202,9 +4202,9 @@ auto Evaluator::evalNode(const ast::Expr& expr) -> ValuePtr {
                         if (node.args.empty() && node.namedArgs.empty() && !node.block) {
                             const auto module = kex::mangle::scopeOf(target.owner);
                             for (const auto& binding :
-                                 {module.empty() ? node.method
-                                                 : kex::mangle::qualify(module, node.method),
-                                  node.method}) {
+                                 {module.empty() ? node.name
+                                                 : kex::mangle::qualify(module, node.name),
+                                  node.name}) {
                                 if (auto value = m_env->get(binding);
                                     value && std::holds_alternative<VariantValue>(value->data)) {
                                     return value;
@@ -4227,7 +4227,7 @@ auto Evaluator::evalNode(const ast::Expr& expr) -> ValuePtr {
                 // constant, and probing for a file that defines it reloaded
                 // `console.kex` from source, unchecked, at every use.
                 const auto* dottedReceiver =
-                    node.receiver ? std::get_if<ast::MethodCall>(&node.receiver->kind) : nullptr;
+                    node.receiver ? std::get_if<ast::DotCall>(&node.receiver->kind) : nullptr;
                 const bool mayNameModule =
                     m_programs.empty() || !dottedReceiver ||
                     m_programs.targetOf(*dottedReceiver).kind == hir::TargetKind::ModuleReference;
@@ -4325,8 +4325,8 @@ auto Evaluator::evalNode(const ast::Expr& expr) -> ValuePtr {
                             // `IO.printLine` is the prelude's, and calling
                             // `Mock.IO.printLine` failed at run time.
                             if (namespaceName != upperIdent->name &&
-                                !m_env->get(kex::mangle::qualify(namespaceName, node.method)) &&
-                                m_env->get(kex::mangle::qualify(upperIdent->name, node.method))) {
+                                !m_env->get(kex::mangle::qualify(namespaceName, node.name)) &&
+                                m_env->get(kex::mangle::qualify(upperIdent->name, node.name))) {
                                 namespaceName = upperIdent->name;
                             }
                             isNamespaceCall = true;
@@ -4349,7 +4349,7 @@ auto Evaluator::evalNode(const ast::Expr& expr) -> ValuePtr {
                             }
                         } else if (
                             existing && m_moduleRegistry.contains(upperIdent->name) &&
-                            m_env->get(kex::mangle::qualify(upperIdent->name, node.method))) {
+                            m_env->get(kex::mangle::qualify(upperIdent->name, node.name))) {
                             // A type named like the module it is declared in,
                             // brought in bare (`using DateTime, only:
                             // [DateTime]`): `DateTime.utcNow()` is still the
@@ -4399,14 +4399,14 @@ auto Evaluator::evalNode(const ast::Expr& expr) -> ValuePtr {
 
                 // `Clock.now()` inside `with Clock = FrozenClock { ... }` must
                 // reach the replacement. Turning it into an ordinary value
-                // receiver sends it through the same UFCS dispatch a method call
+                // receiver sends it through the same UFCS dispatch a dot call
                 // on that record would take (kexhq/kex#143).
                 ValuePtr capabilityOverride;
                 if (node.receiver) {
                     if (auto path = ast::writtenModulePath(*node.receiver)) {
                         const auto capability = canonicalCapability(*path);
                         if (auto bound = lookupCapability(capability);
-                            bound && capabilityMember(capability, node.method)) {
+                            bound && capabilityMember(capability, node.name)) {
                             capabilityOverride = bound;
                             isNamespaceCall = false;
                             namespaceName.clear();
@@ -4422,17 +4422,17 @@ auto Evaluator::evalNode(const ast::Expr& expr) -> ValuePtr {
                 // `Delayed.deliver` (Process.Timers).
                 if (const auto* delayed = std::get_if<RecordValue>(&receiver->data);
                     delayed && delayed->typeName == kex::names::kDelayedType &&
-                    m_castSlots.contains(node.method)) {
+                    m_castSlots.contains(node.name)) {
                     std::vector<ValuePtr> slotArgs;
                     for (const auto& arg : node.args) {
                         slotArgs.push_back(arg ? eval(*arg) : Value::none());
                     }
                     std::vector<ValuePtr> deliverArgs{
                         receiver, Value::record(
-                                      "SlotMessage", {{"method", Value::string(node.method)},
+                                      "SlotMessage", {{"function", Value::string(node.name)},
                                                       {"args", Value::list(std::move(slotArgs))}})};
                     return callFunction(
-                        resolveMethodName(receiver, "deliver", &deliverArgs),
+                        resolveFunctionName(receiver, "deliver", &deliverArgs),
                         std::move(deliverArgs), {}, expr.location);
                 }
                 // Serving calls cross the scheduler boundary.  The state is owned
@@ -4448,9 +4448,9 @@ auto Evaluator::evalNode(const ast::Expr& expr) -> ValuePtr {
                 // (a server read back as `Any`) is told by the slot names.
                 const auto& checked = m_programs.targetOf(node);
                 const bool slot = !checked.function.empty() ? checked.servingSlot
-                                                            : m_slotNames.contains(node.method);
-                if (server && (node.method == "watch" || node.method == "after" ||
-                               (!slot && !handleFunctions.contains(node.method)))) {
+                                                            : m_slotNames.contains(node.name);
+                if (server && (node.name == "watch" || node.name == "after" ||
+                               (!slot && !handleFunctions.contains(node.name)))) {
                     server = nullptr;
                 }
                 if (server) {
@@ -4459,7 +4459,7 @@ auto Evaluator::evalNode(const ast::Expr& expr) -> ValuePtr {
                     ServerValue resolved = *handle;
                     resolved.pid = handle->scheduler->serverPid(*handle);
                     server = &resolved;
-                    if (node.method == "within") {
+                    if (node.name == "within") {
                         if (node.args.size() != 1) {
                             throw RuntimeError("Server.within expects one timeout", expr.location);
                         }
@@ -4473,17 +4473,17 @@ auto Evaluator::evalNode(const ast::Expr& expr) -> ValuePtr {
                         timed.timeoutMs = *milliseconds;
                         return Value::server(std::move(timed));
                     }
-                    if (node.method == "process") {
+                    if (node.name == "process") {
                         return Value::process(server->pid, server->scheduler);
                     }
-                    if (node.method == "timeout") {
+                    if (node.name == "timeout") {
                         return Value::integer(server->timeoutMs);
                     }
-                    if (node.method == "link") {
+                    if (node.name == "link") {
                         server->scheduler->link(server->pid);
                         return Value::unit();
                     }
-                    if (node.method == "unlink") {
+                    if (node.name == "unlink") {
                         server->scheduler->unlink(server->pid);
                         return Value::unit();
                     }
@@ -4491,11 +4491,11 @@ auto Evaluator::evalNode(const ast::Expr& expr) -> ValuePtr {
                     // model yet. Answer the inert Reference Process.monitor
                     // does, without accidentally dispatching a serving slot
                     // named `monitor`.
-                    if (node.method == "monitor") {
+                    if (node.name == "monitor") {
                         return Value::record(
                             "Reference", {{"id", Value::integer(m_nextMonitor++)}});
                     }
-                    if (node.method == "alive?") {
+                    if (node.name == "alive?") {
                         return Value::boolean(server->scheduler->isAlive(server->pid));
                     }
                     std::vector<ValuePtr> slotArgs;
@@ -4507,10 +4507,9 @@ auto Evaluator::evalNode(const ast::Expr& expr) -> ValuePtr {
                     const auto* target = &m_programs.targetOf(node);
                     const bool isCast = target && target->kind == hir::TargetKind::Imported
                                             ? target->servingCast
-                                            : m_castSlots.count(node.method) > 0;
+                                            : m_castSlots.count(node.name) > 0;
                     if (isCast) {
-                        server->scheduler->castServer(
-                            server->pid, node.method, std::move(slotArgs));
+                        server->scheduler->castServer(server->pid, node.name, std::move(slotArgs));
                         return Value::unit();
                     }
                     std::optional<int64_t> timeout = server->timeoutMs;
@@ -4526,7 +4525,7 @@ auto Evaluator::evalNode(const ast::Expr& expr) -> ValuePtr {
                         }
                     }
                     auto result = server->scheduler->callServer(
-                        server->pid, node.method, std::move(slotArgs), timeout);
+                        server->pid, node.name, std::move(slotArgs), timeout);
                     auto answer =
                         result ? *result : Value::error(Value::variant("Timeout", "MessageError"));
                     // A slot that can refuse answers its sender in one level:
@@ -4555,7 +4554,7 @@ auto Evaluator::evalNode(const ast::Expr& expr) -> ValuePtr {
 
                 // Namespace access: ModuleValue (registered modules like IO, Math,
                 // File, Integer) or empty-record placeholders for user record types
-                // used as static-method namespaces (Vector2D, etc.).
+                // used as static-function namespaces (Vector2D, etc.).
                 if (!isNamespaceCall) {
                     if (auto* mod = std::get_if<ModuleValue>(&receiver->data)) {
                         isNamespaceCall = true;
@@ -4574,7 +4573,7 @@ auto Evaluator::evalNode(const ast::Expr& expr) -> ValuePtr {
                         // `Http.get(...)` must dispatch to the module, not UFCS
                         // on the variant value. Bare-value uses (pattern match,
                         // passing `Http` to a function) are unaffected: they never
-                        // reach this method-call path. Only where the name is
+                        // reach this dot call path. Only where the name is
                         // written: `kept.show` on a variable holding `Math` is
                         // a call on the value.
                         if (!receiverIsValue && var->args.empty() &&
@@ -4599,7 +4598,7 @@ auto Evaluator::evalNode(const ast::Expr& expr) -> ValuePtr {
                     if (node.block) {
                         args.push_back(eval(**node.block));
                     }
-                    // Prefer the mangled "Namespace.method" name (e.g. "IO.putLine")
+                    // Prefer the mangled "Namespace.name" name (e.g. "IO.putLine")
                     // so namespaced builtins can't collide with unrelated plain-name
                     // globals. Falls back to the plain name for namespaces that were
                     // registered without a mangled prefix (e.g. Stream.from).
@@ -4618,8 +4617,8 @@ auto Evaluator::evalNode(const ast::Expr& expr) -> ValuePtr {
                         namespaceName =
                             ensureModuleLoaded(namespaceName, expr.location, m_currentModule);
                     }
-                    std::string dispatchName = node.method;
-                    const auto mangled = kex::mangle::qualify(namespaceName, node.method);
+                    std::string dispatchName = node.name;
+                    const auto mangled = kex::mangle::qualify(namespaceName, node.name);
                     if (auto target = m_env->get(mangled)) {
                         if (node.args.empty() && node.namedArgs.empty() && !node.block &&
                             !std::holds_alternative<FunctionValue>(target->data)) {
@@ -4667,17 +4666,17 @@ auto Evaluator::evalNode(const ast::Expr& expr) -> ValuePtr {
                         dispatchName = mangled;
                     }
                     // An unknown namespace must not fall back to a global of the
-                    // same method name: `Maths.sqrt(4.0)` quietly became
+                    // same function name: `Maths.sqrt(4.0)` quietly became
                     // `sqrt(4.0)` here and returned 2.0, while BEAM rejected it —
                     // a typo that ran fine in one backend and broke in the other.
-                    if (dispatchName == node.method) {
+                    if (dispatchName == node.name) {
                         const bool knownNamespace = m_moduleRegistry.count(namespaceName) > 0 ||
                                                     m_recordDefs.count(namespaceName) > 0 ||
                                                     m_variantParent.count(namespaceName) > 0 ||
                                                     knownModuleValue(namespaceName);
                         if (!knownNamespace) {
                             throw RuntimeError(
-                                "undefined function: " + namespaceName + "." + node.method,
+                                "undefined function: " + namespaceName + "." + node.name,
                                 expr.location);
                         }
                     }
@@ -4694,7 +4693,7 @@ auto Evaluator::evalNode(const ast::Expr& expr) -> ValuePtr {
                             throw;
                         }
                         throw RuntimeError(
-                            "undefined function: " + namespaceName + "." + node.method,
+                            "undefined function: " + namespaceName + "." + node.name,
                             expr.location);
                     }
                 }
@@ -4702,7 +4701,7 @@ auto Evaluator::evalNode(const ast::Expr& expr) -> ValuePtr {
                 // Field access on records: receiver.field (no args, no parens)
                 if (node.args.empty() && !node.block && !node.mutating) {
                     if (auto* rec = std::get_if<RecordValue>(&receiver->data)) {
-                        auto it = rec->fields.find(node.method);
+                        auto it = rec->fields.find(node.name);
                         if (it != rec->fields.end()) {
                             return it->second;
                         }
@@ -4727,22 +4726,22 @@ auto Evaluator::evalNode(const ast::Expr& expr) -> ValuePtr {
                 if (const auto& target = m_programs.targetOf(node);
                     target.kind == hir::TargetKind::Hidden) {
                     auto message =
-                        "undefined function: " + node.method + " for " + receiver->typeName();
+                        "undefined function: " + node.name + " for " + receiver->typeName();
                     if (!target.owner.empty() && !node.namedArgs.empty()) {
-                        message += " — `" + target.owner + "` defines a matching `" + node.method +
+                        message += " — `" + target.owner + "` defines a matching `" + node.name +
                                    "`; add `using " + target.owner + "`";
                     }
                     throw RuntimeError(message, expr.location);
                 }
 
-                // A method of the trait a parameter is typed by, as the checker
-                // decided it (`TraitMethod`): through the dictionary its caller
+                // A function of the trait a parameter is typed by, as the checker
+                // decided it (`TraitFunction`): through the dictionary its caller
                 // supplied.
                 if (const auto* identifier = std::get_if<ast::Identifier>(&node.receiver->kind);
-                    identifier && m_programs.targetOf(node).kind == hir::TargetKind::TraitMethod) {
+                    identifier &&
+                    m_programs.targetOf(node).kind == hir::TargetKind::TraitFunction) {
                     auto dictionary = m_env->get(
-                        "__trait_dictionary__" +
-                        kex::mangle::qualify(identifier->name, node.method));
+                        "__trait_dictionary__" + kex::mangle::qualify(identifier->name, node.name));
                     if (dictionary) {
                         auto* function = std::get_if<FunctionValue>(&dictionary->data);
                         if (function && function->native) {
@@ -4759,7 +4758,7 @@ auto Evaluator::evalNode(const ast::Expr& expr) -> ValuePtr {
                 if (receiver && !node.args.empty() &&
                     m_programs.targetOf(node).kind == hir::TargetKind::FieldRead) {
                     if (auto* record = std::get_if<RecordValue>(&receiver->data)) {
-                        if (auto field = record->fields.find(node.method);
+                        if (auto field = record->fields.find(node.name);
                             field != record->fields.end() && field->second) {
                             if (auto* function = std::get_if<FunctionValue>(&field->second->data);
                                 function && function->native) {
@@ -4773,28 +4772,27 @@ auto Evaluator::evalNode(const ast::Expr& expr) -> ValuePtr {
                 // The function the checker decided the call reaches, as the walker
                 // binds it (decidedFunction); otherwise the value decides, by its
                 // run-time type.
-                std::string specificMethod = decidedFunction(expr, node);
+                std::string specificFunction = decidedFunction(expr, node);
                 // Labels the run-time types cannot see: `42.to(String, style:
                 // s)` reached the prelude's free `to(value, t)` by its two
                 // positional values, then failed on `style:`. The clause the
                 // checker selected is the one that declares the label, so the
                 // function defined from it answers.
-                if (specificMethod.empty() && !namedArgs.empty()) {
-                    specificMethod = labelledMethodOwner(expr, node.method, args, namedArgs);
+                if (specificFunction.empty() && !namedArgs.empty()) {
+                    specificFunction = labelledFunctionOwner(expr, node.name, args, namedArgs);
                 }
                 // Chosen for every type value (`make Type<T>`): one with its own
                 // function runs that.
-                if (specificMethod == kex::mangle::qualify(kex::names::kTypeRecord, node.method)) {
-                    if (const auto owner = typeValueOwnerOf(receiver, node.method);
-                        !owner.empty()) {
-                        specificMethod = kex::mangle::qualify(owner, node.method);
+                if (specificFunction == kex::mangle::qualify(kex::names::kTypeRecord, node.name)) {
+                    if (const auto owner = typeValueOwnerOf(receiver, node.name); !owner.empty()) {
+                        specificFunction = kex::mangle::qualify(owner, node.name);
                     }
                 }
-                if (specificMethod.empty()) {
-                    specificMethod = resolveMethodName(receiver, node.method, &args);
+                if (specificFunction.empty()) {
+                    specificFunction = resolveFunctionName(receiver, node.name, &args);
                 }
 
-                auto mangledName = std::move(specificMethod);
+                auto mangledName = std::move(specificFunction);
 
                 // For mutating calls, reassign back
                 if (node.mutating) {
@@ -4815,28 +4813,28 @@ auto Evaluator::evalNode(const ast::Expr& expr) -> ValuePtr {
                     return result;
                 }
 
-                // A method call that resolves to nothing should say so as a
-                // METHOD — `d.iso` where `d` is a Result reads as "no `iso` for a
+                // A dot call that resolves to nothing should say so as a
+                // FUNCTION — `d.iso` where `d` is a Result reads as "no `iso` for a
                 // Result", not as a missing global. The BEAM dispatcher's
                 // fallback clause words it identically.
                 // A record field may hold a function, and `d.fetch(url)` should
                 // call it. A call the checker decided as the field's was made
                 // above; this is the fallback for a receiver whose type it did not
                 // know, consulted only when nothing answered the name, which
-                // matches the field/method rule spec/record_field_method_collision.kex
+                // matches the field/function rule spec/record_field_function_collision.kex
                 // fixes for READS (kexhq/kex#176). `args` is moved into callFunction below, so
                 // copy it first, and only when such a field actually exists.
                 const FunctionValue* callableField = nullptr;
                 if (receiver) {
                     if (auto* record = std::get_if<RecordValue>(&receiver->data)) {
-                        auto field = record->fields.find(node.method);
+                        auto field = record->fields.find(node.name);
                         if (field != record->fields.end() && field->second) {
                             callableField = std::get_if<FunctionValue>(&field->second->data);
                         }
                     }
                 }
                 // UFCS put the receiver at args[0]; a field's function is a
-                // plain value, not a method, so it takes only the explicit
+                // plain value, not a function, so it takes only the explicit
                 // arguments.
                 std::vector<ValuePtr> fieldArgs;
                 if (callableField && !args.empty()) {
@@ -4848,11 +4846,11 @@ auto Evaluator::evalNode(const ast::Expr& expr) -> ValuePtr {
                 // find by the bare name (`.pretty` inside Box's `pretty`, on a
                 // String item, called Box's own `pretty` again until the stack ran
                 // out). BEAM's dispatcher reports it the same way.
-                if (receiver && !isNamespaceCall && !callableField && mangledName == node.method &&
+                if (receiver && !isNamespaceCall && !callableField && mangledName == node.name &&
                     !m_env->get(mangledName) && !m_functionDefs.count(mangledName) &&
                     !dispatchTypeName(receiver).empty()) {
                     throw RuntimeError(
-                        "undefined function: " + node.method + " for " + receiver->typeName(),
+                        "undefined function: " + node.name + " for " + receiver->typeName(),
                         expr.location);
                 }
                 try {
@@ -4871,7 +4869,7 @@ auto Evaluator::evalNode(const ast::Expr& expr) -> ValuePtr {
                         if (node.receiver) {
                             if (auto* uid =
                                     std::get_if<ast::UpperIdentifier>(&node.receiver->kind)) {
-                                qualified = uid->name + "." + node.method;
+                                qualified = uid->name + "." + node.name;
                             }
                         }
                         if (qualified.empty()) {
@@ -5357,7 +5355,7 @@ auto Evaluator::evalNode(const ast::Expr& expr) -> ValuePtr {
                 // the declaration alone is enough to name it, and that came from
                 // the interface. Its field DEFAULTS and its `make` block live in
                 // the source, so without loading, `Parsing.Input { input: "ab" }`
-                // came out missing `pos` and answered no methods at all — unless
+                // came out missing `pos` and answered no functions at all — unless
                 // the file happened to say `using Parsing` (kexhq/kex#143).
                 if (auto dot = typeName.rfind('.');
                     dot != std::string::npos && !m_recordDefs.count(typeName)) {
@@ -5406,7 +5404,7 @@ auto Evaluator::evalNode(const ast::Expr& expr) -> ValuePtr {
                         }
                     }
                     return Value::record(
-                        "SlotMessage", {{"method", Value::string(node.name)},
+                        "SlotMessage", {{"function", Value::string(node.name)},
                                         {"args", Value::list(std::move(slotArgs))}});
                 }
                 // `~Optional.wrap`: Monad's `wrap`, a requirement with no
@@ -5417,7 +5415,7 @@ auto Evaluator::evalNode(const ast::Expr& expr) -> ValuePtr {
                         !node.isOperator && node.argGroups.empty() && !node.module.empty()
                             ? m_programs.captureCallOf(expr)
                             : nullptr) {
-                    const auto& call = std::get<ast::MethodCall>(decided->kind);
+                    const auto& call = std::get<ast::DotCall>(decided->kind);
                     const auto* receiver = std::get_if<ast::Identifier>(&call.receiver->kind);
                     if (!receiver || receiver->name != "__capture") {
                         std::vector<std::string> names;
@@ -5467,7 +5465,7 @@ auto Evaluator::evalNode(const ast::Expr& expr) -> ValuePtr {
                                                   (!node.module.empty() || !m_env->get(node.name))
                                               ? m_programs.captureCallOf(expr)
                                               : nullptr) {
-                    const auto& call = std::get<ast::MethodCall>(decided->kind);
+                    const auto& call = std::get<ast::DotCall>(decided->kind);
                     std::vector<const ast::Expr*> positions;
                     for (const auto& group : node.argGroups) {
                         for (const auto& argExpr : group) {
@@ -5644,7 +5642,7 @@ auto Evaluator::evalNode(const ast::Expr& expr) -> ValuePtr {
                 // Fully applied: an argument group was actually written, no open
                 // slots, and we have at least arity args. `~f` with no group is a
                 // plain capture and must never be applied here — note that a
-                // method's recorded arity can be 0 (the receiver is implicit
+                // function's recorded arity can be 0 (the receiver is implicit
                 // rather than a declared param), so arity alone can't decide this.
                 bool fullyApplied = !node.argGroups.empty() && (openCount == 0) &&
                                     (arity >= 0 ? boundCount >= arity : boundCount > 0);
@@ -5955,7 +5953,7 @@ auto Evaluator::evalBinaryOp(
     // A placeholder can be carried through a typed operator that constructs
     // data (for example TextColumn == userId constructs EqCond). It cannot be
     // used by primitive operators, which need the value now. A placeholder
-    // receiver has no type for method dispatch, so only the RHS can pass.
+    // receiver has no type for function dispatch, so only the RHS can pass.
     const auto* leftPlaceholder = std::get_if<PlaceholderValue>(&left->data);
     const auto* rightPlaceholder = std::get_if<PlaceholderValue>(&right->data);
     if (leftPlaceholder) {
@@ -5964,7 +5962,7 @@ auto Evaluator::evalBinaryOp(
 
     // Operator overloading: `make Type do let +(other) -> Type ... end`
     // registers "Type.+", dispatched here through the same receiver-type
-    // resolution as method calls (including ADT variants), before built-ins.
+    // resolution as dot calls (including ADT variants), before built-ins.
     std::string opSymbol;
     switch (op) {
         case TokenType::Plus: opSymbol = "+"; break;
@@ -6068,15 +6066,15 @@ auto Evaluator::evalBinaryOp(
                 m_dispatchThisType,
                 semantic::isPrimitiveTypeName(declaredTypeName(left)) ? std::string{} : leftType)};
         std::vector<ValuePtr> operatorArgs{left, right};
-        auto methodName = resolveMethodName(left, opSymbol, &operatorArgs);
+        auto resolvedName = resolveFunctionName(left, opSymbol, &operatorArgs);
         const bool equality = opSymbol == "==" || opSymbol == "!=";
         // `==` and `!=` keep structural equality for whatever an overload
         // does not take: `let ==(value: String) -> Cond` is what `col ==
         // "x"` means, and comparing two Cols still compares them
         // (kexhq/kex#486).
-        if (methodName != opSymbol && (!equality || overloadAccepts(methodName)) &&
-            (!primitive(left) || overloadDeclares(methodName))) {
-            return callFunction(methodName, {left, right}, {}, loc);
+        if (resolvedName != opSymbol && (!equality || overloadAccepts(resolvedName)) &&
+            (!primitive(left) || overloadDeclares(resolvedName))) {
+            return callFunction(resolvedName, {left, right}, {}, loc);
         }
         if (rightPlaceholder) {
             throw PlaceholderMisuse(rightPlaceholder->name, "this operator");
@@ -6086,7 +6084,7 @@ auto Evaluator::evalBinaryOp(
         // checker allows it only where that `==` answers a Bool.
         if (opSymbol == "!=") {
             std::vector<ValuePtr> equalityArgs{left, right};
-            const auto equalName = resolveMethodName(left, "==", &equalityArgs);
+            const auto equalName = resolveFunctionName(left, "==", &equalityArgs);
             if (equalName != "==" && overloadAccepts(equalName)) {
                 return Value::boolean(!callFunction(equalName, {left, right}, {}, loc)->isTrue());
             }
@@ -6406,11 +6404,11 @@ auto Evaluator::showErasedArgument(
     if (!type) {
         return value;
     }
-    const auto method = *type + ".showValue";
-    if (!m_functionValues.count(method) && !m_env->get(method)) {
+    const auto function = *type + ".showValue";
+    if (!m_functionValues.count(function) && !m_env->get(function)) {
         return value;
     }
-    return callFunction(method, {std::move(value)}, {}, argument->location);
+    return callFunction(function, {std::move(value)}, {}, argument->location);
 }
 
 auto Evaluator::evalUnaryOp(TokenType op, const ValuePtr& operand, SourceLocation loc) -> ValuePtr {
@@ -6589,38 +6587,38 @@ auto Evaluator::callFunction(
     // which takes one.
     if (val && !args.empty() && namedArgs.empty() && !kex::mangle::hasScope(name) &&
         rejectsArity(lookupName, val, args.size())) {
-        if (auto methodName = resolveMethodName(args[0], name, &args); methodName != name) {
-            if (auto method = m_env->get(methodName)) {
-                lookupName = std::move(methodName);
-                val = method;
+        if (auto resolvedName = resolveFunctionName(args[0], name, &args); resolvedName != name) {
+            if (auto function = m_env->get(resolvedName)) {
+                lookupName = std::move(resolvedName);
+                val = function;
             }
         }
     }
     // Bare UFCS (`map(xs, f)`) is equivalent to receiver syntax
     // (`xs.map(f)`). Once a public native alias is removed, route the call to
-    // the source-owned receiver method selected from argument zero.
+    // the source-owned receiver function selected from argument zero.
     if (!val && !args.empty() && !kex::mangle::hasScope(name)) {
-        auto methodName = resolveMethodName(args[0], name, &args);
-        if (methodName != name) {
-            lookupName = std::move(methodName);
+        auto resolvedName = resolveFunctionName(args[0], name, &args);
+        if (resolvedName != name) {
+            lookupName = std::move(resolvedName);
             val = m_env->get(lookupName);
         }
     }
-    // A bare call inside a `make` block naming one of its own methods: the
+    // A bare call inside a `make` block naming one of its own functions: the
     // receiver is implicit at the call site exactly as it is in the
     // definition, so `decorate(@name)` means `this.decorate(@name)`. Without
-    // it a method could not call a sibling — or itself recursively — without
+    // it a function could not call a sibling — or itself recursively — without
     // spelling `this.`, and the attempt died here as "Undefined function"
     // (rodolfo docs/kex-issues.md #13, kexhq/kex#281).
     if (!val && !kex::mangle::hasScope(name)) {
         if (auto receiver = m_env->get("this")) {
             std::vector<ValuePtr> withReceiver{receiver};
             withReceiver.insert(withReceiver.end(), args.begin(), args.end());
-            auto methodName = resolveMethodName(receiver, name, &withReceiver);
-            if (methodName != name) {
-                if (auto method = m_env->get(methodName)) {
-                    lookupName = std::move(methodName);
-                    val = method;
+            auto resolvedName = resolveFunctionName(receiver, name, &withReceiver);
+            if (resolvedName != name) {
+                if (auto function = m_env->get(resolvedName)) {
+                    lookupName = std::move(resolvedName);
+                    val = function;
                     args = std::move(withReceiver);
                 }
             }
@@ -6916,7 +6914,7 @@ auto Evaluator::receiverArgumentOffset(
         return 1;
     }
     // `Number` is the `Integer | Float` union rather than an ADT, so the
-    // variant table below never maps it — yet its methods take a union
+    // variant table below never maps it — yet its functions take a union
     // receiver, and arity matching must count that implicit argument too
     // (the same union `runtimeTypeMatches` already knows).
     if (scope == "Number" && (receiverType == "Integer" || receiverType == "Float")) {
@@ -6924,7 +6922,7 @@ auto Evaluator::receiverArgumentOffset(
     }
     // Module-owned records retain their qualified runtime identity
     // (`CollisionWeb.Server`), while a make block written as `make Server`
-    // registers `Server::method`. Method resolution applies this same
+    // registers `Server::function`. Function resolution applies this same
     // last-segment fallback; arity matching must count its implicit receiver
     // too, or the result depends on which same-named import is encountered.
     if (const auto dot = receiverType.rfind('.');
@@ -7051,7 +7049,7 @@ auto Evaluator::valueWithinBounds(const ValuePtr& value, const ast::RangePattern
 auto Evaluator::runtimeTypeMatches(const ValuePtr& value, const ast::TypeExpr& type) const -> bool {
     // During compile-time folding, the later type checker will check the
     // source expression. A placeholder is unknown here, so a typed builder
-    // method may carry it through without evaluating it.
+    // function may carry it through without evaluating it.
     if (value && std::holds_alternative<PlaceholderValue>(value->data)) {
         return true;
     }
@@ -7062,7 +7060,7 @@ auto Evaluator::runtimeTypeMatches(const ValuePtr& value, const ast::TypeExpr& t
     // that needs `dispatchByParamType` to pick between clauses (`+`'s
     // `Set<A>` vs `[A]`) never matched either one and silently fell
     // through to `None` (kexhq/kex#229). Accept a match on the tag's own
-    // last segment too, the same short-name fallback `resolveMethodName`
+    // last segment too, the same short-name fallback `resolveFunctionName`
     // already takes for dispatch.
     auto matchesName = [](const std::string& actual, const std::string& expected) {
         if (actual == expected) {
@@ -7287,12 +7285,12 @@ auto Evaluator::valueHasType(const ValuePtr& value, const ast::TypeExpr& type) c
         type.kind);
 }
 
-// The name `type`'s own `method` is bound under, as written or by its last
+// The name `type`'s own `function` is bound under, as written or by its last
 // segment, or "" when it has none.
-auto Evaluator::ownMethodName(const std::string& type, const std::string& method) const
+auto Evaluator::ownFunctionName(const std::string& type, const std::string& function) const
     -> std::string {
     for (const auto& spelling : {type, type.substr(type.rfind('.') + 1)}) {
-        auto name = kex::mangle::qualify(spelling, method);
+        auto name = kex::mangle::qualify(spelling, function);
         if (m_functionValues.count(name) || m_env->get(name)) {
             return name;
         }
@@ -7300,9 +7298,9 @@ auto Evaluator::ownMethodName(const std::string& type, const std::string& method
     return {};
 }
 
-// The owner of the `method` a `make Type<Point>` declares, for `value` the type
+// The owner of the `function` a `make Type<Point>` declares, for `value` the type
 // value of Point; "" for any other value, or where none declares it.
-auto Evaluator::typeValueOwnerOf(const ValuePtr& value, const std::string& method) const
+auto Evaluator::typeValueOwnerOf(const ValuePtr& value, const std::string& function) const
     -> std::string {
     const auto* type = value ? std::get_if<RecordValue>(&value->data) : nullptr;
     if (!type || type->typeName != kex::names::kTypeRecord) {
@@ -7316,12 +7314,12 @@ auto Evaluator::typeValueOwnerOf(const ValuePtr& value, const std::string& metho
         return {};
     }
     auto owner = kex::mangle::typeValueOwner(text->value);
-    const auto own = kex::mangle::qualify(owner, method);
+    const auto own = kex::mangle::qualify(owner, function);
     return m_functionValues.count(own) || m_env->get(own) ? owner : std::string{};
 }
 
-auto Evaluator::resolveMethodName(
-    const ValuePtr& receiver, const std::string& method, const std::vector<ValuePtr>* args) const
+auto Evaluator::resolveFunctionName(
+    const ValuePtr& receiver, const std::string& function, const std::vector<ValuePtr>* args) const
     -> std::string {
     // A variant is a value of the type that declares it, never of a type its
     // constructor shares the spelling with: `Number(1.5)` is no Number. Its
@@ -7340,14 +7338,14 @@ auto Evaluator::resolveMethodName(
     auto receiverType = isVariant ? variantTypes.front() : dispatchTypeName(receiver);
     // A type value's own functions (`make Type<Point>`) before every type's
     // (`make Type<T>`).
-    if (auto owner = typeValueOwnerOf(receiver, method); !owner.empty()) {
+    if (auto owner = typeValueOwnerOf(receiver, function); !owner.empty()) {
         receiverType = std::move(owner);
     }
     // Records and their own make functions share the qualified identity.
     // Keep short-name fallback for existing generic/foreign registrations,
     // but not onto a built-in type: an `App.Number` is no Number either.
     if (const auto dot = receiverType.rfind('.'); dot != std::string::npos) {
-        const auto qualified = kex::mangle::qualify(receiverType, method);
+        const auto qualified = kex::mangle::qualify(receiverType, function);
         const auto shortType = receiverType.substr(dot + 1);
         if (!m_env->get(qualified) && !m_functionValues.count(qualified) &&
             !semantic::isPrimitiveTypeName(shortType)) {
@@ -7356,27 +7354,27 @@ auto Evaluator::resolveMethodName(
     }
     const auto supertypes =
         isVariant ? std::vector<std::string>{} : dispatchSupertypes(receiverType);
-    const auto typed = isVariant ? std::string{} : kex::mangle::qualify(receiverType, method);
-    const bool protocolMethod =
-        std::any_of(m_traitMethods.begin(), m_traitMethods.end(), [&](const auto& trait) {
-            return std::find(trait.second.begin(), trait.second.end(), method) !=
+    const auto typed = isVariant ? std::string{} : kex::mangle::qualify(receiverType, function);
+    const bool protocolFunction =
+        std::any_of(m_traitFunctions.begin(), m_traitFunctions.end(), [&](const auto& trait) {
+            return std::find(trait.second.begin(), trait.second.end(), function) !=
                    trait.second.end();
         });
-    if (protocolMethod && m_functionValues.count(typed) && !args) {
+    if (protocolFunction && m_functionValues.count(typed) && !args) {
         return typed;
     }
 
-    // A required protocol method may be supplied by the trait's generic make
+    // A required protocol function may be supplied by the trait's generic make
     // block. Keep this fallback below a concrete implementation, but make it
     // available to direct calls as well as to calls through a trait-typed
     // parameter.
     std::string protocolFallback;
-    if (protocolMethod) {
-        for (const auto& [traitName, methods] : m_traitMethods) {
-            if (std::find(methods.begin(), methods.end(), method) == methods.end()) {
+    if (protocolFunction) {
+        for (const auto& [traitName, functions] : m_traitFunctions) {
+            if (std::find(functions.begin(), functions.end(), function) == functions.end()) {
                 continue;
             }
-            const auto candidate = kex::mangle::qualify(traitName, method);
+            const auto candidate = kex::mangle::qualify(traitName, function);
             if (!m_functionValues.count(candidate)) {
                 continue;
             }
@@ -7389,12 +7387,12 @@ auto Evaluator::resolveMethodName(
     }
 
     // A value kind with no dispatch name of its own (a module, a function) has
-    // nothing to key the name-based lookups below on — `"" + "." + method`
+    // nothing to key the name-based lookups below on — `"" + "." + function`
     // matches nothing and the import-scope search would resolve the bare name
     // to some unrelated module's function. It can still be carried by a
     // trait's generic make block, so offer that and stop.
     if (receiverType.empty()) {
-        return protocolFallback.empty() ? method : protocolFallback;
+        return protocolFallback.empty() ? function : protocolFallback;
     }
 
     // Candidates whose every clause was checked against the call's values
@@ -7538,7 +7536,7 @@ auto Evaluator::resolveMethodName(
             return false;
         };
         for (const auto& type : variantTypes) {
-            if (auto candidate = kex::mangle::qualify(type, method); !takesCount(candidate)) {
+            if (auto candidate = kex::mangle::qualify(type, function); !takesCount(candidate)) {
                 rejected.insert(std::move(candidate));
             }
         }
@@ -7550,12 +7548,12 @@ auto Evaluator::resolveMethodName(
         };
         // Only where a free function of that name does fit: the check does
         // not see blocks, so a lone misfit is no proof by itself.
-        if (checkable(method) && matches(method)) {
+        if (checkable(function) && matches(function)) {
             if (!typedMatches && checkable(typed)) {
                 rejected.insert(typed);
             }
             for (const auto& super : supertypes) {
-                if (auto candidate = kex::mangle::qualify(super, method);
+                if (auto candidate = kex::mangle::qualify(super, function);
                     checkable(candidate) && !matches(candidate)) {
                     rejected.insert(std::move(candidate));
                 }
@@ -7565,7 +7563,7 @@ auto Evaluator::resolveMethodName(
             // `Integer.to(Rational)` took `7.to(String, format)` from Number's
             // `to(String, format: NumberFormat)`, and answered None.
             for (const auto& super : supertypes) {
-                if (const auto candidate = kex::mangle::qualify(super, method);
+                if (const auto candidate = kex::mangle::qualify(super, function);
                     checkable(candidate) && matches(candidate)) {
                     rejected.insert(typed);
                     break;
@@ -7574,17 +7572,17 @@ auto Evaluator::resolveMethodName(
         }
         std::string imported;
         for (auto scope = m_importScopes.rbegin(); scope != m_importScopes.rend(); ++scope) {
-            auto origin = scope->find(method);
+            auto origin = scope->find(function);
             if (origin == scope->end()) {
                 continue;
             }
-            auto candidate = kex::mangle::qualify(origin->second.module, method);
+            auto candidate = kex::mangle::qualify(origin->second.module, function);
             if (matches(candidate)) {
                 imported = std::move(candidate);
             }
             break;
         }
-        if ((typedMatches || (protocolMethod && typedExists && !typedHasSignatures))) {
+        if ((typedMatches || (protocolFunction && typedExists && !typedHasSignatures))) {
             return typed;
         }
         // A module's free function over one of the module's OWN types is
@@ -7592,10 +7590,10 @@ auto Evaluator::resolveMethodName(
         // `conn.close` reaches `TCP.close(connection: Conn)` for a
         // `TCP.Conn`. `using Shop.Socket` imports no member of the nested
         // `TCP`, so neither lookup above found it and the walker reported
-        // "Undefined method: close for Shop.Socket.TCP.Conn". Ahead of an
+        // "Undefined function: close for Shop.Socket.TCP.Conn". Ahead of an
         // import: the receiver's own module is the more specific answer.
         if (const auto full = dispatchTypeName(receiver); full.rfind('.') != std::string::npos) {
-            auto own = kex::mangle::qualify(full.substr(0, full.rfind('.')), method);
+            auto own = kex::mangle::qualify(full.substr(0, full.rfind('.')), function);
             if (matches(own)) {
                 return own;
             }
@@ -7610,16 +7608,16 @@ auto Evaluator::resolveMethodName(
     }
 
     // `make Number do ... end` covers Integer and Float. Below the concrete
-    // lookup above, so a type defining the method itself still wins, and
+    // lookup above, so a type defining the function itself still wins, and
     // above the trait fallback, since it is a real implementation.
     for (const auto& super : supertypes) {
-        auto typedBySuper = kex::mangle::qualify(super, method);
+        auto typedBySuper = kex::mangle::qualify(super, function);
         if (m_env->get(typedBySuper) && !rejected.count(typedBySuper)) {
             return typedBySuper;
         }
     }
 
-    // A variant value is tagged with its constructor while methods are
+    // A variant value is tagged with its constructor while functions are
     // registered under the parent ADT's name. This has to be tried before the
     // trait's generic make block: `make Optional<Showable>, implement:
     // Showable` is a concrete implementation and must win over the structural
@@ -7630,7 +7628,7 @@ auto Evaluator::resolveMethodName(
     // `WriteFailed("enospc").message` ran FS.FileError's clauses and matched
     // none.
     for (const auto& type : variantTypes) {
-        const auto typedByOwn = kex::mangle::qualify(type, method);
+        const auto typedByOwn = kex::mangle::qualify(type, function);
         if (m_env->get(typedByOwn) && !rejected.count(typedByOwn)) {
             return typedByOwn;
         }
@@ -7640,7 +7638,7 @@ auto Evaluator::resolveMethodName(
         return protocolFallback;
     }
 
-    return method;
+    return function;
 }
 
 auto Evaluator::isOtherModules(const FunctionValue& function) const -> bool {
@@ -8533,7 +8531,7 @@ auto Evaluator::evalLetterReceiverCall(
     const ast::Expr& decided,
     const std::vector<ast::ExprPtr>& args,
     const std::optional<ast::ExprPtr>& block) -> ValuePtr {
-    const auto& call = std::get<ast::MethodCall>(decided.kind);
+    const auto& call = std::get<ast::DotCall>(decided.kind);
     std::vector<ValuePtr> values;
     for (const auto& arg : args) {
         values.push_back(eval(*arg));
@@ -8564,7 +8562,7 @@ auto Evaluator::writtenCall(const ast::Expr& expr) const -> bool {
             if constexpr (std::is_same_v<T, ast::FunctionCall>) {
                 return !testBuiltinCalled(node).has_value();
             } else {
-                return std::is_same_v<T, ast::MethodCall> || std::is_same_v<T, ast::CurryExpr> ||
+                return std::is_same_v<T, ast::DotCall> || std::is_same_v<T, ast::CurryExpr> ||
                        std::is_same_v<T, ast::TaggedLiteral> || std::is_same_v<T, ast::BinaryOp> ||
                        std::is_same_v<T, ast::UnaryOp>;
             }

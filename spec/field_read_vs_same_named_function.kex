@@ -1,14 +1,14 @@
-# A record FIELD read loses to a make-method of the same name declared on an
+# A record FIELD read loses to a make-function of the same name declared on an
 # unrelated type (kexhq/kex#242).
 #
 # `Net.HTTP.Router` has a `routes` field. A `make` block elsewhere that declares
-# a method also called `routes` — on a completely different type — captures the
+# a function also called `routes` — on a completely different type — captures the
 # field read:
 #
 #   runtime error: undefined function: routes for Net.HTTP.Router
 #
 # The two types need share nothing: naming ours `Site` rather than `Router`
-# makes no difference, so it is the method NAME alone, not a type collision.
+# makes no difference, so it is the function NAME alone, not a type collision.
 # Reading the field through a pattern match instead works, which is the
 # workaround Rodolfo carries.
 module Web do
@@ -19,7 +19,7 @@ module Web do
   end
 
   make Site do
-    # A method named `routes` on OUR type.
+    # A function named `routes` on OUR type.
     routes :> [Route]
     foul routes = this.built.routes      # reads the FIELD off Net.HTTP.Router
 

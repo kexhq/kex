@@ -29,7 +29,7 @@ static auto receiverFn(
     fn.backendModule = module;
     fn.backendArity = arity;
     fn.sourceModule = module;
-    fn.isReceiverMethod = true;
+    fn.isReceiverFunction = true;
     std::vector<TypePtr> params = {std::move(receiver)};
     for (auto& type : rest) {
         params.push_back(std::move(type));
@@ -49,7 +49,7 @@ int main() {
             assertTrue(origin != nullptr);
             assertEqual(origin->module, std::string("Headers"));
             assertFalse(origin->explicitImport);
-            assertFalse(origin->receiverMethod);
+            assertFalse(origin->receiverFunction);
         });
         it("creates the current scope when the stack is empty", []() {
             std::vector<ImportScope> scopes;
@@ -66,7 +66,7 @@ int main() {
             assertFalse(merged.ambiguity.has_value());
             assertFalse(originOf(scopes, "get")->explicitImport);
         });
-        it("lets a receiver method stand beside a bare owner", []() {
+        it("lets a receiver function stand beside a bare owner", []() {
             std::vector<ImportScope> scopes(1);
             mergeImportOrigin(scopes, "get", {"Headers", false, false});
             const auto merged = mergeImportOrigin(scopes, "get", {"Dsl", false, true});
@@ -74,14 +74,14 @@ int main() {
             assertFalse(merged.ambiguity.has_value());
             assertEqual(originOf(scopes, "get")->module, std::string("Headers"));
         });
-        it("lets a bare import claim a receiver-method name", []() {
+        it("lets a bare import claim a receiver-function name", []() {
             std::vector<ImportScope> scopes(1);
             mergeImportOrigin(scopes, "get", {"Dsl", false, true});
             const auto merged = mergeImportOrigin(scopes, "get", {"Headers", false, false});
             assertTrue(merged.proceed);
             const auto* origin = originOf(scopes, "get");
             assertEqual(origin->module, std::string("Headers"));
-            assertFalse(origin->receiverMethod);
+            assertFalse(origin->receiverFunction);
         });
         it("prefers an explicit import over a whole-module one", []() {
             std::vector<ImportScope> scopes(1);
@@ -204,7 +204,7 @@ int main() {
         });
         it("spells every float Float, whatever its width", []() {
             // A Float holds its width (Float64 unless written Float32), and
-            // `make Float` methods are `name/Float` whatever it is.
+            // `make Float` functions are `name/Float` whatever it is.
             assertEqual(writtenTargetHead(Type::float64())->spelling, std::string("Float"));
             assertEqual(writtenTargetHead(Type::float32())->spelling, std::string("Float"));
         });
@@ -217,7 +217,7 @@ int main() {
             assertTrue(dotted.has_value());
             assertTrue(dotted->nominal);
             assertFalse(writtenTargetHead(Type::named("Block")).has_value());
-            // `make Optional<X>` methods are `name/Optional`: built in, so not
+            // `make Optional<X>` functions are `name/Optional`: built in, so not
             // nominal (no declaration is looked for).
             const auto optional = writtenTargetHead(Type::named("Optional"));
             assertTrue(optional.has_value());
@@ -367,7 +367,7 @@ int main() {
         });
         it("skips module functions and remote slots (0)", []() {
             auto moduleFn = receiverFn("text", "kex_prelude", 1, Type::string());
-            moduleFn.isReceiverMethod = false;
+            moduleFn.isReceiverFunction = false;
             auto slot = receiverFn("close", "kex_prelude", 1, Type::named("Handle"));
             slot.remoteSlot = true;
             const std::vector<ImportedFunction> candidates = {

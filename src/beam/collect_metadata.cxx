@@ -1806,7 +1806,7 @@ void collectFromModuleBody(
                 }
             }
             addReceiverFunction(fd, std::move(receiver), iface, meta, analysis, true, clause);
-            // Emitted as `name$free` beside a method of the name: no overload of it here.
+            // Emitted as `name$free` beside a function of the name: no overload of it here.
             if (ownReceiverNames.count(fd.name)) {
                 iface.receiverFunctions.back().overloadFunction.clear();
             }

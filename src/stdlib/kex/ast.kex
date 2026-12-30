@@ -192,7 +192,7 @@ module Kex.AST do
   #   tree.kind                  # => "Program"
   #   Kex.AST.toSource(tree)     # => "# the answer\nlet x = 42\n"
   record SyntaxNode do
-    # What the parser built there: +FunctionDef+, +MethodCall+, +ListPattern+,
+    # What the parser built there: +FunctionDef+, +DotCall+, +ListPattern+,
     # ... The root is +Program+.
     kind : String
 
@@ -471,7 +471,7 @@ module Kex.AST do
     | UnaryOp(String, Expression)
     | Call(Expression, [Expression], [NamedArgument], Expression?)
     | TaggedLiteral(String, [String], [Expression])
-    | MethodCall(Expression, String, [Expression], [NamedArgument], Expression?, Bool, Bool, TypeRef?)
+    | DotCall(Expression, String, [Expression], [NamedArgument], Expression?, Bool, Bool, TypeRef?)
     | If(Expression, PatternRef?, [Expression], [ElseIf], [Expression]?)
     | Match(Expression, String?, [MatchArm])
     | Receive(String?, [MatchArm], Expression?, Expression?)

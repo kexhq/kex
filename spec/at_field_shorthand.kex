@@ -1,5 +1,5 @@
-# @field / @method(args) inside make blocks are shorthand for this.field /
-# this.method(args).
+# @field / @function(args) inside make blocks are shorthand for this.field /
+# this.function(args).
 record User do
   name : String
   age : Int
@@ -19,7 +19,7 @@ make User do
   end
 
   let describe -> String do
-    # @method(args) form, and chaining off an @field
+    # @function(args) form, and chaining off an @field
     @greet.upperCase
   end
 end

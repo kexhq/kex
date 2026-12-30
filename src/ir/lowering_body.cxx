@@ -1,4 +1,4 @@
-// Body lowering methods of Lowering, out of line (see lowering.hxx).
+// Body lowering functions of Lowering, out of line (see lowering.hxx).
 #include "lowering.hxx"
 
 #include "../ast/walk.hxx"
@@ -27,7 +27,7 @@ auto Lowering::reassigningBlocks(const ast::Expr& e, std::vector<std::string>& v
     std::set<std::string> all;
     std::function<void(const ast::Expr&)> visit = [&](const ast::Expr& x) {
         std::vector<const ast::ExprPtr*> passed;
-        if (const auto* mc = std::get_if<ast::MethodCall>(&x.kind)) {
+        if (const auto* mc = std::get_if<ast::DotCall>(&x.kind)) {
             for (const auto& a : mc->args) {
                 passed.push_back(&a);
             }
@@ -377,7 +377,7 @@ auto Lowering::lowerThreadedStatement(
     } else if (const auto* ae = std::get_if<ast::AssignExpr>(&e->kind)) {
         source = &ae->value;
     } else if (
-        !std::holds_alternative<ast::MethodCall>(e->kind) &&
+        !std::holds_alternative<ast::DotCall>(e->kind) &&
         !std::holds_alternative<ast::FunctionCall>(e->kind)) {
         return nullptr;
     }
@@ -635,7 +635,7 @@ auto Lowering::lowerBodyFrom(const std::vector<ast::ExprPtr>& body, size_t i) ->
         return wrapLets(hoisted, makeLet(ssa, std::move(val), std::move(rest)));
     }
     // x.push!(v) / name.upperCase!  → rebind x to the (non-mutating) result.
-    if (auto* mc = std::get_if<ast::MethodCall>(&e->kind); mc && mc->mutating && mc->receiver) {
+    if (auto* mc = std::get_if<ast::DotCall>(&e->kind); mc && mc->mutating && mc->receiver) {
         if (auto* id = std::get_if<ast::Identifier>(&mc->receiver->kind)) {
             if (immutableBindings.count(id->name)) {
                 auto err = std::make_unique<Expr>();

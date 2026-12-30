@@ -25,11 +25,11 @@ auto writtenName(const ast::Expr& expr) -> std::string {
     if (const auto* upper = std::get_if<ast::UpperIdentifier>(&expr.kind)) {
         return upper->name;
     }
-    if (const auto* call = std::get_if<ast::MethodCall>(&expr.kind);
+    if (const auto* call = std::get_if<ast::DotCall>(&expr.kind);
         call && call->receiver && call->args.empty() && call->namedArgs.empty() && !call->block &&
         !call->parenthesized && !call->mutating) {
         if (const auto module = ast::writtenModulePath(*call->receiver)) {
-            return kex::mangle::qualify(*module, call->method);
+            return kex::mangle::qualify(*module, call->name);
         }
     }
     return {};
@@ -90,24 +90,24 @@ auto describe(const semantic::Analyzer& analyzer, const ast::Expr& expr) -> Desc
         description.typeLines.push_back(semantic::typeToString(type));
     }
     // A call documents the function the checker decided it runs.
-    if (const auto* call = std::get_if<ast::MethodCall>(&expr.kind)) {
+    if (const auto* call = std::get_if<ast::DotCall>(&expr.kind)) {
         // A function made for the receiver's type (`[1, 2].first`) is
         // documented with that type, as the checker typed the receiver.
         if (call->receiver && !ast::writtenModulePath(*call->receiver)) {
             if (const auto receiver = semantic::completionQualifierForType(
                     analyzer.displayTypeOf(call->receiver.get()));
                 !receiver.empty()) {
-                document(receiver, call->method);
+                document(receiver, call->name);
             }
         }
         if (const auto resolved = checker.resolvedCalls().find(call);
             resolved != checker.resolvedCalls().end() && !resolved->second.sourceModule.empty()) {
-            document(resolved->second.sourceModule, call->method);
+            document(resolved->second.sourceModule, call->name);
         } else if (const auto decided = checker.decidedCalls().find(&expr);
                    decided != checker.decidedCalls().end()) {
-            if (decided->second.kind == semantic::CallKind::OwnMethod ||
-                decided->second.kind == semantic::CallKind::TraitMethod) {
-                document(decided->second.owner, call->method);
+            if (decided->second.kind == semantic::CallKind::MakeFunction ||
+                decided->second.kind == semantic::CallKind::TraitFunction) {
+                document(decided->second.owner, call->name);
             } else if (decided->second.kind == semantic::CallKind::ModuleFunction) {
                 document(
                     kex::mangle::scopeOf(decided->second.owner),

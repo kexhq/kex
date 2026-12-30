@@ -78,7 +78,7 @@ auto checkUsing(
     const RuleViolation& report) -> void;
 
 // `using module, only: [...]` of a module known only by its interface: a name
-// counts when the interfaces know it (an export, a receiver method, a type,
+// counts when the interfaces know it (an export, a receiver function, a type,
 // trait or module of the module).
 auto checkUsing(
     const ImportedInterfaces& interfaces,

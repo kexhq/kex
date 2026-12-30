@@ -34,7 +34,7 @@ record Point do
 end
 
 make Point do
-  # A pattern parameter in a make method still takes `this` implicitly. The
+  # A pattern parameter in a make function still takes `this` implicitly. The
   # checker treated ANY pattern as a receiver match — which is what the `@...`
   # and `x.._` idioms are — so a list or tuple parameter, which destructures an
   # ARGUMENT, made every call site `expects 1 argument(s), got 2`.

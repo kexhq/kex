@@ -727,7 +727,7 @@ private do
 
   let capabilityFrom(expression: Expression) -> PluginCapability or! String do
     match expression do
-      MethodCall(target, name, arguments, named, None, _, _, _) => do
+      DotCall(target, name, arguments, named, None, _, _, _) => do
         let prefix = Tey.Manifest.qualifiedName(target).or("")
         let kind = prefix == "" then name else "${prefix}.${name}"
         if !named.empty?
@@ -823,7 +823,7 @@ private do
   end
 
   let qualifiedName(Identifier(name)) -> String? = Just(name)
-  let qualifiedName(MethodCall(target, name, [], [], None, _, _, _)) -> String? do
+  let qualifiedName(DotCall(target, name, [], [], None, _, _, _)) -> String? do
     let prefix = Tey.Manifest.qualifiedName(target).or("")
     return None if prefix == ""
     return Just("${prefix}.${name}")

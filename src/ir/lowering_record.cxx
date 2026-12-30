@@ -1,4 +1,4 @@
-// Records methods of Lowering, out of line (see lowering.hxx).
+// Records functions of Lowering, out of line (see lowering.hxx).
 #include "lowering.hxx"
 #include "../common/mangle.hxx"
 #include <algorithm>
@@ -102,7 +102,7 @@ auto Lowering::externalPrefixCall(const std::string& name, int arity) const -> s
 }
 
 // Emit a `'field'/1` accessor for each record field, unless a real
-// function/method of the same name exists (which shadows it), or the
+// function of the same name exists (which shadows it), or the
 // name matches an imported package-declared receiver function —
 // otherwise the accessor would shadow the prelude's receiver function
 // and dispatch `[1,2,3].rest` to a tuple-element read instead of
@@ -120,7 +120,7 @@ auto Lowering::externalPrefixCall(const std::string& name, int arity) const -> s
 // name does not collide. Sets `blocked` when the collision cannot be
 // forwarded (no 1-arity form), in which case no accessor is emitted and
 // the name is left to the import — the old behavior. lowerProgram's
-// localMethods seeding asks the same question, so both must agree on
+// localFunctions seeding asks the same question, so both must agree on
 // whether an accessor exists.
 auto Lowering::fieldAccessorDelegate(const std::string& field, bool& blocked) const
     -> const ExternalModules::ReceiverFunction* {
@@ -280,7 +280,7 @@ auto Lowering::makeAccessors(
 // run-time dispatch or a value call is decided on, or the module of the
 // type a constructor builds. A re-export (`Toolkit.Numbers.double`) is the
 // function itself. "" when the checker named none.
-auto Lowering::checkedCallModule(const ast::MethodCall& n) const -> std::string {
+auto Lowering::checkedCallModule(const ast::DotCall& n) const -> std::string {
     const auto& target = hir->targetOf(n);
     switch (target.kind) {
         case hir::TargetKind::Selected:
@@ -304,7 +304,7 @@ namespace kex::ir {
 // a value that module owns, and the target for every other value: the
 // choice among several modules' providers the checker listed, made by the
 // value at run time.
-auto Lowering::providerChoice(const ast::MethodCall& n, const semantic::ResolvedCallTarget& target)
+auto Lowering::providerChoice(const ast::DotCall& n, const semantic::ResolvedCallTarget& target)
     -> ExprPtr {
     std::vector<Binding> binds;
     std::vector<ExprPtr> args;
@@ -343,7 +343,7 @@ auto Lowering::providerChoice(const ast::MethodCall& n, const semantic::Resolved
         byOwner.clauses.push_back(std::move(arm));
     }
     if (!byOwner.clauses.empty()) {
-        byOwner.subjects.push_back(callE("kex_io", "method_owner", 1, one(clone(args.front()))));
+        byOwner.subjects.push_back(callE("kex_io", "function_owner", 1, one(clone(args.front()))));
         MatchClause rest;
         auto wild = std::make_unique<Pattern>();
         wild->kind = PatKind::Wild;

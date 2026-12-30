@@ -12,7 +12,7 @@ main do
   IO.printLine(cs.join("") == s)        # [Char] -> String
   IO.printLine(s.chars == cs)           # String -> [Char]
 
-  # --- String's own sequence methods answer in String's terms
+  # --- String's own sequence functions answer in String's terms
   IO.printLine(s.first)                 # Just('h') — an element, so a Char
   IO.printLine(s.last)
   IO.printLine(s.take(2))               # "he" — a slice, so a String

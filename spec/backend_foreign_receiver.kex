@@ -1,8 +1,8 @@
 # kex: no-check
-# A method that belongs to ANOTHER module's type must not claim a call whose
+# A function that belongs to ANOTHER module's type must not claim a call whose
 # receiver is plainly something else. `whiteSpaces` is Parsing's, on its Input
 # record; BEAM used to hand it a String and die with `function_clause` where
-# the walker reported the method as undefined for that receiver.
+# the walker reported the function as undefined for that receiver.
 using Parsing
 
 main do

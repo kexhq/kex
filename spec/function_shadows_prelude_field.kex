@@ -1,4 +1,4 @@
-# A method of your own type owns its name, even when the PRELUDE has a record
+# A function of your own type owns its name, even when the PRELUDE has a record
 # field spelled the same.
 #
 # The six names below are prelude record fields (`Measure.canonical/value/unit`,
@@ -8,7 +8,7 @@
 # this is a spec, not just a codegen test: the wrong answer is visible.
 #
 # The interpreter always resolved these correctly, so every case here was a
-# silent backend divergence. Each method returns a value no field read could
+# silent backend divergence. Each function returns a value no field read could
 # produce, and each field holds a different number, so a regression to the
 # accessor shows up as a specific wrong answer rather than a crash.
 

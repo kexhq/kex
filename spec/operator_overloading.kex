@@ -1,5 +1,5 @@
 # `make Type do let <op>(other) ... end` overloads a binary operator for
-# that receiver type, dispatched the same way UFCS methods are. Normal
+# that receiver type, dispatched the same way UFCS functions are. Normal
 # operator precedence still applies across overloaded and built-in ops.
 record Vector2D do
   x : Float

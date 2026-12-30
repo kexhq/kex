@@ -100,7 +100,7 @@ auto dispatchNameOf(const TypeExprPtr& type) -> std::string {
             return generic->name.parts.back();
         }
     }
-    // List/Map types get canonical names so list-vs-map methods (the
+    // List/Map types get canonical names so list-vs-map functions (the
     // polymorphic HOFs) collide and dispatch by runtime type (is_list/
     // is_map) instead of falling into separate un-mangled `map/2`s.
     if (std::holds_alternative<ListType>(type->kind)) {

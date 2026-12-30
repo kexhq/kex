@@ -16,7 +16,7 @@
 // a trait default a type of another unit inherits,
 // a function of another unit called by UFCS, an operator one unit
 // overloads for two of its types, called on each from another unit, and a
-// method only one type of another unit owns, called on it from this one,
+// function only one type of another unit owns, called on it from this one,
 // and a `make` naming a nested module's record from its module.
 #include "test.hxx"
 #include <cstdlib>
@@ -854,7 +854,7 @@ end
                 ran.find("\n?\n?\n") != std::string::npos, "list.join called a path join: " + ran);
             assertTrue(
                 ran.find("\npage x\ntrue\n") != std::string::npos,
-                "cross-unit callable or distinct method did not run: " + ran);
+                "cross-unit callable or distinct function did not run: " + ran);
             assertTrue(
                 ran.find("Any([One(1), One(2)])") != std::string::npos &&
                     ran.find("All([One(1), One(2)])") != std::string::npos,

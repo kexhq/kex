@@ -424,10 +424,10 @@ end
 describe("Tey.Docgen.Extract receiver functions") do
   it("keeps a zero-argument receiver function in the API documentation") do
     let body = [Kex.AST.FunctionDef(aBinding("boolean", false))]
-    let methods = functionEntries(body, "Random.Generator", true)
-    Assert.equal(methods.count, 1)
-    Assert.equal(methods.first.try.name, "boolean")
-    Assert.equal(methods.first.try.qualifiedName, "Random.Generator.boolean")
+    let functions = functionEntries(body, "Random.Generator", true)
+    Assert.equal(functions.count, 1)
+    Assert.equal(functions.first.try.name, "boolean")
+    Assert.equal(functions.first.try.qualifiedName, "Random.Generator.boolean")
   end
 
   it("continues to treat module-level bindings as constants") do

@@ -1,5 +1,5 @@
 # kex: types-only
-# A receiver with no declared type matches EVERY overload of a method, because
+# A receiver with no declared type matches EVERY overload of a function, because
 # a type variable is permissive. The winner must not then be treated as
 # evidence about what the receiver is.
 #
@@ -17,7 +17,7 @@
 # concludes: `x` stays an unbound variable rather than becoming something
 # usefully general. That is a weaker answer, not a wrong one.
 
-# Unconstrained receiver, method with many overloads across types.
+# Unconstrained receiver, function with many overloads across types.
 let show(x) = x.to(String)
 
 # The same call where the receiver's type is known: no ambiguity to resolve.
@@ -31,9 +31,9 @@ make Crate do
   let doubled -> Crate = Crate { size: @size * 2 }
 end
 
-# A method only ONE type declares DOES say what its receiver is: no ambiguity
+# A function only ONE type declares DOES say what its receiver is: no ambiguity
 # to protect against, so `c` binds to Crate. This works from a top-level
-# function only because make-block methods are now pre-registered: written as a
+# function only because make functions are now pre-registered: written as a
 # plain `let` (no `:>`), `doubled` used to be registered when its make block was
 # checked — after every top-level body — so this call found nothing at all and
 # typed as unknown, while the identical call inside `main` worked.

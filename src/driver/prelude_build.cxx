@@ -143,7 +143,7 @@ auto compilePreludeCore(
     // A stdlib file that does not parse is reported as itself, and stops the
     // build before analysis. Parser recovery can drop the rest of an enclosing
     // block, and analyzing what survived produced a wall of type errors in
-    // OTHER files (every String method missing after a truncated `make String`)
+    // OTHER files (every String function missing after a truncated `make String`)
     // with nothing pointing at the file that was actually wrong (kexhq/kex#165).
     bool parsed = true;
     auto mergeFile = [&](const std::string& f) {

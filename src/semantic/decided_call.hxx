@@ -1,6 +1,6 @@
 #pragma once
 // What the type checker decided a call-shaped expression is, when that is
-// neither a call with a selected signature nor an imported method (those
+// neither a call with a selected signature nor an imported function (those
 // have tables of their own). Every such decision is recorded,
 // so no later pass resolves the call again (src/hir/); kept
 // apart from typechecker.hxx so lowering can read it without the checker.
@@ -34,11 +34,11 @@ enum class CallKind {
     Constructor,
     FieldRead,
     ModuleReference,
-    // A method a trait-typed receiver has through that trait.
-    TraitMethod,
+    // A function a trait-typed receiver has through that trait.
+    TraitFunction,
     // A function value bound in scope (`f(x)`, a block parameter).
     ValueCall,
-    // A method whose receiver's type is not known: found on the value
+    // A function whose receiver's type is not known: found on the value
     // when the call runs.
     Dispatch,
     // `x.to(T)` / `x.as(T)`: a conversion to the named type.
@@ -50,15 +50,15 @@ enum class CallKind {
     // A binary operator a type overloads (`a + b` on a `make` block's `+`):
     // owner is the left operand's type, as the checker printed it.
     Operator,
-    // A method the receiver's own type answers — its `make` block's, or a
+    // A function the receiver's own type answers — its `make` block's, or a
     // trait default it inherits: owner is the type.
-    OwnMethod,
+    MakeFunction,
     // A function of the receiver type's home module, called by UFCS
     // (`conn.close` is `TCP.close(conn)`): owner is its qualified name.
     ModuleFunction,
     // Answered only by a `make` for a type declared elsewhere, in a module
     // not in scope here (no `using` names it): owner is that module. The
-    // call is an undefined method wherever it runs.
+    // call is an undefined function wherever it runs.
     Hidden,
     // A function of the backend, called through `BEAM.` (`BEAM.lists.reverse`):
     // owner is its path.
@@ -88,7 +88,7 @@ struct DecidedCall {
     BuiltinOperands operands = BuiltinOperands::Checked;
     bool negated = false;
     std::string backendModule = {};
-    // An OwnMethod written with no receiver inside its type's `make` block
+    // An MakeFunction written with no receiver inside its type's `make` block
     // (`decorate(x)`, or `seed` named bare): `this` is the receiver.
     bool onThis = false;
     // An Operator of the RIGHT operand's type, applied to the operands
@@ -101,12 +101,12 @@ struct DecidedCall {
 namespace kex::semantic {
 
 // A trait default a `make` block inherits: the trait, by its identity, and
-// the method's name. Named rather than pointed at, since the trait may be
+// the function's name. Named rather than pointed at, since the trait may be
 // declared in another unit (the prelude's `Enumerable` for `Data.Set`); each
 // backend finds the default's body where it keeps the trait's functions.
 struct InheritedDefault {
     std::string trait;
-    std::string method;
+    std::string name;
 };
 
 } // namespace kex::semantic

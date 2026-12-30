@@ -1,6 +1,6 @@
 # A receiver typed only by a guess keeps its record fields reachable.
 # `item.name` binds the unannotated `item` to Weekday, the one prelude type
-# with a `name` method, and the guess flows on through `find` and `.try` —
+# with a `name` function, and the guess flows on through `find` and `.try` —
 # `.url` was then reported as undefined for Weekday, though `url` is this
 # record's field (found building Marqraft's version switcher).
 record Release do

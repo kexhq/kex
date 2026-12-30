@@ -1,9 +1,9 @@
 # kex: check-only
 # FileHandle's typestate holds even though the stdlib ships a stand-in that
-# defines the same method names (kexhq/kex#143).
+# defines the same function names (kexhq/kex#143).
 #
 # `Mock.Files` implements `FS.File`, so `write`, `read` and `size` each gained
-# another candidate — un-annotated, since a `make` block's methods carry no
+# another candidate — un-annotated, since a `make` block's functions carry no
 # signatures. `anyUnknownParamCandidate` scanned EVERY candidate sharing the
 # name, including ones the call could never reach, and one such candidate
 # switched off the mismatch report for the whole name. Writing through a

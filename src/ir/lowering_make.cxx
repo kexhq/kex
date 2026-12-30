@@ -1,4 +1,4 @@
-// Make blocks methods of Lowering, out of line (see lowering.hxx).
+// Make blocks functions of Lowering, out of line (see lowering.hxx).
 #include "lowering.hxx"
 #include "../common/name_case.hxx"
 
@@ -6,11 +6,11 @@
 
 namespace kex::ir {
 
-// Lower one make-block method to a FunDef. First cut: implicit-`this`
-// methods with named/simple params (the common `@field`/`this.method`
-// shape). Static constructors and receiver-pattern methods are deferred.
-// Lower a group of same-name make-block methods (multi-clause) for one
-// type. A method whose first param is an unnamed pattern (`@Less`,
+// Lower one make-block function to a FunDef. First cut: implicit-`this`
+// functions with named/simple params (the common `@field`/`this.name`
+// shape). Static constructors and receiver-pattern functions are deferred.
+// Lower a group of same-name make-block functions (multi-clause) for one
+// type. A function whose first param is an unnamed pattern (`@Less`,
 // `{input, pos}`, `@[x|_]`) matches the RECEIVER directly — no implicit
 // `this`. Otherwise `this` is prepended.
 auto Lowering::lowerMakeGroup(
@@ -21,7 +21,7 @@ auto Lowering::lowerMakeGroup(
         throw LowerError(diag::Code::StaticConstructorNotPorted, {{"name", first.name}});
     }
     // Only an `@` pattern matches the receiver. Any other (`to(String)`,
-    // `same?({ x, y })`) is an argument's, and such a method still uses its
+    // `same?({ x, y })`) is an argument's, and such a function still uses its
     // implicit `this` (spec/type_dispatch.kex's `to(String)` body is
     // `"(${@x}, ${@y})"`).
     const bool receiverPattern =
@@ -30,12 +30,12 @@ auto Lowering::lowerMakeGroup(
     currentMakeType = typeName;
     auto def = lowerFunctionGroup(group, receiverPattern ? "" : "this");
     currentMakeType = std::move(previousMakeType);
-    // An implicit method on a record still needs to constrain its receiver
-    // in Core Erlang. Without this guard, a method such as
+    // An implicit function on a record still needs to constrain its receiver
+    // in Core Erlang. Without this guard, a function such as
     // `Measure.to(String)` becomes a catch-all `to/2` clause and shadows
     // the universal conversion function for every other value.
     // A TYPE-QUALIFIED call — `Parser.parse("null")`, the constructor-style
-    // form the walker has always allowed for a make-block method that
+    // form the walker has always allowed for a make-block function that
     // never touches `this` — lowers its receiver to the bare type ATOM
     // (`apply 'parse'/2('Parser', Input)`). The record guard alone rejects
     // that, so every such call fell through to the emitter's synthetic
@@ -74,7 +74,7 @@ auto Lowering::lowerMakeGroup(
     // and erlc reported an undefined function.
     const auto sourceArity = static_cast<size_t>(def.arity) - def.dictionaryTraits.size() -
                              (def.hasCapabilityContext ? 1u : 0u);
-    if (auto symbol = makeMethodSymbol(first, typeName, sourceArity); symbol != first.name) {
+    if (auto symbol = makeFunctionSymbol(first, typeName, sourceArity); symbol != first.name) {
         def.name = std::move(symbol);
     }
     // A lone local `to(String)` still participates in the language-wide
@@ -140,7 +140,7 @@ auto Lowering::lowerMakeGroup(
     // keeps in this module as `to$generic`.
     // Only a plain definition: a trait default (`to/Showable`) carries a
     // hidden dictionary and already forwards through its own fallback.
-    if (first.name == "to" && def.name != "to" && lowersPrelude && collidingMethods.count("to") &&
+    if (first.name == "to" && def.name != "to" && lowersPrelude && collidingFunctions.count("to") &&
         static_cast<size_t>(def.arity) == sourceArity && [&] {
             // A new conversion arity need not have a generic sibling:
             // Measure's precision formatter takes four arguments, while
@@ -168,7 +168,7 @@ auto Lowering::lowerMakeGroup(
         def.clauses.push_back(std::move(fallback));
         forwarded = true;
     }
-    // The same escape, for any method that shadows an imported TRAIT
+    // The same escape, for any function that shadows an imported TRAIT
     // DEFAULT. A call the value decides at run time reaches the local
     // definition with values of any type, which is only sound if the local
     // forwards what it does not match — `to` gets that above by name, and
@@ -183,9 +183,9 @@ auto Lowering::lowerMakeGroup(
     // fallback would be unreachable, or a call to nothing.
     const bool shadowsTraitDefault =
         externalModules && externalModules->receiverFunctions.count(first.name) &&
-        std::any_of(traitMethods.begin(), traitMethods.end(), [&](const auto& entry) {
-            return std::any_of(entry.second.begin(), entry.second.end(), [&](const auto& method) {
-                return method.name == first.name;
+        std::any_of(traitFunctions.begin(), traitFunctions.end(), [&](const auto& entry) {
+            return std::any_of(entry.second.begin(), entry.second.end(), [&](const auto& function) {
+                return function.name == first.name;
             });
         });
     if (first.name != "to" && def.name == first.name && shadowsTraitDefault) {
@@ -204,7 +204,7 @@ auto Lowering::lowerMakeGroup(
         // ends at whichever one came first. With the default, a local
         // `showValue` forwarded `Just(50)` to `showValue/Showable` and
         // rendered the tuple.
-        // A `foul` method's last parameter is the hidden capability
+        // A `foul` function's last parameter is the hidden capability
         // context, which the provider being forwarded to does not have:
         // it lives one arity DOWN, and passing the context on hands it
         // over as a user argument (kexhq/kex#143).
@@ -238,15 +238,15 @@ auto Lowering::lowerMakeGroup(
         }
     }
     // A receiver the guard rejects is a call that should not have
-    // compiled — `"a b".whiteSpaces`, where the method belongs to
+    // compiled — `"a b".whiteSpaces`, where the function belongs to
     // Parsing's Input record. Falling off the end raises a bare
-    // `function_clause`; name the method and the receiver instead, in the
+    // `function_clause`; name the function and the receiver instead, in the
     // walker's wording, exactly as the multi-owner dispatcher does. Only
     // when nothing else already forwards the unmatched case onward.
     if (guardedRecordReceiver && !forwarded && def.arity >= 1 && def.name == first.name) {
         FunClause fallback;
         std::vector<ExprPtr> args;
-        // See forwardArity above: a foul method carries the capability
+        // See forwardArity above: a foul function carries the capability
         // context the provider knows nothing about.
         const int noReceiverArity = def.arity - (def.hasCapabilityContext ? 1 : 0);
         for (int i = 0; i < def.arity; ++i) {
@@ -258,10 +258,10 @@ auto Lowering::lowerMakeGroup(
                 args.push_back(var("_noReceiver" + std::to_string(i)));
             }
         }
-        // Another module may own the same method name for a receiver this
+        // Another module may own the same function name for a receiver this
         // one does not cover — `get` is Regex.Match's here and Map's in
         // the prelude. Forwarding keeps that call working; only a name
-        // nobody else provides is a genuine "no such method".
+        // nobody else provides is a genuine "no such function".
         const ExternalModules::ReceiverFunction* provider = nullptr;
         if (externalModules) {
             auto candidates = externalModules->receiverFunctions.find(first.name);
@@ -345,7 +345,7 @@ auto Lowering::primTypeTests() -> const std::unordered_map<std::string, Op>& {
         {"List", Op::IsList},
         // A record, a variant and a Char are Erlang tuples too, so this
         // guard is wider than the Kex type. It only decides which `make`
-        // block a receiver reaches, and the tuple family has no method a
+        // block a receiver reaches, and the tuple family has no function a
         // record also defines — see `make Tuple` in the prelude.
         {"Tuple", Op::IsTuple},
 
@@ -618,7 +618,7 @@ auto Lowering::makeArgumentDispatcher(
 }
 
 // `genericFallbackArity` is the arity the fallback is called at, which is
-// NOT the dispatcher's when the method is `foul`: every foul function
+// NOT the dispatcher's when the function is `foul`: every foul function
 // carries a hidden capability context as its last parameter, and the
 // prelude function being delegated to has no such parameter. Passing the
 // context along handed it to the prelude as a user argument — `[..].count`
@@ -628,11 +628,11 @@ auto Lowering::makeArgumentDispatcher(
 // `contextualOwners` says the same thing about the DISPATCHER's own
 // arity: its last parameter is that hidden context rather than a user
 // argument. The two places that care are the ones which read the call as
-// something other than a method call — a record field read takes no
+// something other than a dot call — a record field read takes no
 // arguments at all, and a field holding a function takes only the user's.
 // Without this a `foul routes` on one type turned every OTHER type's
 // `routes` FIELD read into a one-argument call and died with "Undefined
-// method: routes for Net.HTTP.Router" (kexhq/kex#242).
+// function: routes for Net.HTTP.Router" (kexhq/kex#242).
 auto Lowering::makeDispatcher(
     const std::string& name,
     int arity,
@@ -694,7 +694,7 @@ auto Lowering::makeDispatcher(
     // When two types share the same BIF guard, the first clause
     // shadows the second.  Keep the more general type and drop the
     // shadowed one — its implementation is reachable through the
-    // general type's method anyway (e.g. Range methods materialise
+    // general type's function anyway (e.g. Range functions materialise
     // via .items and re-enter as a List).
     auto dropShadowed = [&](const std::string& keep, const std::string& drop) {
         if (std::find(sortedOwners.begin(), sortedOwners.end(), keep) != sortedOwners.end()) {
@@ -709,7 +709,7 @@ auto Lowering::makeDispatcher(
     // `is_number` also answers true for an Integer and for a Float, so a
     // `make Number` block placed first would shadow the concrete ones.
     // Move the broader type after the narrower ones it subsumes, which is
-    // the concrete-type-wins rule the interpreter's resolveMethodName
+    // the concrete-type-wins rule the interpreter's resolveFunctionName
     // applies through dispatchSupertypes.
     auto deferBroader = [&](const std::string& broad, std::initializer_list<const char*> narrower) {
         auto broadIt = std::find(sortedOwners.begin(), sortedOwners.end(), broad);
@@ -746,7 +746,7 @@ auto Lowering::makeDispatcher(
     // `is_tuple` is the widest guard in the family: a record, a variant
     // with a payload and a Char are all Erlang tuples. Left among the
     // primitives, a `make Tuple` clause shadowed every record sharing the
-    // method's name — `unorderedSet.items` matched Tuple's `items` and
+    // function's name — `unorderedSet.items` matched Tuple's `items` and
     // came back as `tuple_to_list` of the record itself (kexhq/kex#207).
     // Held back here and re-emitted after the record field clauses, which
     // is the last position anything can occupy. `deferBroader` cannot
@@ -909,7 +909,7 @@ auto Lowering::makeDispatcher(
     // — `Date.of(...).iso`, where `iso` belongs to Date and the receiver
     // is a Result. The checker rejects that now, but `--no-check` and
     // gradual code still reach here, and falling off the end raised a
-    // bare `if_clause`: no method name, no receiver, no location. Name it
+    // bare `if_clause`: no function name, no receiver, no location. Name it
     // instead, in the walker's wording, with the receiver's runtime type.
     if (!genericFallback.empty()) {
         MatchClause fallback;
@@ -929,7 +929,7 @@ auto Lowering::makeDispatcher(
         wild->kind = PatKind::Wild;
         fallback.patterns.push_back(std::move(wild));
         // Last resort before raising: a record field may hold a function,
-        // and `d.fetch(url)` should call it. The method keeps precedence,
+        // and `d.fetch(url)` should call it. The function keeps precedence,
         // which is exactly what reaching this fallback means — no clause
         // matched the receiver. The walker's dispatch does the same
         // (kexhq/kex#176). The field is read by name at runtime because
@@ -999,15 +999,15 @@ auto Lowering::makeListOf(ExprPtr first, ExprPtr second) -> ExprPtr {
     return list;
 }
 
-// A record field can share its name with a receiver method — `rest` is a
-// field of the prelude's ParseError and a method on List/String. The
+// A record field can share its name with a receiver function — `rest` is a
+// field of the prelude's ParseError and a function on List/String. The
 // standalone `'rest'/1` accessor is suppressed in that case (makeAccessors)
-// because it would shadow the method and send `[1,2,3].rest` to a tuple
+// because it would shadow the function and send `[1,2,3].rest` to a tuple
 // read, which leaves the dispatcher as the only `rest/1` in the module.
 // Without these clauses it has no arm matching a record, so `err.rest`
 // died with `if_clause` on BEAM while working fine in the walker.
 //
-// Appended last so a genuine method for the receiver's type always wins;
+// Appended last so a genuine function for the receiver's type always wins;
 // these only catch records that would otherwise fall off the end.
 auto Lowering::appendFieldClauses(const std::string& name, int arity, Match& m) -> void {
     if (arity != 1) {
@@ -1034,24 +1034,24 @@ auto Lowering::appendFieldClauses(const std::string& name, int arity, Match& m) 
 namespace kex::ir {
 
 auto Lowering::collidingImplementationName(
-    const std::string& method, const std::string& owner, size_t sourceArity) const
+    const std::string& function, const std::string& owner, size_t sourceArity) const
     -> std::optional<std::string> {
-    if (owner.empty() || !collidingMethods.count(method) ||
-        argumentOverloadedMethods.count(localOverloadKey(method, owner, sourceArity))) {
+    if (owner.empty() || !collidingFunctions.count(function) ||
+        argumentOverloadedFunctions.count(localOverloadKey(function, owner, sourceArity))) {
         return std::nullopt;
     }
-    return mangleReceiverImplementation(method, owner);
+    return mangleReceiverImplementation(function, owner);
 }
 
 } // namespace kex::ir
 
 namespace kex::ir {
 
-auto Lowering::makeMethodIsFoul(
-    const std::string& owner, const std::string& method, int arity) const -> bool {
-    const auto declared = makeMethods.find(method);
-    return threadsCapabilities() && declared != makeMethods.end() &&
-           std::ranges::any_of(declared->second, [&](const MakeMethod& candidate) {
+auto Lowering::makeFunctionIsFoul(
+    const std::string& owner, const std::string& function, int arity) const -> bool {
+    const auto declared = makeFunctions.find(function);
+    return threadsCapabilities() && declared != makeFunctions.end() &&
+           std::ranges::any_of(declared->second, [&](const MakeFunction& candidate) {
                return candidate.owner == owner && candidate.def->isFoul &&
                       static_cast<int>(ast::makeFunctionArity(*candidate.def)) == arity;
            });
@@ -1061,10 +1061,10 @@ auto Lowering::makeMethodIsFoul(
 
 namespace kex::ir {
 
-auto Lowering::takesPlainParameters(const std::string& method, const std::string& owner) const
+auto Lowering::takesPlainParameters(const std::string& function, const std::string& owner) const
     -> bool {
-    auto found = makeMethods.find(method);
-    if (found == makeMethods.end()) {
+    auto found = makeFunctions.find(function);
+    if (found == makeFunctions.end()) {
         return false;
     }
     const auto& canonical = owner;
@@ -1089,23 +1089,24 @@ auto Lowering::takesPlainParameters(const std::string& method, const std::string
 
 namespace kex::ir {
 
-// The symbol a `make` method is emitted under, from its declaration: its
+// The symbol a `make` function is emitted under, from its declaration: its
 // argument-overload signature, its own type's implementation where several
 // types share the name, a trait's implementation, else its name. The one
 // rule both its definition and a call the checker bound to it use.
-auto Lowering::makeMethodSymbol(
-    const ast::FunctionDef& method, const std::string& typeName, size_t sourceArity) const
+auto Lowering::makeFunctionSymbol(
+    const ast::FunctionDef& function, const std::string& typeName, size_t sourceArity) const
     -> std::string {
-    if (argumentOverloadedMethods.count(localOverloadKey(method.name, typeName, sourceArity))) {
-        return mangleReceiverSignature(method.name, methodSignatureTypes(*hir, method, typeName));
+    if (argumentOverloadedFunctions.count(localOverloadKey(function.name, typeName, sourceArity))) {
+        return mangleReceiverSignature(
+            function.name, functionSignatureTypes(*hir, function, typeName));
     }
-    if (auto colliding = collidingImplementationName(method.name, typeName, sourceArity)) {
+    if (auto colliding = collidingImplementationName(function.name, typeName, sourceArity)) {
         return *colliding;
     }
-    if (!hir->makeTargetTraitOf(method).empty()) {
-        return mangleReceiverImplementation(method.name, typeName);
+    if (!hir->makeTargetTraitOf(function).empty()) {
+        return mangleReceiverImplementation(function.name, typeName);
     }
-    return method.name;
+    return function.name;
 }
 
 } // namespace kex::ir

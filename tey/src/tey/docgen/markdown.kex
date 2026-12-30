@@ -162,7 +162,7 @@ module Tey.Docgen.Markdown do
       Just(facts) => match Tey.Docgen.Relations.traitEntryFor(model, facts) do
         None => return ""
         Just(entry) => do
-          let (_, provided) = Tey.Docgen.Relations.traitMethods(model, entry)
+          let (_, provided) = Tey.Docgen.Relations.traitFunctions(model, entry)
           let inherited = provided.reject { |f| own.contains?(f.name) }
           let names = inherited.map { |f| f.name }.uniq
           return "" if names.empty?
@@ -194,7 +194,7 @@ module Tey.Docgen.Markdown do
   let traitSection(e: TraitEntry, page: SourcePage, model: PackageModel) -> String do
     let params = typeParamSuffix(e.typeParams)
     let owner = e.qualifiedName
-    let (required, provided) = Tey.Docgen.Relations.traitMethods(model, e)
+    let (required, provided) = Tey.Docgen.Relations.traitFunctions(model, e)
     let implementors = match model.traits.find { |t| t.qualifiedName == e.qualifiedName } do
       Just(facts) => facts.implementors.empty? then "" else "Implemented by " + facts.implementors.map { |x| "[\`${x.target}\`](${hrefMd(page.urlPath, x.urlPath, x.anchor)})" }.join(", ") + ".\n\n"
       None => ""

@@ -1,10 +1,10 @@
-# Implementing a trait without providing a required method is a compile error.
+# Implementing a trait without providing a required function is a compile error.
 trait Printable do
   toString : () -> String
 end
 
 make Point, implement: Printable do
-  let someOtherMethod = 42
+  let someOtherFunction = 42
 end
 
 main do

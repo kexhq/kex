@@ -216,7 +216,7 @@ end
         });
     });
 
-    describe("a method name beside other modules' names (kexhq/kex#476)", []() {
+    describe("a function name beside other modules' names (kexhq/kex#476)", []() {
         it("leaves `Headers.empty` and Net.HTTP's own calls alone", []() {
             expectOnBothBackends(
                 {{"app/reply.kex", kReply}, {"main.kex", R"KEX(using App.Reply, only: [Reply]
@@ -235,7 +235,7 @@ end
                 "empty 204\ntext x\nroute x\n");
         });
 
-        it("does not turn another record's field read into the method", []() {
+        it("does not turn another record's field read into the function", []() {
             expectOnBothBackends(
                 {{"app/reply.kex", kReply}, {"main.kex", R"KEX(using App.Reply, only: [Reply]
 using Net.HTTP
@@ -322,7 +322,7 @@ end
         });
     });
 
-    describe("a function and a method of one name (kexhq/kex#476)", []() {
+    describe("a make function and a free function of one name (kexhq/kex#476)", []() {
         it("keeps a top-level function separate from dependency receiver dispatch", []() {
             expectOnBothBackends(
                 {{"app/service.kex", R"KEX(module App.Service
@@ -363,7 +363,7 @@ end
 )KEX"}},
                 "[\"a\", \"b\"]\n");
         });
-        it("passes a foul method its context", []() {
+        it("passes a foul function its context", []() {
             expectOnBothBackends(
                 {{"app/repo.kex", R"KEX(module App.Repo
 
@@ -398,7 +398,7 @@ end
                 "db/u/T/t\nd2/o/t/b\n");
         });
 
-        it("keeps a foul method apart from a pure one elsewhere (kexhq/kex#451)", []() {
+        it("keeps a foul function apart from a pure one elsewhere (kexhq/kex#451)", []() {
             // `Net.HTTP.Headers.remove(name)` is pure at the same arity.
             expectOnBothBackends(
                 {{"db/holdings.kex", R"KEX(module DB.Holdings
@@ -431,7 +431,7 @@ end
                 "false\n1\n");
         });
 
-        it("does not lend a method's defaults to another receiver (kexhq/kex#475)", []() {
+        it("does not lend a function's defaults to another receiver (kexhq/kex#475)", []() {
             expectOnBothBackends(
                 {{"main.kex", R"KEX(record Builder do
   table : String = ""
@@ -604,7 +604,7 @@ end
         });
     });
 
-    describe("same-named records with a same-named method (kexhq/kex#476)", []() {
+    describe("same-named records with a same-named function (kexhq/kex#476)", []() {
         it("does not lend one type's default to the other's call", []() {
             expectOnBothBackends(
                 {{"first/net.kex", R"KEX(module First.Net
@@ -653,7 +653,7 @@ end
     });
 
     describe("capability stand-ins (kexhq/kex#476)", []() {
-        it("reaches the stand-in's own method when two types share its name", []() {
+        it("reaches the stand-in's own function when two types share its name", []() {
             expectOnBothBackends(
                 {{"lib/connection.kex", R"KEX(capability Lib.Connection do
   foul run(statement: String) -> String = "no database: ${statement}"

@@ -1,4 +1,4 @@
-# Overloaded methods must dispatch by arity, so a lower-arity clause never
+# Overloaded functions must dispatch by arity, so a lower-arity clause never
 # silently swallows the extra argument of a higher-arity one. Regression cover
 # for: `.sort(cmp)` ignoring its comparator (fell to sort/1), `.count(pred)`
 # returning the length (fell to count/1), and `.get(key, default)` returning

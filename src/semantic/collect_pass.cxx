@@ -397,7 +397,7 @@ auto CollectPass::collectMake(const ast::MakeDef& def, const std::string& module
         }
     };
 
-    // Index a TypeAnnotation from a make block as an instance method of `target`.
+    // Index a TypeAnnotation from a make block as an instance function of `target`.
     auto collectMakeAnnotation = [&](const ast::TypeAnnotation& ann) {
         for (const auto& sym : *m_symbols) {
             if (sym.name == ann.name && sym.makeTarget == target) {
@@ -442,7 +442,7 @@ auto CollectPass::collectMake(const ast::MakeDef& def, const std::string& module
                         // `private` in a `make` block means "only callable within
                         // that make" (docs/modules.md), and nothing recorded it:
                         // the module-level visibility block set `isExported`, this
-                        // one did not, so a private method travelled with the type
+                        // one did not, so a private function travelled with the type
                         // and any other module could call it
                         // (rodolfo docs/kex-issues.md #13, kexhq/kex#281).
                         for (size_t i = firstNewSymbol; i < m_symbols->size(); ++i) {

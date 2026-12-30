@@ -1,4 +1,4 @@
-// Control flow methods of Lowering, out of line (see lowering.hxx).
+// Control flow functions of Lowering, out of line (see lowering.hxx).
 #include "lowering.hxx"
 #include "../ast/walk.hxx"
 
@@ -452,7 +452,7 @@ void Lowering::collectMutated(const ast::ExprPtr& e, std::unordered_set<std::str
             using T = std::decay_t<decltype(nn)>;
             if constexpr (std::is_same_v<T, ast::AssignExpr>) {
                 out.insert(nn.name);
-            } else if constexpr (std::is_same_v<T, ast::MethodCall>) {
+            } else if constexpr (std::is_same_v<T, ast::DotCall>) {
                 if (nn.mutating && nn.receiver) {
                     if (auto* id = std::get_if<ast::Identifier>(&nn.receiver->kind)) {
                         out.insert(id->name);
@@ -727,7 +727,7 @@ auto Lowering::lowerLoopBodyFrom(
         currentLoc = &e->location;
         return makeMatch1(std::move(val), std::move(pat), std::move(rest), std::move(test));
     }
-    if (auto* mc = std::get_if<ast::MethodCall>(&e->kind); mc && mc->mutating && mc->receiver) {
+    if (auto* mc = std::get_if<ast::DotCall>(&e->kind); mc && mc->mutating && mc->receiver) {
         if (auto* id = std::get_if<ast::Identifier>(&mc->receiver->kind)) {
             if (immutableBindings.count(id->name)) {
                 const auto loc = faultPrefix();
@@ -923,7 +923,7 @@ auto Lowering::lowerLoopArmU(
     if (auto* ae = std::get_if<ast::AssignExpr>(&arm->kind)) {
         return bindAssignment(arm, *ae, armEnd);
     }
-    if (auto* mc = std::get_if<ast::MethodCall>(&arm->kind); mc && mc->mutating && mc->receiver) {
+    if (auto* mc = std::get_if<ast::DotCall>(&arm->kind); mc && mc->mutating && mc->receiver) {
         if (auto* id = std::get_if<ast::Identifier>(&mc->receiver->kind)) {
             auto val = lowerMutatingAsValue(*mc);
             std::string nv = fresh(id->name);
@@ -934,11 +934,11 @@ auto Lowering::lowerLoopArmU(
     return lowerStatementThen(arm, armEnd);
 }
 
-// Lower a mutating `x.method!(args)` as the VALUE it rebinds x to (the
-// non-mutating method result).
-auto Lowering::lowerMutatingAsValue(const ast::MethodCall& mc) -> ExprPtr {
+// Lower a mutating `x.name!(args)` as the VALUE it rebinds x to (the
+// non-mutating function result).
+auto Lowering::lowerMutatingAsValue(const ast::DotCall& mc) -> ExprPtr {
     m_lowerMutatingAsValue = true;
-    auto r = lowerMethodCall(mc);
+    auto r = lowerDotCall(mc);
     m_lowerMutatingAsValue = false;
     return r;
 }

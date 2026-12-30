@@ -412,7 +412,7 @@ module Tey.Docgen.Html do
 
   # Returns the names of the traits declared among +entities+. A
   # +make <Trait>+ beside its trait holds the trait's defaults and is
-  # rendered in the trait's section (+Relations.traitMethods+).
+  # rendered in the trait's section (+Relations.traitFunctions+).
   let declaredTraitNames(entities: [Entity]) -> [String] do
     return entities.into { |e|
       match e do
@@ -642,7 +642,7 @@ module Tey.Docgen.Html do
       Just(facts) => match Tey.Docgen.Relations.traitEntryFor(model, facts) do
         None => return ""
         Just(entry) => do
-          let (_, provided) = Tey.Docgen.Relations.traitMethods(model, entry)
+          let (_, provided) = Tey.Docgen.Relations.traitFunctions(model, entry)
           let inherited = provided.reject { |f| own.contains?(f.name) }
           let names = inherited.map { |f| f.name }.uniq
           return "" if names.empty?
@@ -707,7 +707,7 @@ module Tey.Docgen.Html do
   # then gets, and the types that implement it.
   let traitSection(e: TraitEntry, page: SourcePage, model: PackageModel) -> String do
     let owner = e.qualifiedName
-    let (required, provided) = Tey.Docgen.Relations.traitMethods(model, e)
+    let (required, provided) = Tey.Docgen.Relations.traitFunctions(model, e)
     let requiredHtml = if required.empty?
       ""
     else

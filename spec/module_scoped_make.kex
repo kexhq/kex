@@ -37,7 +37,7 @@ main do
     IO.printLine("lexical".shout)
   end
 
-  # The module declares Box, so its methods need no import.
+  # The module declares Box, so its functions need no import.
   IO.printLine(Shapes.box(3).grown.size)
 
   # ...and outside the block, the String patch is gone again.

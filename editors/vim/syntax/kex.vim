@@ -57,7 +57,7 @@ syn region kexBlockParams matchgroup=kexPipe start=/\%(\<do\>\)\@<=\s*|/ end=/|/
 
 " ===== Declarations =====
 " `name :> Type` and `name ::> Type` declarations.
-syn match kexMethodDecl /^\s*\zs[a-z_][A-Za-z0-9_?!]*\ze\s*::\=>/
+syn match kexFunctionDecl /^\s*\zs[a-z_][A-Za-z0-9_?!]*\ze\s*::\=>/
 " `let name(` / `foul name(` — a function definition. A lookbehind rather
 " than \zs: a match that starts at the `let` keyword loses to the keyword
 " item, and the lookbehind starts the match at the name itself.
@@ -125,7 +125,7 @@ hi def link kexFuncDecl Function
 hi def link kexSlotDecl Function
 hi def link kexAsync Statement
 hi def link kexServingHook Statement
-hi def link kexMethodDecl Function
+hi def link kexFunctionDecl Function
 hi def link kexMemberDecl Identifier
 hi def link kexHashKey Constant
 hi def link kexAtom Constant

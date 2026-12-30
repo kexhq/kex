@@ -1,5 +1,5 @@
 # `this` (and `@field`, which desugars to it) is only bound inside a `make`
-# block method. A module-level `let` mentioning `this` used to pass the
+# block function. A module-level `let` mentioning `this` used to pass the
 # checker and fail in the backends, differently on each: erlc rejected the
 # module outright as an unbound variable — even when the binding was never
 # called — while the interpreter misreported a sibling make member as an

@@ -1,6 +1,6 @@
 # Same-arity `foul` overloads on one receiver.
 #
-# The overload set is keyed by the SOURCE arity, but a foul method's lowered
+# The overload set is keyed by the SOURCE arity, but a foul function's lowered
 # arity also counts the capability context — so the emitted definition looked
 # up a key that was never registered, kept the bare name, and every call site
 # (which had mangled the name per signature) failed to link:

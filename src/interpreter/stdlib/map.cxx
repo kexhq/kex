@@ -15,7 +15,7 @@ auto sortedEntries(const MapValue& m) -> std::vector<std::pair<ValuePtr, ValuePt
 
 // Map operations (UFCS: first arg is the map). Maps are immutable —
 // put/delete return a new MapValue rather than mutating in place (the
-// existing `!`-suffix mutating-call machinery in eval()'s MethodCall
+// existing `!`-suffix mutating-call machinery in eval()'s DotCall
 // handling reassigns the receiver variable to the result automatically,
 // e.g. `obj.put!(key, value)`).
 auto Evaluator::registerMapBuiltins() -> void {

@@ -1,10 +1,10 @@
 # A capability nested in a module, named and substituted by its qualified path.
 # This is the shape the stdlib needs: the capability boundary is the innermost
-# module owning effectful methods, so `FS.File` is one and `FS` is not —
+# module owning effectful functions, so `FS.File` is one and `FS` is not —
 # `FS.Path` is pure string work with nothing to substitute.
 #
 # Runs on both backends. It did not until #182: once a `make` block defined a
-# method of the same name — which implementing a capability always does — BEAM
+# function of the same name — which implementing a capability always does — BEAM
 # resolved `FS2.File.read(p)` through the receiver/UFCS machinery instead of the
 # module path, then lowered the dotted receiver `FS2.File` as a value, which a
 # module is not.

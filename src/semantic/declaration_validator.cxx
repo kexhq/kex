@@ -36,8 +36,8 @@ public:
 private:
     const TraitRegistry& traits;
     std::vector<Diagnostic>& diagnostics;
-    // Every method name DEFINED for a `make` target, gathered across the whole
-    // program: one type's methods may be split over several `make` blocks, so
+    // Every function name DEFINED for a `make` target, gathered across the whole
+    // program: one type's functions may be split over several `make` blocks, so
     // a contract is only unimplemented if no block for that target defines it.
     std::unordered_map<std::string, std::unordered_set<std::string>> makeDefinitions;
     // Fields the target's `record` declares, keyed the same way.
@@ -176,7 +176,7 @@ private:
         }
     }
 
-    // A `make` body holds METHODS and their contracts — `record` is where
+    // A `make` body holds FUNCTIONS and their contracts — `record` is where
     // fields are declared (grammar.ebnf's `make_item`). A contract nothing
     // defines is therefore a promise the type does not keep, and the
     // field-shaped spelling is the mistake that produces one by accident:
@@ -188,10 +188,10 @@ private:
         if (targets.empty()) {
             return;
         }
-        // A `make A | B` block defines its methods for every target it names.
-        auto define = [&](const std::string& method) {
+        // A `make A | B` block defines its functions for every target it names.
+        auto define = [&](const std::string& function) {
             for (const auto& target : targets) {
-                makeDefinitions[target].insert(method);
+                makeDefinitions[target].insert(function);
             }
         };
         for (const auto& item : def.body) {
@@ -248,8 +248,8 @@ private:
                     const auto* definition = traits.lookup(name);
                     return definition &&
                            std::any_of(
-                               definition->requiredMethods.begin(),
-                               definition->requiredMethods.end(), [&](const auto& required) {
+                               definition->requiredFunctions.begin(),
+                               definition->requiredFunctions.end(), [&](const auto& required) {
                                    return required.name == contract.name;
                                });
                 });
@@ -257,7 +257,7 @@ private:
                 continue;
             }
             // A `:>` contract with no body in sight is the stdlib's normal
-            // way of declaring a method the RUNTIME provides — `collect :>
+            // way of declaring a function the RUNTIME provides — `collect :>
             // (X -> Y?) -> [Y]` on `make List` has no Kex definition and
             // never will. Nothing provides one anywhere else: `shout :>
             // String -> String` in a program's own `make User` checked clean
@@ -286,7 +286,7 @@ private:
     }
 
     // `new` is the next-state binding, at any depth: a function, a `make`
-    // method or a trait's default.
+    // function or a trait's default.
     auto function(const ast::FunctionDef& def) -> void {
         if (def.name == "new" && !def.isFoul) {
             diagnostics.push_back(
@@ -297,12 +297,12 @@ private:
     // Every BEAM module has a `module_info/0` and a `module_info/1` of its
     // own: a second one crashed erlc (kexhq/kex#1380). `values` counts the
     // receiver in a `make` block or a trait.
-    auto moduleInfo(const ast::FunctionDef& def, bool method) -> void {
+    auto moduleInfo(const ast::FunctionDef& def, bool function) -> void {
         if (def.name != "module_info") {
             return;
         }
         for (const auto& clause : def.clauses) {
-            const auto values = method ? ast::makeFunctionArity(clause) : clause.params.size();
+            const auto values = function ? ast::makeFunctionArity(clause) : clause.params.size();
             if (values <= 1) {
                 diagnostics.push_back(makeDiagnostic(
                     Diagnostic::Level::Error, diag::Code::ModuleInfoIsReserved, def.location));
@@ -453,7 +453,7 @@ private:
     }
 
     template <typename Items>
-    auto walk(const Items& items, bool method = false) -> void {
+    auto walk(const Items& items, bool hasReceiver = false) -> void {
         for (const auto& item : items) {
             std::visit(
                 [&](const auto& node) {
@@ -463,14 +463,14 @@ private:
                     }
                     if constexpr (std::is_same_v<T, std::unique_ptr<ast::FunctionDef>>) {
                         function(*node);
-                        moduleInfo(*node, method);
+                        moduleInfo(*node, hasReceiver);
                         refuseMissingAt(*node);
                         refuseShadowedClauses(*node);
-                        if (!method) {
+                        if (!hasReceiver) {
                             refuseReceiver(*node);
                         }
                     } else if constexpr (std::is_same_v<T, std::unique_ptr<ast::TypeAnnotation>>) {
-                        if (!method) {
+                        if (!hasReceiver) {
                             refuseReceiver(*node);
                         }
                     } else if constexpr (std::is_same_v<T, std::unique_ptr<ast::TraitDef>>) {
@@ -483,7 +483,7 @@ private:
                     } else if constexpr (
                         std::is_same_v<T, std::unique_ptr<ast::VisibilityBlock>> ||
                         std::is_same_v<T, std::unique_ptr<ast::CompiledBlock>>) {
-                        walk(node->items, method);
+                        walk(node->items, hasReceiver);
                     }
                 },
                 item);

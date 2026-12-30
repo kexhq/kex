@@ -72,9 +72,9 @@ auto targetFromSax(SaxReader& sax) -> Target {
     return target;
 }
 
-// The MethodCall a `Type.of` answer is keyed by, inside its expression.
-auto methodCallOf(const ast::Expr& expr) -> const ast::MethodCall* {
-    return std::get_if<ast::MethodCall>(&expr.kind);
+// The DotCall a `Type.of` answer is keyed by, inside its expression.
+auto dotCallOf(const ast::Expr& expr) -> const ast::DotCall* {
+    return std::get_if<ast::DotCall>(&expr.kind);
 }
 
 // Every `make` block of the program, in one fixed order: what persisted
@@ -218,7 +218,7 @@ auto save(
         const auto& expr = *order[i];
         const auto& target = program.targetOf(expr);
         const auto type = program.typeOf(expr);
-        const auto* call = methodCallOf(expr);
+        const auto* call = dotCallOf(expr);
         const auto* answer = call ? program.typeOfAnswer(*call) : nullptr;
         const auto* selected = program.selectedSignatureOf(expr);
         const auto* shown = program.shownThroughOf(expr);
@@ -258,7 +258,7 @@ auto save(
         for (const auto& inheritedDefault : *defaults) {
             names.push_back(
                 Term::tuple(
-                    {Term::binary(inheritedDefault.trait), Term::binary(inheritedDefault.method)}));
+                    {Term::binary(inheritedDefault.trait), Term::binary(inheritedDefault.name)}));
         }
         inherited.push_back(
             Term::tuple({Term::integer(static_cast<int64_t>(i)), Term::list(std::move(names))}));
@@ -399,7 +399,7 @@ auto load(
                 semantic::StaticTypeAnswer answer;
                 answer.type = structuredFromSax(sax);
                 answer.evaluateArgument = sax.readBool();
-                if (const auto* call = methodCallOf(*expr)) {
+                if (const auto* call = dotCallOf(*expr)) {
                     answers->typeOfAnswers.emplace(call, std::move(answer));
                 }
             }

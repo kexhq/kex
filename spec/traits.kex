@@ -1,5 +1,5 @@
 # Trait declarations and `make Type implement: Trait` blocks.
-# The checker verifies that all required methods are provided.
+# The checker verifies that all required functions are provided.
 
 trait Describable do
   describe : () -> String

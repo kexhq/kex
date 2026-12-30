@@ -172,9 +172,9 @@ auto functionsEqual(const ImportedFunction& a, const ImportedFunction& b) -> boo
            a.backendModule == b.backendModule && a.backendArity == b.backendArity &&
            a.paramNames == b.paramNames && a.defaultSources == b.defaultSources &&
            signaturesEqual(a.signature, b.signature) && a.sourceModule == b.sourceModule &&
-           a.isReceiverMethod == b.isReceiverMethod && a.visibleByReceiver == b.visibleByReceiver &&
-           a.isConstructor == b.isConstructor && a.remoteSlot == b.remoteSlot &&
-           a.constructorOwner == b.constructorOwner &&
+           a.isReceiverFunction == b.isReceiverFunction &&
+           a.visibleByReceiver == b.visibleByReceiver && a.isConstructor == b.isConstructor &&
+           a.remoteSlot == b.remoteSlot && a.constructorOwner == b.constructorOwner &&
            a.implementationHead == b.implementationHead && a.foreignTarget == b.foreignTarget &&
            a.defaultHeads == b.defaultHeads;
 }
@@ -196,15 +196,15 @@ auto traitDefsEqual(const TraitDef& a, const TraitDef& b) -> bool {
     if (a.name != b.name) {
         return false;
     }
-    if (a.requiredMethods.size() != b.requiredMethods.size()) {
+    if (a.requiredFunctions.size() != b.requiredFunctions.size()) {
         return false;
     }
-    for (size_t i = 0; i < a.requiredMethods.size(); i++) {
-        if (!signaturesEqual(a.requiredMethods[i], b.requiredMethods[i])) {
+    for (size_t i = 0; i < a.requiredFunctions.size(); i++) {
+        if (!signaturesEqual(a.requiredFunctions[i], b.requiredFunctions[i])) {
             return false;
         }
     }
-    return a.defaultMethods == b.defaultMethods && a.defaultBodies == b.defaultBodies &&
+    return a.defaultFunctions == b.defaultFunctions && a.defaultBodies == b.defaultBodies &&
            a.foulDefaults == b.foulDefaults && a.requiredTraits == b.requiredTraits;
 }
 
@@ -442,7 +442,7 @@ auto buildAgreementFixture() -> ImportedInterfaces {
     fn.defaultSources = {"", "\"10\""};
     fn.signature = sig;
     fn.sourceModule = "Test";
-    fn.isReceiverMethod = true;
+    fn.isReceiverFunction = true;
     fn.visibleByReceiver = true;
     fn.isConstructor = false;
     fn.remoteSlot = true;
@@ -453,7 +453,7 @@ auto buildAgreementFixture() -> ImportedInterfaces {
 
     ImportedFunction ctor = fn;
     ctor.sourceName = "Some";
-    ctor.isReceiverMethod = false;
+    ctor.isReceiverFunction = false;
     ctor.visibleByReceiver = false;
     ctor.isConstructor = true;
     ctor.remoteSlot = false;
@@ -499,12 +499,12 @@ auto buildAgreementFixture() -> ImportedInterfaces {
 
     TraitDef trait;
     trait.name = "Comparable";
-    Signature method;
-    method.name = "compare";
-    method.params = {Type::genericLetter(-1)};
-    method.result = Type::named("Ordering");
-    trait.requiredMethods = {method};
-    trait.defaultMethods = {"equals"};
+    Signature function;
+    function.name = "compare";
+    function.params = {Type::genericLetter(-1)};
+    function.result = Type::named("Ordering");
+    trait.requiredFunctions = {function};
+    trait.defaultFunctions = {"equals"};
     trait.defaultBodies = {"equals"};
     trait.foulDefaults = {"equals"};
     trait.requiredTraits = {"Equatable"};
@@ -563,7 +563,7 @@ int main() {
             fn.signature.result =
                 Type::named("Result", {Type::named("Integer"), Type::named("String")});
             fn.signature.isFoul = true;
-            fn.isReceiverMethod = true;
+            fn.isReceiverFunction = true;
 
             ImportedModuleInterface module;
             module.sourceModule = "Test";
@@ -589,7 +589,7 @@ int main() {
             assertEqual(parsed.backendFunction, std::string("parse"));
             assertEqual(parsed.backendArity, 2);
             assertTrue(parsed.signature.isFoul);
-            assertTrue(parsed.isReceiverMethod);
+            assertTrue(parsed.isReceiverFunction);
             assertEqual(parsed.paramNames.size(), size_t{2});
             assertEqual(parsed.paramNames[0], std::string("input"));
             assertEqual(parsed.signature.params.size(), size_t{2});
@@ -605,16 +605,16 @@ int main() {
             assertEqual(round->receiverFunctions.size(), size_t{1});
         });
 
-        it("preserves traits and their required methods", []() {
+        it("preserves traits and their required functions", []() {
             ImportedInterfaces ifaces;
             TraitDef trait;
             trait.name = "Comparable";
-            Signature method;
-            method.name = "compare";
-            method.params = {Type::genericLetter(-1)};
-            method.result = Type::named("Ordering");
-            trait.requiredMethods = {method};
-            trait.defaultMethods = {"equals"};
+            Signature function;
+            function.name = "compare";
+            function.params = {Type::genericLetter(-1)};
+            function.result = Type::named("Ordering");
+            trait.requiredFunctions = {function};
+            trait.defaultFunctions = {"equals"};
             ifaces.traits.push_back(trait);
 
             auto bytes = kex::beam::serializeImportedInterfaces(ifaces);
@@ -622,9 +622,9 @@ int main() {
             assertTrue(round.has_value());
             assertEqual(round->traits.size(), size_t{1});
             assertEqual(round->traits.front().name, std::string("Comparable"));
-            assertEqual(round->traits.front().requiredMethods.size(), size_t{1});
-            assertEqual(round->traits.front().defaultMethods.size(), size_t{1});
-            assertEqual(round->traits.front().defaultMethods[0], std::string("equals"));
+            assertEqual(round->traits.front().requiredFunctions.size(), size_t{1});
+            assertEqual(round->traits.front().defaultFunctions.size(), size_t{1});
+            assertEqual(round->traits.front().defaultFunctions[0], std::string("equals"));
         });
 
         it("rejects corrupted or truncated input", []() {

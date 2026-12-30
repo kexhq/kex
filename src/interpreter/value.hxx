@@ -496,12 +496,12 @@ auto rangeElements(const RangeValue& range) -> std::vector<ValuePtr>;
 // million deep (printing, comparing, ordering, hashing it). +what+ names it.
 auto ensureStackFor(const char* what) -> void;
 
-// The method-dispatch type name for a value — the name used for UFCS resolution
+// The function-dispatch type name for a value — the name used for UFCS resolution
 // (e.g. "Integer" for both IntValue/BigIntValue, "Process" for ProcessValue).
 // Separate from typeName() which is for display.
 auto dispatchTypeName(const ValuePtr& v) -> std::string;
 
-// Type names a receiver's methods may also be registered under, most- to
+// Type names a receiver's functions may also be registered under, most- to
 // least-specific (Integer/Float -> Number). Lets `make Number` cover both.
 auto dispatchSupertypes(const std::string& typeName) -> std::vector<std::string>;
 

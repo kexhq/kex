@@ -1,7 +1,7 @@
 # A trait declared inside a module is the module's to name: `Shop.Pricing`
 # from outside, `Pricing` alone where it is in scope. Only top-level traits
 # used to be registered, so either spelling was an "Unknown trait" to the
-# checker, and the qualified one inherited no default methods at run time.
+# checker, and the qualified one inherited no default functions at run time.
 
 module Shop do
   trait Pricing do

@@ -139,7 +139,7 @@ auto Evaluator::registerKexBuiltins() -> void {
     // inspect(value) -> String — the pretty-printed representation, exposed as
     // an intrinsic (not only as a public native) so the prelude can declare it
     // once and BOTH backends resolve the same name. Previously `.inspect` was
-    // interpreter-only and failed with "Undefined method: inspect" on BEAM.
+    // interpreter-only and failed with "Undefined function: inspect" on BEAM.
     defineIntrinsic("Kex.inspect", [](std::vector<ValuePtr> args) -> ValuePtr {
         if (args.empty()) {
             return Value::string("()");

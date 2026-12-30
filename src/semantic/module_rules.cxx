@@ -108,7 +108,7 @@ auto checkUsing(
     const std::vector<std::string>& onlyNames,
     const RuleViolation& report) -> void {
     // An interface does not list every member a module declares (an opt-in
-    // module's `make` methods are its receiver functions only once a package
+    // module's `make` functions are its receiver functions only once a package
     // approves them), so a name counts when the interfaces know it at all: a
     // refusal is then never wrong, and a typo is still caught.
     const auto& owner = module.sourceModule.empty() ? requested : module.sourceModule;
@@ -175,7 +175,7 @@ auto forEachImportedName(
             visit(
                 name, written,
                 {.isMakeFunction = all(
-                     [](const ImportedFunction& function) { return function.isReceiverMethod; }),
+                     [](const ImportedFunction& function) { return function.isReceiverFunction; }),
                  .isType = !all(
                      [](const ImportedFunction& function) { return function.isConstructor; })});
         }

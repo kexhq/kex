@@ -317,7 +317,7 @@ auto anyType(
 
 // Does a type contain an Unknown anywhere? On a signature PARAMETER this
 // marks a contract the checker never learned — the shape-only entries the
-// source-derived interface path records for un-annotated `make` methods,
+// source-derived interface path records for un-annotated `make` functions,
 // where compiled artifacts would supply real types. Type variables are not
 // this: `[A]` is a known, genuinely generic contract.
 auto mentionsUnknown(const TypePtr& type, NullType nullType) -> bool;

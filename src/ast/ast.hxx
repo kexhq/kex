@@ -268,15 +268,15 @@ struct ThisExpr {};
 
 struct TaggedLiteral;
 
-struct MethodCall {
+struct DotCall {
     ExprPtr receiver;
-    std::string method;
+    std::string name;
     std::vector<ExprPtr> args;
     std::vector<std::pair<std::string, ExprPtr>> namedArgs;
     std::optional<ExprPtr> block;
     bool mutating = false; // the ! suffix
     // Whether the source wrote `()`. `Time.midnight` and `Time.midnight()`
-    // are otherwise the same node — a zero-argument MethodCall — and
+    // are otherwise the same node — a zero-argument DotCall — and
     // `Type.of` has to tell a function REFERENCE from a call to it.
     bool parenthesized = false;
     // Full type syntax supplied to `.to(T)` / `.as(T)`. The runtime argument
@@ -288,9 +288,9 @@ struct MethodCall {
     // The literal is kept (without its values, which are the call's second
     // argument) so the compile-time validator can still find and check it.
     std::shared_ptr<const TaggedLiteral> tagged;
-    // Where the method's name is written (the call's own location is past
+    // Where the function's name is written (the call's own location is past
     // it), for tooling that answers for the name.
-    SourceLocation methodLocation = {};
+    SourceLocation nameLocation = {};
     // As FunctionCall::reifiedConstructor, for one written with its module.
     bool reifiedConstructor = false;
 };
@@ -494,19 +494,19 @@ struct Lambda {
     bool namedFunction = false;
 };
 
-// `&.method` / `&.method(args)` — receiver shorthand. Capturing a named
+// `&.function` / `&.function(args)` — receiver shorthand. Capturing a named
 // function or an operator is spelled with `~` (CurryExpr), never `&`.
-// `lambda` is what it means, `{ |__shorthand| __shorthand.method(args) }`,
+// `lambda` is what it means, `{ |__shorthand| __shorthand.function(args) }`,
 // which every pass but reflection reads; the call holds the arguments.
 struct ShorthandLambda {
-    enum class Kind { Method, MethodWithArgs };
+    enum class Kind { Function, FunctionWithArgs };
     Kind kind;
     std::string name;
     ExprPtr lambda;
 };
 
-// The call inside a shorthand's lambda: `__shorthand.method(args)`.
-inline auto shorthandCall(const ShorthandLambda& shorthand) -> const MethodCall&;
+// The call inside a shorthand's lambda: `__shorthand.function(args)`.
+inline auto shorthandCall(const ShorthandLambda& shorthand) -> const DotCall&;
 
 struct SpreadExpr {
     ExprPtr inner;
@@ -615,7 +615,7 @@ struct Expr {
         Identifier,
         UpperIdentifier,
         ThisExpr,
-        MethodCall,
+        DotCall,
         FunctionCall,
         TaggedLiteral,
         RecordConstruction,
@@ -712,7 +712,7 @@ struct FunctionClause {
     // are NOT the same thing: the first is a value binding, the second a
     // nullary function. `compiled do` has to tell them apart, since it
     // evaluates bindings at compile time and leaves functions alone. Same
-    // distinction MethodCall::parenthesized draws on the call side.
+    // distinction DotCall::parenthesized draws on the call side.
     bool hasParamList = false;
     // A constant of a `compiled do` block. It has nobody to hand a failure to:
     // a `.try` that fails in it fails the build (kexhq/kex#1460).
@@ -818,7 +818,7 @@ struct TraitDef {
     // implements them too, and a bound on it has their functions.
     std::vector<std::string> requiredTraits;
     std::vector<SourceLocation> requiredTraitLocations;
-    // required method signatures (TypeAnnotation) and optional default
+    // required function signatures (TypeAnnotation) and optional default
     // implementations (FunctionDef) — mixed order is allowed.
     std::vector<std::variant<std::unique_ptr<TypeAnnotation>, std::unique_ptr<FunctionDef>>> body;
 };
@@ -842,9 +842,9 @@ struct MakeDef {
     // in `Shop.Pricing`), where a reader points at it.
     std::vector<SourceLocation> implementLocations;
     // ExprPtr is only ever produced for a GENERATED `make %name do ... end`,
-    // where the body may hold a driver loop declaring methods
+    // where the body may hold a driver loop declaring functions
     // (`OPS.each do |op| let %op(...) ... end end`). Expansion evaluates those
-    // and replaces them with the methods they declare, so no `make` that
+    // and replaces them with the functions they declare, so no `make` that
     // reaches a backend ever contains one — the ordinary `make Foo do ... end`
     // parser never produces one at all.
     std::vector<std::variant<
@@ -1082,8 +1082,8 @@ inline auto isLocalNullaryFunction(const PatternPtr& pattern, const ExprPtr& val
            !isLocalConstantBind(pattern, value);
 }
 
-inline auto shorthandCall(const ShorthandLambda& shorthand) -> const MethodCall& {
-    return std::get<MethodCall>(std::get<Lambda>(shorthand.lambda->kind).body.front()->kind);
+inline auto shorthandCall(const ShorthandLambda& shorthand) -> const DotCall& {
+    return std::get<DotCall>(std::get<Lambda>(shorthand.lambda->kind).body.front()->kind);
 }
 
 } // namespace kex::ast

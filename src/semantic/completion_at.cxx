@@ -132,7 +132,7 @@ auto scanDotReceiver(const std::string& source, size_t cursor) -> DotReceiver {
     }
     // Where the outermost expression is recorded is decided by how the
     // receiver ENDS: a call or a block at its `(` / `{`, a member of
-    // something by its name (MethodCall::methodLocation). Only the last link says
+    // something by its name (DotCall::nameLocation). Only the last link says
     // this — `a.f(x).g` is the member `g`, not the call `f(x)` met first
     // going back; taking that call, or the chain's start, completed against
     // the wrong link (`layer.biases.` offered Layer's fields).
@@ -207,7 +207,7 @@ auto scanDotReceiver(const std::string& source, size_t cursor) -> DotReceiver {
         }
         // `@size` is one expression and the AST records it starting at the
         // `@`. Stopping at the sigil pointed one byte too far right, so the
-        // recorded type could not be found and every `@field.method` fell back
+        // recorded type could not be found and every `@field.name` fell back
         // to re-analyzing the whole buffer.
         if (i > 0 && source[i - 1] == '@') {
             --i;
@@ -312,7 +312,7 @@ auto checkedReceiver(
             if (candidateOperator) {
                 return !held;
             }
-            const bool candidateCall = std::holds_alternative<ast::MethodCall>(candidate.kind) ||
+            const bool candidateCall = std::holds_alternative<ast::DotCall>(candidate.kind) ||
                                        std::holds_alternative<ast::FunctionCall>(candidate.kind);
             // A receiver written as a plain name is that name, not a chain
             // starting with it: in `"in-order: " + tree.inOrder.to(String)`
@@ -330,7 +330,7 @@ auto checkedReceiver(
                 return !held || !candidateCall;
             }
             // A call over the identifier it starts with.
-            return !held || std::holds_alternative<ast::MethodCall>(candidate.kind) ||
+            return !held || std::holds_alternative<ast::DotCall>(candidate.kind) ||
                    std::holds_alternative<ast::FunctionCall>(candidate.kind);
         };
         for (const auto& [expression, _] : analyzer.typeMap()) {
@@ -410,9 +410,9 @@ auto checkedReceiver(
         const auto [line, column] = positionOf(source, receiver.member);
         for (const auto& [expression, _] : checked->analyzer->typeMap()) {
             if (const auto* call =
-                    expression ? std::get_if<ast::MethodCall>(&expression->kind) : nullptr;
-                call && call->methodLocation.line == line &&
-                call->methodLocation.column == column && expression->location.file == path) {
+                    expression ? std::get_if<ast::DotCall>(&expression->kind) : nullptr;
+                call && call->nameLocation.line == line && call->nameLocation.column == column &&
+                expression->location.file == path) {
                 return CheckedReceiver{std::move(*checked), expression};
             }
         }
@@ -440,7 +440,7 @@ auto checkedReceiver(
     if (receiver.bracketEnd) {
         const auto end = static_cast<int>(receiver.bracketEnd);
         for (const auto& [expression, _] : checked->analyzer->typeMap()) {
-            if (expression && std::holds_alternative<ast::MethodCall>(expression->kind) &&
+            if (expression && std::holds_alternative<ast::DotCall>(expression->kind) &&
                 expression->location.endOffset == end && expression->location.file == path) {
                 return CheckedReceiver{std::move(*checked), expression};
             }
@@ -518,9 +518,9 @@ auto checkedReceiver(
             const auto [line, column] = positionOf(source, lastDot + 1);
             for (const auto& [candidate, _] : checked->analyzer->typeMap()) {
                 if (const auto* call =
-                        candidate ? std::get_if<ast::MethodCall>(&candidate->kind) : nullptr;
-                    call && call->methodLocation.line == line &&
-                    call->methodLocation.column == column && candidate->location.file == path) {
+                        candidate ? std::get_if<ast::DotCall>(&candidate->kind) : nullptr;
+                    call && call->nameLocation.line == line &&
+                    call->nameLocation.column == column && candidate->location.file == path) {
                     expression = candidate;
                     break;
                 }

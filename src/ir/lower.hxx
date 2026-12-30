@@ -35,10 +35,10 @@ auto astNodeName(const std::type_info& type) -> std::string;
 
 // externalModules maps loaded-module short names (e.g. "BinaryTree") to their
 // BEAM atoms (e.g. "Kex.BinaryTree"). Used by the REPL to resolve calls into
-// modules loaded via /load. Each module's exports/methods are in externalExports
+// modules loaded via /load. Each module's exports/functions are in externalExports
 // keyed by "ModuleName.functionName".
 struct ExternalModules {
-    struct TraitMethod {
+    struct TraitFunction {
         std::string name;
         int arity = 1; // receiver plus explicit source parameters
     };
@@ -96,9 +96,9 @@ struct ExternalModules {
     std::unordered_map<std::string, std::vector<ReceiverFunction>> receiverFunctions;
     // External serving type -> module that owns its slots, and their names.
     std::unordered_map<std::string, std::pair<std::string, std::vector<std::string>>> servingSlots;
-    // Trait name -> required method names in declaration order. Dictionaries
+    // Trait name -> required function names in declaration order. Dictionaries
     // use this stable order for their hidden function slots.
-    std::unordered_map<std::string, std::vector<TraitMethod>> traitMethods;
+    std::unordered_map<std::string, std::vector<TraitFunction>> traitFunctions;
 };
 
 // A variant tag declared outside the module being compiled (the prelude, or
@@ -111,7 +111,7 @@ struct ExternalVariantTag {
     // The module holding the type's `make` functions, when it is a unit of
     // this build compiled apart; empty leaves it to this module, which
     // forwards what it lacks to the prelude.
-    std::string methodOwner;
+    std::string functionOwner;
 };
 
 struct ExternalRecordLayout {
@@ -119,8 +119,8 @@ struct ExternalRecordLayout {
     std::vector<std::string> fields;
     // BEAM module that owns the record's field accessors.
     std::string moduleAtom;
-    // As ExternalVariantTag::methodOwner.
-    std::string methodOwner;
+    // As ExternalVariantTag::functionOwner.
+    std::string functionOwner;
     // Each field's default as source text, "" for none, and the module the
     // record is declared in, which a default is read in: a record of a unit
     // compiled apart has no AST here to take them from.
@@ -168,7 +168,7 @@ auto lowerModules(
     -> std::vector<Module>;
 
 // Lower the prelude with per-tier awareness. The full AST is used for the
-// pre-pass (records, types, method owners); items are logically partitioned
+// pre-pass (records, types, function owners); items are logically partitioned
 // into tiers by tierBounds: entry t is the first item of tier t (the tiers
 // the prelude manifest lists), and the last entry is the item count. Currently
 // produces one merged module; future versions will produce one per tier.

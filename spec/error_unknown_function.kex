@@ -1,5 +1,5 @@
 # kex: check-only
-# A method name that exists nowhere is a compile error. Both backends already
+# A function name that exists nowhere is a compile error. Both backends already
 # failed on it at runtime; the checker said "No errors found", which is the
 # worst answer for the most common mistake there is — and the one an editor
 # most needs.
@@ -21,7 +21,7 @@ main do
   IO.printLine(box.doubled)          # a make function — fine
   IO.printLine(box.size)             # a field — fine
   IO.printLine("hi".upperCase)       # the prelude — fine
-  IO.printLine(box.nosuchMethod)
-  IO.printLine("hi".alsoNotAMethod)
+  IO.printLine(box.nosuchFunction)
+  IO.printLine("hi".alsoNotAFunction)
   IO.printLine([1, 2].neitherIsThis)
 end

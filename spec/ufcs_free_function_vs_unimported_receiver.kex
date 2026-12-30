@@ -1,7 +1,7 @@
 # A free function still captures a receiver call when the receiver's type comes
 # from a module that is NOT in the import list.
 #
-# `ufcs_free_function_vs_method.kex` covers the unannotated-parameter case and
+# `ufcs_free_function_vs_make_function.kex` covers the unannotated-parameter case and
 # passes. This is the same defect reached differently: the receiver's type is
 # perfectly well known — it is written out in full — but its module was never
 # `using`-imported, and the free function wins again.
@@ -14,7 +14,7 @@
 # dispatch correctly, which is the whole difference.
 #
 # The boundary is not "is the receiver's type known" — an annotation makes no
-# difference either way — but "does a receiver method own this name for this
+# difference either way — but "does a receiver function own this name for this
 # type". See Lowering::importedFreeFunctionDispatch.
 #
 # This is the shape Rodolfo's spec has, and why it still reads headers through

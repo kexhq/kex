@@ -1,6 +1,6 @@
 # kex: check-only
 # The errors spec/make_generic_shared_parameter.kex is about: a `Qty<Length>`
-# where a `Qty<Time>` receiver's `Qty<D>` goes, for a plain `let` method.
+# where a `Qty<Time>` receiver's `Qty<D>` goes, for a plain `let` function.
 record Time do
 end
 record Length do

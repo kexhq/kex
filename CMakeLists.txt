@@ -238,7 +238,7 @@ add_library(kex_lib
     src/ir/lowering_function.cxx
     src/ir/lowering_helpers.cxx
     src/ir/lowering_make.cxx
-    src/ir/lowering_method_call.cxx
+    src/ir/lowering_dot_call.cxx
     src/ir/lowering_pattern.cxx
     src/ir/lowering_record.cxx
     src/ir/emit_core.cxx

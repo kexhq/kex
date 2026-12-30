@@ -56,7 +56,7 @@ auto Evaluator::registerListBuiltins() -> void {
     });
 
     // A tuple is not a list — its arity is part of its type — so the List
-    // methods do not apply to one. `items` is the explicit conversion, and
+    // functions do not apply to one. `items` is the explicit conversion, and
     // the only way to walk a tuple generically without reaching for
     // `BEAM.erlang.tuple_to_list`.
     defineIntrinsic("Tuple.items", [](std::vector<ValuePtr> args) -> ValuePtr {
@@ -749,7 +749,7 @@ auto Evaluator::registerListBuiltins() -> void {
                 return nullptr;
             }
             const std::vector<ValuePtr> args{like, number};
-            const auto lift = resolveMethodName(like, names::kFromNumberFunction, &args);
+            const auto lift = resolveFunctionName(like, names::kFromNumberFunction, &args);
             return lift == names::kFromNumberFunction ? nullptr : callFunction(lift, args, {}, {});
         };
         if (const auto left = liftedInto(a, b)) {

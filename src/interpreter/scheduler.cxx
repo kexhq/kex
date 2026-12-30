@@ -133,7 +133,7 @@ auto Scheduler::driveUntilFinished(ProcessId target) -> ValuePtr {
                 // Nothing runnable, nothing pending. Usually that is a
                 // process that crashed, leaving whoever waits on its reply
                 // blocked forever — so report the CRASH, which names the
-                // method, the type and the source location, rather than the
+                // function, the type and the source location, rather than the
                 // scheduler's second-order view of it (kexhq/kex#174).
                 if (auto cause = firstProcessError()) {
                     std::rethrow_exception(cause);
@@ -345,7 +345,7 @@ auto Scheduler::runServingHook(
     ValuePtr exit;
     try {
         exit = m_evaluator.callFunction(
-            m_evaluator.resolveMethodName(state, hook, &args), std::move(args), {},
+            m_evaluator.resolveFunctionName(state, hook, &args), std::move(args), {},
             SourceLocation{});
     } catch (...) {
         m_evaluator.m_slotCall = false;
@@ -397,12 +397,12 @@ auto Scheduler::startServer(ValuePtr initialState) -> ProcessId {
                 if (!isCast && !isCall) {
                     continue;
                 }
-                auto* method = std::get_if<StringValue>(&request->elements[isCast ? 1 : 2]->data);
+                auto* function = std::get_if<StringValue>(&request->elements[isCast ? 1 : 2]->data);
                 auto* arguments = std::get_if<ListValue>(&request->elements[isCast ? 2 : 3]->data);
                 auto* ref = isCall ? std::get_if<IntValue>(&request->elements[1]->data) : nullptr;
                 auto* caller =
                     isCall ? std::get_if<ProcessValue>(&request->elements[4]->data) : nullptr;
-                if (!method || !arguments || (isCall && (!ref || !caller))) {
+                if (!function || !arguments || (isCall && (!ref || !caller))) {
                     continue;
                 }
                 const auto answer = [&](ValuePtr result) {
@@ -427,7 +427,7 @@ auto Scheduler::startServer(ValuePtr initialState) -> ProcessId {
                 try {
                     self->m_evaluator.m_slotCall = true;
                     exit = self->m_evaluator.callFunction(
-                        self->m_evaluator.resolveMethodName(state, method->value, &callArgs),
+                        self->m_evaluator.resolveFunctionName(state, function->value, &callArgs),
                         std::move(callArgs), {}, SourceLocation{});
                     self->m_evaluator.m_slotCall = false;
                 } catch (...) {
@@ -514,26 +514,26 @@ auto Scheduler::startServer(ValuePtr initialState) -> ProcessId {
     return id;
 }
 
-auto Scheduler::castServer(ProcessId server, std::string method, std::vector<ValuePtr> args)
+auto Scheduler::castServer(ProcessId server, std::string function, std::vector<ValuePtr> args)
     -> bool {
     return send(
         server, Value::tuple(
-                    {Value::atom("server_cast"), Value::string(std::move(method)),
+                    {Value::atom("server_cast"), Value::string(std::move(function)),
                      Value::list(std::move(args))}));
 }
 
 auto Scheduler::callServer(
     ProcessId server,
-    std::string method,
+    std::string function,
     std::vector<ValuePtr> args,
     std::optional<int64_t> timeoutMs) -> std::optional<ValuePtr> {
     const auto caller = m_current;
     const auto ref = m_nextServerCall++;
     if (!send(
-            server,
-            Value::tuple(
-                {Value::atom("server_call"), Value::integer(ref), Value::string(std::move(method)),
-                 Value::list(std::move(args)), Value::process(caller, this)}))) {
+            server, Value::tuple(
+                        {Value::atom("server_call"), Value::integer(ref),
+                         Value::string(std::move(function)), Value::list(std::move(args)),
+                         Value::process(caller, this)}))) {
         return Value::error(Value::variant("NoProcess", "MessageError"));
     }
     auto it = m_processes.find(caller);
@@ -907,12 +907,12 @@ auto Scheduler::castMessage(ProcessId server, const ValuePtr& message) -> bool {
     if (!record) {
         return false;
     }
-    const auto method = record->fields.find("method");
+    const auto function = record->fields.find("function");
     const auto args = record->fields.find("args");
-    if (method == record->fields.end() || args == record->fields.end()) {
+    if (function == record->fields.end() || args == record->fields.end()) {
         return false;
     }
-    const auto* name = std::get_if<StringValue>(&method->second->data);
+    const auto* name = std::get_if<StringValue>(&function->second->data);
     const auto* list = std::get_if<ListValue>(&args->second->data);
     if (!name || !list) {
         return false;

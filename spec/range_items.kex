@@ -6,7 +6,7 @@ main do
   IO.printLine((3..3).items)
   IO.printLine(('a'..'e').items)
 
-  # The result is a real list — all the list methods work on it.
+  # The result is a real list — all the list functions work on it.
   IO.printLine((1..4).items.reverse)
   IO.printLine((1..4).items.sum)
   IO.printLine((1..10).items.take(3))

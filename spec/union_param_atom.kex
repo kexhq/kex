@@ -6,8 +6,8 @@
 # but only for calls outside `main`. Regression test for both backends.
 
 # NOTE: the field is `slots`, not `items` or `entries`. A user record field
-# whose name matches a prelude method (Range.items, Map.entries) is silently
-# routed to THAT method on BEAM instead of the field, failing at runtime with
+# whose name matches a prelude function (Range.items, Map.entries) is silently
+# routed to THAT function on BEAM instead of the field, failing at runtime with
 # if_clause/badmap — a separate pre-existing bug, avoided here so this spec
 # tests the union parameter it is about.
 record Holder do

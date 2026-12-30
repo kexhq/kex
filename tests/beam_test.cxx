@@ -389,15 +389,15 @@ int main() {
         test::it("round-trips receiver param names (KexI v5)", []() {
             KexiChunk chunk;
             chunk.metadata.moduleAtom = "Kex.Prelude";
-            KexiReceiverFunction method;
-            method.name = "await";
-            method.beamFunction = "await";
-            method.beamArity = 2;
-            method.receiverType = kexiNamed("Task");
-            method.paramTypes = {kexiPrimitive("Integer")};
-            method.paramNames = {"timeout"};
-            method.returnType = kexiUnknown();
-            chunk.typeInterface.receiverFunctions.push_back(std::move(method));
+            KexiReceiverFunction function;
+            function.name = "await";
+            function.beamFunction = "await";
+            function.beamArity = 2;
+            function.receiverType = kexiNamed("Task");
+            function.paramTypes = {kexiPrimitive("Integer")};
+            function.paramNames = {"timeout"};
+            function.returnType = kexiUnknown();
+            chunk.typeInterface.receiverFunctions.push_back(std::move(function));
 
             auto decoded = deserializeKexi(serializeKexi(chunk));
 
@@ -559,7 +559,7 @@ int main() {
             }
         });
 
-        test::it("round-trips methods with receiver types", []() {
+        test::it("round-trips functions with receiver types", []() {
             KexiChunk chunk;
             chunk.metadata.moduleAtom = "Kex.BinaryTree";
             KexiReceiverFunction m;
@@ -670,14 +670,14 @@ int main() {
             undeclared.name = "loose";
             undeclared.returnType = kexiPrimitive("Integer");
             chunk.typeInterface.exports.push_back(std::move(undeclared));
-            KexiReceiverFunction method;
-            method.name = "count";
-            method.beamFunction = "count";
-            method.beamArity = 1;
-            method.receiverType = kexiList(kexiNamed("a"));
-            method.returnType = kexiPrimitive("Integer");
-            method.declaration = {.file = "/work/app.kex", .line = 40, .column = 3};
-            chunk.typeInterface.receiverFunctions.push_back(std::move(method));
+            KexiReceiverFunction function;
+            function.name = "count";
+            function.beamFunction = "count";
+            function.beamArity = 1;
+            function.receiverType = kexiList(kexiNamed("a"));
+            function.returnType = kexiPrimitive("Integer");
+            function.declaration = {.file = "/work/app.kex", .line = 40, .column = 3};
+            chunk.typeInterface.receiverFunctions.push_back(std::move(function));
             chunk.interfaceHash = computeInterfaceHash(chunk);
 
             const auto decoded = deserializeKexi(serializeKexi(chunk));
@@ -1003,13 +1003,13 @@ int main() {
             auto chunk = collectMetadata(program, options);
 
             test::assertEqual(chunk.typeInterface.receiverFunctions.size(), size_t(2));
-            const auto& method = chunk.typeInterface.receiverFunctions[0];
-            test::assertEqual(method.name, std::string("map"));
-            test::assertEqual(method.beamFunction, std::string("map"));
-            test::assertEqual(method.beamArity, 2);
-            test::assertTrue(method.receiverType->kind == KexiType::Constrained);
-            test::assertEqual(method.receiverType->name, std::string("_"));
-            test::assertEqual(method.receiverType->traitName, std::string("Enumerable"));
+            const auto& function = chunk.typeInterface.receiverFunctions[0];
+            test::assertEqual(function.name, std::string("map"));
+            test::assertEqual(function.beamFunction, std::string("map"));
+            test::assertEqual(function.beamArity, 2);
+            test::assertTrue(function.receiverType->kind == KexiType::Constrained);
+            test::assertEqual(function.receiverType->name, std::string("_"));
+            test::assertEqual(function.receiverType->traitName, std::string("Enumerable"));
             test::assertEqual(chunk.metadata.functionOwnership.size(), size_t(1));
             test::assertEqual(chunk.metadata.functionOwnership[0].functionName, std::string("map"));
             test::assertEqual(chunk.metadata.traitDefs.size(), size_t(1));

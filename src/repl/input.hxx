@@ -119,7 +119,7 @@ auto readLine(const std::string& prompt) -> std::pair<std::string, bool>;
 // The line `readLine` will read next, read ahead when the input is a pipe or
 // a script; none from a terminal, whose next line is not typed yet.
 auto peekReplLine() -> std::optional<std::string>;
-// Whether `line` carries on the input before it: a method chain's next link,
+// Whether `line` carries on the input before it: a function chain's next link,
 // `  .map { ... }`, which a file reads as part of the expression above.
 auto replContinuesInput(const std::string& line) -> bool;
 // The body of a pasted `main do ... end`: in the REPL, every input already

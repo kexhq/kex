@@ -1,4 +1,4 @@
-# A trait method called on a parameter typed by the trait reaches the
+# A trait function called on a parameter typed by the trait reaches the
 # implementation of the argument's type, also when that type has type
 # arguments (kexhq/kex#853). With `using FS`, BEAM ran `FS.File.read(handle)`
 # for `h.read` on a `FileHandle<CanRead, CannotWrite>` passed as `Readable`,

@@ -36,17 +36,16 @@ auto findCompileTimeIntrinsic(std::string_view name, std::size_t arity)
 // `Type.returnedBy(f)`: resolved entirely here — a function value carries no
 // signature at runtime. The argument must NAME a function; an overloaded
 // name has no single answer.
-auto TypeChecker::checkTypeReturnedBy(const ast::Expr& expr, const ast::MethodCall& call)
-    -> TypePtr {
+auto TypeChecker::checkTypeReturnedBy(const ast::Expr& expr, const ast::DotCall& call) -> TypePtr {
     const auto& node = call;
     const auto* identifier = std::get_if<ast::Identifier>(&node.args[0]->kind);
     std::string functionName;
     if (identifier) {
         functionName = identifier->name;
-    } else if (const auto* qualified = std::get_if<ast::MethodCall>(&node.args[0]->kind);
+    } else if (const auto* qualified = std::get_if<ast::DotCall>(&node.args[0]->kind);
                qualified && qualified->args.empty() && qualified->receiver) {
         if (auto path = ast::writtenModulePath(*qualified->receiver)) {
-            functionName = kex::mangle::qualify(*path, qualified->method);
+            functionName = kex::mangle::qualify(*path, qualified->name);
         }
     }
     std::vector<Signature> candidates;
@@ -69,7 +68,7 @@ auto TypeChecker::checkTypeReturnedBy(const ast::Expr& expr, const ast::MethodCa
             diag::Code::ReturnedByOverloaded, expr.location,
             {{"name", sourceName(functionName)}, {"signatures", signatures}});
     } else if (auto structured = structuredTypeOf(candidates.front().result)) {
-        if (std::holds_alternative<ast::MethodCall>(node.args[0]->kind)) {
+        if (std::holds_alternative<ast::DotCall>(node.args[0]->kind)) {
             m_decidedCalls[node.args[0].get()] = {CallKind::FunctionReference, functionName};
         }
         m_staticTypeOfCalls[&node] = {std::move(*structured), /*evaluateArgument=*/false};
@@ -85,7 +84,7 @@ auto TypeChecker::checkTypeReturnedBy(const ast::Expr& expr, const ast::MethodCa
 // runtime value at all — the walker died on "Undefined identifier: Hello"
 // while BEAM lowered it to an atom and reported `Atom`. Anything else is an
 // ordinary value: null, and `foldTypeOf` records its checked type.
-auto TypeChecker::checkTypeOf(const ast::Expr& expr, const ast::MethodCall& call) -> TypePtr {
+auto TypeChecker::checkTypeOf(const ast::Expr& expr, const ast::DotCall& call) -> TypePtr {
     (void)expr;
     const auto& node = call;
     if (auto referenced = typeNameReference(*node.args[0])) {
@@ -97,9 +96,9 @@ auto TypeChecker::checkTypeOf(const ast::Expr& expr, const ast::MethodCall& call
     // An imported nullary constructor is also represented by a
     // companion function. `Type.of(Kinds.Red)` asks for the
     // constructor VALUE's ADT, not that function's signature.
-    const auto* constructor = std::get_if<ast::MethodCall>(&node.args[0]->kind);
+    const auto* constructor = std::get_if<ast::DotCall>(&node.args[0]->kind);
     const bool constructorValue =
-        constructor && !constructor->method.empty() && kex::startsUppercase(constructor->method);
+        constructor && !constructor->name.empty() && kex::startsUppercase(constructor->name);
     if (auto signature = constructorValue ? nullptr : namedFunctionSignature(*node.args[0])) {
         StructuredType function;
         function.name = "Function";
@@ -130,8 +129,7 @@ auto TypeChecker::checkTypeOf(const ast::Expr& expr, const ast::MethodCall& call
 // recording over asking the value. A nullary constructor is widened to its
 // ADT (`Red` is a `Colour`).
 auto TypeChecker::foldTypeOf(
-    const ast::Expr& expr, const ast::MethodCall& call, const std::vector<TypePtr>& argTypes)
-    -> void {
+    const ast::Expr& expr, const ast::DotCall& call, const std::vector<TypePtr>& argTypes) -> void {
     (void)expr;
     const auto& node = call;
     // Widen constructor names to their ADT, through containers:
@@ -187,7 +185,7 @@ namespace kex::semantic {
 // started with the atom `Entries` as its state, dying on the first `@field`.
 // Spawning takes the initial state, so say how to write one; the call is then
 // typed by its signature as any other.
-auto TypeChecker::checkProcessSpawn(const ast::Expr& expr, const ast::MethodCall& call) -> TypePtr {
+auto TypeChecker::checkProcessSpawn(const ast::Expr& expr, const ast::DotCall& call) -> TypePtr {
     (void)expr;
     const auto* arg =
         call.args.front() ? std::get_if<ast::UpperIdentifier>(&call.args.front()->kind) : nullptr;
@@ -205,8 +203,7 @@ auto TypeChecker::checkProcessSpawn(const ast::Expr& expr, const ast::MethodCall
 // the call's decision, the owner empty while the state's type is not known
 // (a server with no slots).
 auto TypeChecker::foldProcessSpawn(
-    const ast::Expr& expr, const ast::MethodCall& call, const std::vector<TypePtr>& argTypes)
-    -> void {
+    const ast::Expr& expr, const ast::DotCall& call, const std::vector<TypePtr>& argTypes) -> void {
     (void)call;
     if (argTypes.size() != 1) {
         return;
@@ -220,8 +217,7 @@ auto TypeChecker::foldProcessSpawn(
 // does, so lowering needs X there too. Decided only once X is known; a
 // generic one is the stdlib's own function, which says it cannot start one.
 auto TypeChecker::foldSupervisorRegister(
-    const ast::Expr& expr, const ast::MethodCall& call, const std::vector<TypePtr>& argTypes)
-    -> void {
+    const ast::Expr& expr, const ast::DotCall& call, const std::vector<TypePtr>& argTypes) -> void {
     // The type first; an `as:` or `key:` follows it.
     if (argTypes.empty()) {
         return;
@@ -270,7 +266,7 @@ namespace kex::semantic {
 // display conversion by both backends.
 // A compile-time intrinsic (intrinsics.hxx): an ordinary signature could
 // type it, but not refuse an incompatible representation.
-auto TypeChecker::checkAs(const ast::Expr& expr, const ast::MethodCall& node) -> TypePtr {
+auto TypeChecker::checkAs(const ast::Expr& expr, const ast::DotCall& node) -> TypePtr {
     if (!node.args[0] || !node.namedArgs.empty() || node.block) {
         return nullptr;
     }
@@ -348,7 +344,7 @@ namespace kex::semantic {
 // whichever types a `make` says are), so the test is one per implementor,
 // decided here; both backends test those as a type pattern (`_ : T`) would.
 // It narrows nothing: a `match` with a type pattern does that.
-auto TypeChecker::checkIs(const ast::Expr& expr, const ast::MethodCall& node) -> TypePtr {
+auto TypeChecker::checkIs(const ast::Expr& expr, const ast::DotCall& node) -> TypePtr {
     if (!node.args[0] || !node.namedArgs.empty() || node.block) {
         return nullptr;
     }
@@ -358,10 +354,10 @@ auto TypeChecker::checkIs(const ast::Expr& expr, const ast::MethodCall& node) ->
     std::string written;
     if (const auto* name = std::get_if<ast::UpperIdentifier>(&node.args[0]->kind)) {
         written = name->name;
-    } else if (const auto* path = std::get_if<ast::MethodCall>(&node.args[0]->kind);
+    } else if (const auto* path = std::get_if<ast::DotCall>(&node.args[0]->kind);
                path && path->args.empty() && path->receiver && !path->block) {
         if (const auto scope = ast::writtenModulePath(*path->receiver)) {
-            written = kex::mangle::qualify(*scope, path->method);
+            written = kex::mangle::qualify(*scope, path->name);
         }
     }
     if (written.empty()) {
@@ -450,8 +446,7 @@ auto TypeChecker::moduleThroughImports(
 // `X.module` (#857): the module `X` names, described. `module` is a keyword,
 // so the member is the language's, not a function any module declares, and it
 // follows only a module path: a value has no module.
-auto TypeChecker::checkModuleInfoCall(const ast::Expr& expr, const ast::MethodCall& call)
-    -> TypePtr {
+auto TypeChecker::checkModuleInfoCall(const ast::Expr& expr, const ast::DotCall& call) -> TypePtr {
     const auto written = call.receiver ? ast::writtenModulePath(*call.receiver) : std::nullopt;
     // A module that holds only modules (`Net.HTTP.WebSocket`, its functions in
     // `Net.HTTP.WebSocket.WebSocket`) is one too, though no table may list it
@@ -521,7 +516,7 @@ auto TypeChecker::checkModuleInfoCall(const ast::Expr& expr, const ast::MethodCa
             break;
         }
         m_decidedCalls[segment] = {CallKind::ModuleReference, *path};
-        const auto* inner = std::get_if<ast::MethodCall>(&segment->kind);
+        const auto* inner = std::get_if<ast::DotCall>(&segment->kind);
         segment = inner ? inner->receiver.get() : nullptr;
     }
     m_moduleInfoCalls[&call] = resolved;
@@ -534,12 +529,12 @@ auto TypeChecker::checkModuleInfoCall(const ast::Expr& expr, const ast::MethodCa
 // must be one of `X`'s public functions. The
 // receiver is a `Kex.Module`: written as `X.module`, or a name bound to one.
 // Anything else is no call of this form, and is checked as any other.
-auto TypeChecker::checkSupportsCall(const ast::Expr& expr, const ast::MethodCall& call) -> TypePtr {
+auto TypeChecker::checkSupportsCall(const ast::Expr& expr, const ast::DotCall& call) -> TypePtr {
     if (!call.receiver) {
         return nullptr;
     }
-    const auto* literal = std::get_if<ast::MethodCall>(&call.receiver->kind);
-    const bool literalModule = literal && literal->method == names::kModuleMember;
+    const auto* literal = std::get_if<ast::DotCall>(&call.receiver->kind);
+    const bool literalModule = literal && literal->name == names::kModuleMember;
     if (!literalModule) {
         const auto* identifier = std::get_if<ast::Identifier>(&call.receiver->kind);
         const auto bound = identifier ? lookupVar(identifier->name) : nullptr;
@@ -588,7 +583,7 @@ auto TypeChecker::checkSupportsCall(const ast::Expr& expr, const ast::MethodCall
                            std::any_of(
                                function->second.begin(), function->second.end(),
                                [](const ImportedFunction& f) {
-                                   return !f.isConstructor && !f.isReceiverMethod;
+                                   return !f.isConstructor && !f.isReceiverFunction;
                                });
             }
         }
@@ -714,8 +709,8 @@ auto TypeChecker::declaresConversion(const TypePtr& source, const TypePtr& targe
     if (incomplete && std::holds_alternative<NamedType>(expandTypeAliases(resolve(source))->kind)) {
         return true;
     }
-    if (const auto own = m_methodSignatures.find(kex::names::kConversionFunction);
-        own != m_methodSignatures.end()) {
+    if (const auto own = m_receiverSignatures.find(kex::names::kConversionFunction);
+        own != m_receiverSignatures.end()) {
         candidates.insert(candidates.end(), own->second.begin(), own->second.end());
     }
     // By the name a type value carries: `Optional` and `A?` are one type.

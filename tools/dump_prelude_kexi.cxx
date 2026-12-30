@@ -68,7 +68,7 @@ int main() {
     std::cout << "\n== Trait definitions ==\n";
     for (const auto& t : interfaces.traits) {
         std::cout << "trait " << t.name << "\n";
-        for (const auto& m : t.requiredMethods) {
+        for (const auto& m : t.requiredFunctions) {
             std::cout << "  " << sigStr(m) << (m.isFoul ? " [foul]" : "") << "\n";
         }
     }

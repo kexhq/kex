@@ -22,13 +22,12 @@ auto modulePathOf(const ast::Expr& receiver) -> std::string {
     if (const auto* upper = std::get_if<ast::UpperIdentifier>(&receiver.kind)) {
         return upper->name;
     }
-    if (const auto* call = std::get_if<ast::MethodCall>(&receiver.kind)) {
-        if (call->args.empty() && call->namedArgs.empty() && !call->block &&
-            !call->method.empty() && std::isupper(static_cast<unsigned char>(call->method[0])) &&
-            call->receiver) {
+    if (const auto* call = std::get_if<ast::DotCall>(&receiver.kind)) {
+        if (call->args.empty() && call->namedArgs.empty() && !call->block && !call->name.empty() &&
+            std::isupper(static_cast<unsigned char>(call->name[0])) && call->receiver) {
             auto parent = modulePathOf(*call->receiver);
             if (!parent.empty()) {
-                return parent + "." + call->method;
+                return parent + "." + call->name;
             }
         }
     }
@@ -38,7 +37,7 @@ auto modulePathOf(const ast::Expr& receiver) -> std::string {
 // The intrinsic a call names, as ModuleFunctionInfo::intrinsics writes it:
 // `NetTLS.connect/3` for `Kex.Intrinsic.NetTLS.connect(a, b, c)`,
 // `BEAM.lists.reverse/1` for an interop call; "" for any other call.
-auto intrinsicCalled(const ast::MethodCall& call) -> std::string {
+auto intrinsicCalled(const ast::DotCall& call) -> std::string {
     if (!call.receiver) {
         return {};
     }
@@ -47,15 +46,15 @@ auto intrinsicCalled(const ast::MethodCall& call) -> std::string {
         std::to_string(call.args.size() + call.namedArgs.size() + (call.block ? 1 : 0));
     if (names::isIntrinsicPath(path)) {
         // The backend's name is answered by every backend.
-        if (path == names::kBackendIntrinsic && call.method == names::kBackendFunction) {
+        if (path == names::kBackendIntrinsic && call.name == names::kBackendFunction) {
             return {};
         }
         const auto category = path.substr(path.rfind('.') + 1);
-        return category + "." + call.method + "/" + arity;
+        return category + "." + call.name + "/" + arity;
     }
     if (const auto foreign = ast::writtenForeignPath(*call.receiver);
         foreign.starts_with(names::kForeignRoot + ".")) {
-        return foreign + "." + call.method + "/" + arity;
+        return foreign + "." + call.name + "/" + arity;
     }
     return {};
 }
@@ -63,9 +62,8 @@ auto intrinsicCalled(const ast::MethodCall& call) -> std::string {
 // `match Kex.Intrinsic.Kex.backend() do ... end`: the stdlib's one way of
 // reaching one backend's intrinsics only.
 auto matchesOnBackend(const ast::MatchExpr& match) -> bool {
-    const auto* subject =
-        match.subject ? std::get_if<ast::MethodCall>(&match.subject->kind) : nullptr;
-    return subject && subject->method == names::kBackendFunction && subject->receiver &&
+    const auto* subject = match.subject ? std::get_if<ast::DotCall>(&match.subject->kind) : nullptr;
+    return subject && subject->name == names::kBackendFunction && subject->receiver &&
            modulePathOf(*subject->receiver) == names::kBackendIntrinsic;
 }
 
@@ -169,7 +167,7 @@ auto Analyzer::computeReachedIntrinsics(const ast::Program& program) -> void {
         auto& calls = callees[def];
         std::function<void(const ast::Expr&, const std::string&)> visit =
             [&](const ast::Expr& e, const std::string& condition) {
-                if (const auto* call = std::get_if<ast::MethodCall>(&e.kind)) {
+                if (const auto* call = std::get_if<ast::DotCall>(&e.kind)) {
                     if (auto intrinsic = intrinsicCalled(*call); !intrinsic.empty()) {
                         reached.insert(underCondition(condition, intrinsic));
                     }
@@ -311,7 +309,7 @@ auto Analyzer::collectModuleInfos(const ast::Program& program) -> void {
             if (module != m_importedInterfaces->modules.end()) {
                 for (const auto& [name, overloads] : module->second.exports.get()) {
                     for (const auto& function : overloads) {
-                        if (function.isConstructor || function.isReceiverMethod) {
+                        if (function.isConstructor || function.isReceiverFunction) {
                             continue;
                         }
                         info.functions.push_back(
@@ -440,8 +438,8 @@ auto Analyzer::unsupportedCalls(const ast::Program& program, const BackendTable&
     }
     // The module described by a literal `X.module`, "" for anything else.
     const auto describedModule = [&](const ast::Expr& e) -> std::string {
-        const auto* call = std::get_if<ast::MethodCall>(&e.kind);
-        if (!call || call->method != names::kModuleMember) {
+        const auto* call = std::get_if<ast::DotCall>(&e.kind);
+        if (!call || call->name != names::kModuleMember) {
             return {};
         }
         const auto info = infos.find(call);
@@ -458,7 +456,7 @@ auto Analyzer::unsupportedCalls(const ast::Program& program, const BackendTable&
             covers.insert(covers.end(), right.begin(), right.end());
             return covers;
         }
-        const auto* call = std::get_if<ast::MethodCall>(&e.kind);
+        const auto* call = std::get_if<ast::DotCall>(&e.kind);
         if (!call || !call->receiver) {
             return {};
         }
@@ -466,7 +464,7 @@ auto Analyzer::unsupportedCalls(const ast::Program& program, const BackendTable&
         if (module.empty()) {
             return {};
         }
-        if (call->method == "supported?" && call->args.empty()) {
+        if (call->name == "supported?" && call->args.empty()) {
             return {module};
         }
         if (const auto name = supports.find(call); name != supports.end()) {
@@ -528,8 +526,8 @@ auto Analyzer::unsupportedCalls(const ast::Program& program, const BackendTable&
             std::vector<std::string> reached;
             bool interop = false;
             bool answersResult = false;
-            if (const auto* call = std::get_if<ast::MethodCall>(&e.kind)) {
-                name = call->method;
+            if (const auto* call = std::get_if<ast::DotCall>(&e.kind)) {
+                name = call->name;
                 if (auto intrinsic = intrinsicCalled(*call);
                     intrinsic.starts_with(names::kForeignRoot + ".")) {
                     interop = true;
@@ -626,7 +624,7 @@ auto Analyzer::unsupportedCalls(const ast::Program& program, const BackendTable&
             judgeCall(e, covers);
             if (const auto* node = std::get_if<ast::MatchExpr>(&e.kind); node && node->subject) {
                 examined.insert(node->subject.get());
-            } else if (const auto* call = std::get_if<ast::MethodCall>(&e.kind);
+            } else if (const auto* call = std::get_if<ast::DotCall>(&e.kind);
                        call && call->receiver) {
                 examined.insert(call->receiver.get());
             } else if (const auto* let = std::get_if<ast::LetExpr>(&e.kind); let && let->value) {

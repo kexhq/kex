@@ -97,7 +97,7 @@ auto completionsFor(
         std::string qualifier = prefix.substr(0, dotPos);
         std::string memberPrefix = prefix.substr(dotPos + 1);
         // A typed server exposes the declared slots of its STATE in addition
-        // to Server's own lifecycle methods. Slot identity is indexed
+        // to Server's own lifecycle functions. Slot identity is indexed
         // explicitly so ordinary `make Counter` helpers never leak into the
         // remote protocol completion list.
         std::string servingState;
@@ -106,7 +106,7 @@ auto completionsFor(
         }
         for (const auto& file : files) {
             for (const auto& sym : *file.symbols) {
-                // A record's fields and a make block's methods carry the
+                // A record's fields and a make block's functions carry the
                 // module they were DECLARED in as well as the type they belong
                 // to. They are members of the type, not of the module, so
                 // `Kex.` must not offer `major`/`number`/`tuple` —
@@ -145,7 +145,7 @@ auto completionsFor(
                     }
                 }
             }
-            // Instance methods of a type that came from a COMPILED interface.
+            // Instance functions of a type that came from a COMPILED interface.
             // The branch above offers a module's exports, which covers static
             // members (`Web.Server.new`), but a `make Server do` block inside
             // `module Web` lands in the name-indexed receiver table instead —
@@ -167,7 +167,7 @@ auto completionsFor(
                     // standard-library export carries sourceModule "Prelude",
                     // not "Web". So the last segment is what there is to match
                     // on. Two modules each declaring a `Server` would offer
-                    // each other's methods here — acceptable for a completion
+                    // each other's functions here — acceptable for a completion
                     // list, and the alternative today is offering nothing at
                     // all for any module-qualified type.
                     // The last segment of the type's name, not of its

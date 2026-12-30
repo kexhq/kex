@@ -92,19 +92,20 @@ auto Evaluator::registerIOBuiltins() -> void {
     // that is — a concrete one, the owning ADT's, or the trait's generic make
     // block — is ordinary trait dispatch, so this asks the resolver rather
     // than naming any trait itself.
-    auto protocolText =
-        [this](const ValuePtr& value, const std::string& method, std::vector<ValuePtr> extra = {}) {
-            std::vector<ValuePtr> args{value};
-            args.insert(args.end(), extra.begin(), extra.end());
-            auto target = resolveMethodName(value, method, nullptr);
-            if (m_functionValues.count(target)) {
-                auto rendered = callFunction(target, std::move(args), {}, {});
-                if (auto* text = std::get_if<StringValue>(&rendered->data)) {
-                    return text->value;
-                }
+    auto protocolText = [this](
+                            const ValuePtr& value, const std::string& function,
+                            std::vector<ValuePtr> extra = {}) {
+        std::vector<ValuePtr> args{value};
+        args.insert(args.end(), extra.begin(), extra.end());
+        auto target = resolveFunctionName(value, function, nullptr);
+        if (m_functionValues.count(target)) {
+            auto rendered = callFunction(target, std::move(args), {}, {});
+            if (auto* text = std::get_if<StringValue>(&rendered->data)) {
+                return text->value;
             }
-            return method == "inspectValue" ? value->inspect() : value->toString();
-        };
+        }
+        return function == "inspectValue" ? value->inspect() : value->toString();
+    };
     auto aliasDual = [this](const std::string& alias, const std::string& target) {
         auto value = m_globalEnv->get(target);
         m_globalEnv->define(alias, value);

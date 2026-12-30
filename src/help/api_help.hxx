@@ -24,17 +24,17 @@ auto renderDoc(const std::string& doc) -> std::string;
 // receives the description after it.
 auto tagType(const std::string& text, std::string& rest) -> std::string;
 
-// One thing a caller can write: a function of a module, or a method a `make`
+// One thing a caller can write: a function of a module, or a function a `make`
 // or `trait` block gives a type.
 struct ApiMember {
     std::string name;
     std::string signature; // as declared: `first :> X?`
     // The block that declares it, as written: `make [Number]`. Empty for a
-    // module's own functions and a trait's own methods.
+    // module's and a trait's own functions.
     std::string group;
     std::string doc;
     // The `using` that brings this member in when its owner's does not: a
-    // method an opt-in module adds to a prelude type. Empty otherwise.
+    // function an opt-in module adds to a prelude type. Empty otherwise.
     std::string requiresUsing;
 };
 

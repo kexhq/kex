@@ -375,7 +375,7 @@ int main() {
             assertTrue(!has(r, "File.write"));
             assertTrue(!has(r, "File.open"));
         });
-        it("23. not split (B) — integer methods rewritten with literal prefix", []() {
+        it("23. not split (B) — integer functions rewritten with literal prefix", []() {
             auto db = makePreludeDb();
             auto r = simulate(db, "23.", 0, "23.");
             // Integer make-block functions, prefixed with "23."
@@ -423,7 +423,7 @@ int main() {
         it("offers a module's own members, not its types' fields", []() {
             auto db = makePreludeDb();
             // `Kex` declares the constant VERSION and the record Version.
-            // The record's FIELDS and its make-block methods are members of
+            // The record's FIELDS and its make-block functions are members of
             // Version, not of Kex — they carry the declaring module only
             // incidentally, and used to leak here.
             auto members = simulate(db, "Kex.", 0, "Kex.");

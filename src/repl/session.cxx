@@ -972,7 +972,7 @@ auto BeamReplSession::joinUnits() -> void {
     m_sessionLayouts = loadPreludeRecordLayouts();
     m_sessionVariants = loadPreludeVariantTags();
     addUnitLayouts(
-        m_kexiRegistry, unitMethodOwners(m_kexiRegistry), m_sessionLayouts, m_sessionVariants);
+        m_kexiRegistry, unitFunctionOwners(m_kexiRegistry), m_sessionLayouts, m_sessionVariants);
 }
 
 auto BeamReplSession::loadBeamDirs() -> bool {
@@ -1136,7 +1136,7 @@ auto BeamReplSession::evaluate(
     // `let Just(cart) = Shop.Cart.carts.first` replayed `cart` untyped, so
     // the next input's `cart.id` was dispatched by name at run time, where
     // nothing in the session module answered a field of a record no input had
-    // named ("Undefined method: id", kexhq/kex#575). The names are read back
+    // named ("Undefined function: id", kexhq/kex#575). The names are read back
     // after the binding and checked once more.
     // An annotation's probe is checked as every input is, with the modules
     // loaded from source roots merged in: refused without them, a binding
@@ -1178,7 +1178,7 @@ auto BeamReplSession::evaluate(
         return "  BEAM.erlang.put(:kexrepl" + name + ", " + name + ")\n";
     };
     // Any line can mutate a `var` from an earlier line — by reassigning
-    // it or through a `!` method — so every tracked mutable name is
+    // it or through a `!` function — so every tracked mutable name is
     // written back, not only the one this line binds.
     std::string mutablePuts;
     for (const auto& name : m_mutableBinds) {
@@ -1393,7 +1393,7 @@ auto BeamReplSession::evaluate(
                 // The replayed value comes back from the process dictionary
                 // untyped, so lowering could not see what `pa` holds and
                 // dispatched `pa.get(k)` dynamically by name — where a slot
-                // called `get` lost to every other `get` ("Undefined method:
+                // called `get` lost to every other `get` ("Undefined function:
                 // get for Server") while the checker, which replays the
                 // original source, had accepted it. Carrying the type the
                 // binding was checked at restores the static dispatch a file

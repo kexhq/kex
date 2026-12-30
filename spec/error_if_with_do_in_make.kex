@@ -1,6 +1,6 @@
 # kexhq/kex#165: the `if ... do` mistake inside a `make` block is reported
 # once, at its own line. Recovering from it used to consume the `if`'s `end`
-# as the block's own, dropping every method after it and burying this one
+# as the block's own, dropping every function after it and burying this one
 # mistake under unrelated errors.
 record Box do
   n : Integer

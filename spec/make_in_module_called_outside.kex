@@ -1,5 +1,5 @@
 # A make block for a record declared in a module, written inside that module,
-# serves calls from outside it. #951's check of a registered method that
+# serves calls from outside it. #951's check of a registered function that
 # refuses a call first counted this `getLine` as one, and reported
 # "record `Outer.Tcp.Conn` has no field `getLine`". Found by the metamorphic
 # relation "make target written from its module".

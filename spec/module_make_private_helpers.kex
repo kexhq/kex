@@ -1,6 +1,6 @@
 # A `make` body declared inside a module can reach that module's `private do`
-# helpers, and keeps reaching them when the method is called from OUTSIDE the
-# module. A method's scope names its receiver type, so the module it lives in
+# helpers, and keeps reaching them when the function is called from OUTSIDE the
+# module. A function's scope names its receiver type, so the module it lives in
 # is what decides which private names are visible — not the receiver.
 module Shipping do
   record Parcel do

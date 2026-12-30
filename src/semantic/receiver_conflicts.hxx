@@ -7,7 +7,7 @@
 
 namespace kex::semantic {
 
-// Two definitions of the same method for the SAME receiver type are an
+// Two definitions of the same function for the SAME receiver type are an
 // equally-specific tie, which is a compile error naming both candidates
 // (spec/error_ambiguous_receiver_make.kex). Nothing else can be: declaration
 // form carries no dispatch priority, so there is no rule that picks a winner —
@@ -22,7 +22,7 @@ namespace kex::semantic {
 //   make String do let tag -> String = "make/String" end
 //   "x".tag      # walker: "make/String". BEAM: "free/String".
 //
-// Clauses of ONE method are not a conflict: several `let combine(@Equal, …)` /
+// Clauses of ONE function are not a conflict: several `let combine(@Equal, …)` /
 // `let combine(@Less, …)` in a single `make` block are one definition, and so
 // are arity overloads, which dispatch resolves on argument count.
 //

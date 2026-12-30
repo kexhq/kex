@@ -1,5 +1,5 @@
 # Lowering turns the prelude's `each` and `times` into a fold when their block
-# reassigns an outer variable. It did so for any method SPELLED `each`, so a
+# reassigns an outer variable. It did so for any function SPELLED `each`, so a
 # type's own `each` was folded over the type's value as if it were a list and
 # died with a case_clause on BEAM. Only the calls the checker decided are the
 # prelude's are folded now.

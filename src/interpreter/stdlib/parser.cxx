@@ -72,7 +72,7 @@ auto Evaluator::registerParserBuiltins() -> void {
     }
     for (const auto& tag : {"LitInt",  "LitFloat", "LitString",     "InterpolatedString",
                             "LitBool", "LitAtom",  "Identifier",    "BinaryOp",
-                            "UnaryOp", "Call",     "TaggedLiteral", "MethodCall",
+                            "UnaryOp", "Call",     "TaggedLiteral", "DotCall",
                             "If",      "Match",    "ListLit",       "TupleLit",
                             "Block",   "Lambda",   "Let",           "Var",
                             "Assign",  "Return",   "Spread",        "TrailingIf",

@@ -16,11 +16,11 @@
 
 namespace kex::ir {
 
-// The types a `make` method's symbol and its dispatcher guards are spelled
+// The types a `make` function's symbol and its dispatcher guards are spelled
 // from: its receiver as given, then each parameter's annotation as the
 // checker resolved it (`Any` where none is written).
-auto methodSignatureTypes(
-    const hir::Program& hir, const ast::FunctionDef& method, const std::string& receiver)
+auto functionSignatureTypes(
+    const hir::Program& hir, const ast::FunctionDef& function, const std::string& receiver)
     -> std::vector<std::string>;
 // The identities the checker gives the types a module declares.
 auto ownTypeIdentities(
@@ -54,7 +54,7 @@ struct Lowering {
     // Slots declared to return Void: asynchronous casts, the rule the
     // checker's `isServingCast` applies.
     std::unordered_set<std::string> servingCastSlots;
-    // Serving types whose block declares an `upgrade` method — the hook the
+    // Serving types whose block declares an `upgrade` function — the hook the
     // serving runtime runs on a live state after a hot reload.
     std::set<std::string> servingUpgradeTypes;
     // Serving types whose block declares a `starting` or `stopping` hook, by
@@ -89,8 +89,8 @@ struct Lowering {
     // differently (collectRecord).
     std::unordered_set<std::string> conflictingRecordLayouts;
     // A record or ADT of a unit compiled apart, by name: the module holding
-    // its `make` functions (ExternalRecordLayout::methodOwner).
-    std::unordered_map<std::string, std::string> externalMethodOwners;
+    // its `make` functions (ExternalRecordLayout::functionOwner).
+    std::unordered_map<std::string, std::string> externalFunctionOwners;
     // What `Type.fields` and `Type.constructors` answer with at runtime: each
     // record's fields and each sum type's variants as declared, in order,
     // with their declared types. Ordered maps keep the emitted Core
@@ -128,40 +128,40 @@ struct Lowering {
         int tupleSize;
     };
     std::unordered_map<std::string, std::vector<FieldSlot>> fieldAccessors;
-    // Names that resolve to a local function (top-level fn, make-block method,
+    // Names that resolve to a local function (top-level fn, make-block function,
     // or record field accessor). Only these may use the "UFCS → local apply,
-    // receiver-first" fallback; any other `.method` is an unported builtin and
+    // receiver-first" fallback; any other `.function` is an unported builtin and
     // must error, not silently become a call to a nonexistent function.
-    std::unordered_set<std::string> localMethods;
-    // "name/arity" for every locally defined method, including the receiver.
+    std::unordered_set<std::string> localFunctions;
+    // "name/arity" for every locally defined function, including the receiver.
     // A UFCS call may only take the local path when a local definition exists
     // at that arity — otherwise it emits `apply 'get'/3` for a function that
     // was never defined (the make block only had get/2), which erlc rejects.
-    std::unordered_set<std::string> localMethodArities;
+    std::unordered_set<std::string> localFunctionArities;
     // Field names whose `name/1` in this module is the SYNTHESIZED record
     // accessor rather than a function someone wrote. Such a call never takes
     // a capability context, whatever else the name means at another arity.
     std::unordered_set<std::string> accessorFields;
-    // Every make-block method by name, with the type its block targets and the
+    // Every make-block function by name, with the type its block targets and the
     // module that block is written in. A receiver call that labels arguments
-    // or leaves defaulted ones out places them against the method it binds.
-    // A `make` method, by the identity of the type it is for (`owner`).
-    struct MakeMethod {
+    // or leaves defaulted ones out places them against the function it binds.
+    // A `make` function, by the identity of the type it is for (`owner`).
+    struct MakeFunction {
         std::string owner;
         std::string modulePath;
         const ast::FunctionDef* def;
     };
-    std::unordered_map<std::string, std::vector<MakeMethod>> makeMethods;
-    // Cross-type method-name collisions: a method name → the make-block type
+    std::unordered_map<std::string, std::vector<MakeFunction>> makeFunctions;
+    // Cross-type function-name collisions: a function name → the make-block type
     // names that define it, in order. When more than one type defines the
     // same name, each type's version is emitted mangled (`name/Type`) and a
     // dispatcher under the bare name selects at runtime on the receiver's tag
     // (element 1). Mirrors the string emitter's collision handling.
-    std::unordered_map<std::string, std::vector<std::string>> methodOwners;
+    std::unordered_map<std::string, std::vector<std::string>> makeFunctionOwners;
     // The owners above that are a `make` for a trait (the checker's
     // makeTargetTraitOf), whose dispatcher clause is the trait's fallback.
     std::unordered_set<std::string> traitOwners;
-    std::unordered_set<std::string> collidingMethods;
+    std::unordered_set<std::string> collidingFunctions;
     // Prefix calls and receiver dispatch have distinct symbols even when
     // their source name and arity coincide.
     std::unordered_map<std::string, std::string> freeFunctionSymbols;
@@ -196,7 +196,7 @@ struct Lowering {
     auto separateDictionaryArities(std::vector<FunDef>& functions) -> void;
     // The function of the overload the checker selected for `call`, or "".
     auto selectedOverloadSymbol(const ast::FunctionCall& call) const -> std::string;
-    auto selectedOverloadSymbol(const ast::MethodCall& call) const -> std::string;
+    auto selectedOverloadSymbol(const ast::DotCall& call) const -> std::string;
     auto overloadSymbolOf(const semantic::Signature* selected) const -> std::string;
 
     auto prefixSymbol(const std::string& name) const -> std::string;
@@ -205,7 +205,7 @@ struct Lowering {
     // Same receiver + name + BEAM arity, but distinct checked parameter
     // signatures. These implementations need their full signature in the
     // local symbol rather than the receiver-only collision spelling.
-    std::unordered_set<std::string> argumentOverloadedMethods;
+    std::unordered_set<std::string> argumentOverloadedFunctions;
     // Local overload key -> (emitted exact symbol, receiver-first dispatch
     // types). Operators use this to build a guarded bare-symbol dispatcher;
     // named calls select the exact symbol directly from semantic analysis.
@@ -231,7 +231,7 @@ struct Lowering {
     std::unordered_map<std::string, std::vector<std::string>> sumTypes;
     // What each transparent alias stands for, for the field and constructor
     // Record/make type names (so a namespace call can be recognized as a
-    // static method dispatch, not an unknown module).
+    // static function dispatch, not an unknown module).
     std::unordered_set<std::string> knownTypes;
     // Top-level `let name = expr` bindings become 0-arity functions; a bare
     // reference to one compiles to `apply 'name'/0()`, not a variable.
@@ -301,12 +301,12 @@ struct Lowering {
     // for each.
     std::unordered_map<const ast::FunctionClause*, std::vector<std::pair<std::size_t, std::string>>>
         fnTraitParams;
-    // Names that are real functions in this module (top-level + make methods).
+    // Names that are real functions in this module (top-level + make functions).
     // A call to a name NOT in here is an indirect apply through a variable
     // holding a fun (e.g. a `block` parameter).
     std::unordered_set<std::string> knownFns;
     // "name/arity" for every function DEFINED in this unit, at the arity it is
-    // emitted with — a make method's counts its receiver. `knownFns` is
+    // emitted with — a make function's counts its receiver. `knownFns` is
     // name-only, so it cannot tell a bare call that matches no definition's
     // arity from one that does.
     std::unordered_set<std::string> definedFnArities;
@@ -320,7 +320,7 @@ struct Lowering {
     std::unordered_map<std::string, std::string> localTypeModules;
     // Every module path (empty for the top level) holding a make block for
     // a type, by the same identity. A type declared here with a make block
-    // beside its declaration keeps its methods there even when another
+    // beside its declaration keeps its functions there even when another
     // module of the unit extends it (see ownerModuleFor).
     std::unordered_map<std::string, std::unordered_set<std::string>> makePathsByType;
     // The functions this unit's `make` blocks give each type (inherited trait
@@ -329,7 +329,7 @@ struct Lowering {
     // module's generic function may call.
     std::map<std::pair<std::string, std::string>, std::set<std::string>> makeFunctionPaths;
     std::unordered_set<std::string> traitClaimants;
-    // Bare names of module-scoped free functions acting as receiver methods
+    // Bare names of module-scoped free functions acting as receiver functions
     // for a type their own module declares (see preModuleFn).
     std::unordered_set<std::string> moduleReceiverNames;
     // Current module path while lowering a module body. Nested module-relative
@@ -393,7 +393,7 @@ struct Lowering {
         // A Dictionary's explicit parameter, by position.
         std::size_t parameter = 0;
     };
-    std::unordered_map<std::string, std::vector<ExternalModules::TraitMethod>> traitMethods;
+    std::unordered_map<std::string, std::vector<ExternalModules::TraitFunction>> traitFunctions;
     // ADT/variant type → its tag names (e.g. Optional → {"Just","None"}). Used
     // by the dispatcher to wildcard-match any variant of a type, not just the
     // type name itself (which isn't set as element(1) on any variant value).
@@ -435,16 +435,16 @@ struct Lowering {
     // runtime name (kexhq/kex#623); empty when the call names none.
     auto capabilityDispatchLowered(
         const std::string& capability,
-        const std::string& method,
+        const std::string& function,
         std::vector<ExprPtr> loweredArgs,
         std::vector<Binding>& binds,
         const std::function<ExprPtr(std::vector<ExprPtr>)>& directCall,
         const std::string& overloadKey = {}) -> ExprPtr;
 
     auto isCapabilityModule(const std::string& name) const -> bool;
-    auto checkedCallModule(const ast::MethodCall& n) const -> std::string;
+    auto checkedCallModule(const ast::DotCall& n) const -> std::string;
 
-    auto capabilityInterfaceHas(const std::string& capability, const std::string& method) const
+    auto capabilityInterfaceHas(const std::string& capability, const std::string& function) const
         -> bool;
 
     auto currentContext() -> ExprPtr;
@@ -466,14 +466,15 @@ struct Lowering {
         const semantic::Signature* selected, const std::string& atom, std::vector<ExprPtr>& args)
         -> ExprPtr;
     auto localCallExpr(const std::string& name, std::vector<ExprPtr> args) -> ExprPtr;
-    auto ownsMethod(const std::string& typeName, const std::string& method) const -> bool;
+    auto ownsFunction(const std::string& typeName, const std::string& function) const -> bool;
 
     auto localCall(const std::string& name, std::vector<ExprPtr> args) -> Call;
 
-    auto undefinedMethod(const std::string& method, ExprPtr receiver, const std::string& hint = {})
+    auto
+    undefinedFunction(const std::string& function, ExprPtr receiver, const std::string& hint = {})
         -> ExprPtr;
 
-    auto undefinedMethodOrField(const ast::MethodCall& n, ExprPtr receiver) -> ExprPtr;
+    auto undefinedFunctionOrField(const ast::DotCall& n, ExprPtr receiver) -> ExprPtr;
 
     auto unknownNamedArgument(const std::string& qualified, const std::string& label) -> ExprPtr;
 
@@ -590,49 +591,48 @@ struct Lowering {
         -> bool;
 
     auto
-    nextExtendingModule(const std::string& method, const std::string& typeName, int arity) const
+    nextExtendingModule(const std::string& function, const std::string& typeName, int arity) const
         -> std::string;
 
-    auto makeMethodFor(const ast::MethodCall& n) const -> const MakeMethod*;
+    auto makeFunctionFor(const ast::DotCall& n) const -> const MakeFunction*;
 
-    auto decidedFieldPosition(const ast::MethodCall& n) -> std::optional<int>;
-    auto staticFieldRead(const ast::MethodCall& n) -> ExprPtr;
-    auto staticFieldCall(const ast::MethodCall& n) -> ExprPtr;
+    auto decidedFieldPosition(const ast::DotCall& n) -> std::optional<int>;
+    auto staticFieldRead(const ast::DotCall& n) -> ExprPtr;
+    auto staticFieldCall(const ast::DotCall& n) -> ExprPtr;
 
-    auto typeOwnsStaticFunction(const std::string& type, const std::string& method) const -> bool;
+    auto typeOwnsStaticFunction(const std::string& type, const std::string& function) const -> bool;
 
-    auto selectedMakeMethod(const ast::MethodCall& n) const -> const MakeMethod*;
+    auto selectedMakeFunction(const ast::DotCall& n) const -> const MakeFunction*;
     auto lowerResolvedCall(
-        const ast::MethodCall& n,
+        const ast::DotCall& n,
         const semantic::ResolvedCallTarget& target,
         const std::string& capabilityTarget) -> ExprPtr;
-    auto lowerServerSlotCall(const ast::MethodCall& n, const semantic::ResolvedCallTarget& target)
+    auto lowerServerSlotCall(const ast::DotCall& n, const semantic::ResolvedCallTarget& target)
         -> ExprPtr;
-    auto serverFunctionCall(const ast::MethodCall& n, const std::string& serverType) const -> bool;
-    auto lowerValueReceiverCall(const ast::MethodCall& n) -> ExprPtr;
-    auto lowerRuntimeCall(const ast::MethodCall& n, const std::string& path) -> ExprPtr;
+    auto serverFunctionCall(const ast::DotCall& n, const std::string& serverType) const -> bool;
+    auto lowerValueReceiverCall(const ast::DotCall& n) -> ExprPtr;
+    auto lowerRuntimeCall(const ast::DotCall& n, const std::string& path) -> ExprPtr;
     // A foreign call's result (`call`, the lowered `n`) in the Kex
     // representation of the type the checker gave `site`.
     static auto isRuntimeCall(const hir::Target& target) -> bool;
     auto wrapRuntimeResult(const ast::Expr& site, ExprPtr call) -> ExprPtr;
-    auto lowerConversion(const ast::MethodCall& n, const std::string& target) -> ExprPtr;
+    auto lowerConversion(const ast::DotCall& n, const std::string& target) -> ExprPtr;
     // `x.is?(T)`: x against each of `tested` (comma-separated), as a type
     // pattern tests it.
-    auto lowerTypeTest(const ast::MethodCall& n, const std::string& tested) -> ExprPtr;
-    auto lowerProcessSpawn(const ast::MethodCall& n, const std::string& stateType) -> ExprPtr;
-    auto lowerSupervisorRegister(const ast::MethodCall& n, const std::string& stateType) -> ExprPtr;
+    auto lowerTypeTest(const ast::DotCall& n, const std::string& tested) -> ExprPtr;
+    auto lowerProcessSpawn(const ast::DotCall& n, const std::string& stateType) -> ExprPtr;
+    auto lowerSupervisorRegister(const ast::DotCall& n, const std::string& stateType) -> ExprPtr;
     auto spawnServingCall(ExprPtr state, const std::string& stateType, ExprPtr context) -> ExprPtr;
-    auto lowerTypeOf(const ast::MethodCall& n, const semantic::StaticTypeAnswer& answer) -> ExprPtr;
-    auto lowerTraitDictionaryCall(const ast::MethodCall& n) -> ExprPtr;
-    auto implementorTraitCall(const ast::MethodCall& n) -> ExprPtr;
-    auto thisFieldRead(const ast::MethodCall& n) -> ExprPtr;
+    auto lowerTypeOf(const ast::DotCall& n, const semantic::StaticTypeAnswer& answer) -> ExprPtr;
+    auto lowerTraitDictionaryCall(const ast::DotCall& n) -> ExprPtr;
+    auto implementorTraitCall(const ast::DotCall& n) -> ExprPtr;
+    auto thisFieldRead(const ast::DotCall& n) -> ExprPtr;
     auto lowerModuleFunctionCall(
-        const ast::MethodCall& n, const std::string& module, const std::vector<std::string>& path)
+        const ast::DotCall& n, const std::string& module, const std::vector<std::string>& path)
         -> ExprPtr;
-    auto lowerTypeNamespaceCall(const ast::MethodCall& n, const ast::UpperIdentifier& type)
-        -> ExprPtr;
+    auto lowerTypeNamespaceCall(const ast::DotCall& n, const ast::UpperIdentifier& type) -> ExprPtr;
 
-    auto receiverOwner(const ast::MethodCall& n) const -> std::string;
+    auto receiverOwner(const ast::DotCall& n) const -> std::string;
     // The receiver type's own implementation of a call, where the run-time
     // dispatch cannot reach it (see the definition): which reason applied,
     // and the symbol to call.
@@ -641,32 +641,32 @@ struct Lowering {
         Reason reason = Reason::None;
         std::string symbol;
     };
-    auto ownImplementationOf(const ast::MethodCall& n) const -> OwnImplementation;
-    // Whether `owner`'s own `make` declares `method` foul at `arity`, the
+    auto ownImplementationOf(const ast::DotCall& n) const -> OwnImplementation;
+    // Whether `owner`'s own `make` declares `function` foul at `arity`, the
     // receiver counted: a call to its implementation by name then takes the
     // capability context.
-    auto makeMethodIsFoul(const std::string& owner, const std::string& method, int arity) const
+    auto makeFunctionIsFoul(const std::string& owner, const std::string& function, int arity) const
         -> bool;
     auto ownerNameOf(const std::string& type) const -> std::string;
-    // The symbol a `make` method of `typeName` is emitted under, from its
+    // The symbol a `make` function of `typeName` is emitted under, from its
     // declaration; definitions and the calls the checker bound to it alike.
-    auto makeMethodSymbol(
-        const ast::FunctionDef& method, const std::string& typeName, size_t sourceArity) const
+    auto makeFunctionSymbol(
+        const ast::FunctionDef& function, const std::string& typeName, size_t sourceArity) const
         -> std::string;
-    // The name `owner`'s implementation of `method` is emitted under when
+    // The name `owner`'s implementation of `function` is emitted under when
     // several types define it (`count/List`), or nullopt when it keeps the
     // bare name or an argument-overloaded one. Definitions and direct calls
     // both name it through this, so the two cannot disagree.
     auto collidingImplementationName(
-        const std::string& method, const std::string& owner, size_t sourceArity) const
+        const std::string& function, const std::string& owner, size_t sourceArity) const
         -> std::optional<std::string>;
-    // Whether every clause of `method` binds its parameters by plain name —
+    // Whether every clause of `function` binds its parameters by plain name —
     // none matches on an argument (`to(String)`), so calling its
     // implementation directly means the same as going through the dispatcher.
-    auto takesPlainParameters(const std::string& method, const std::string& owner) const -> bool;
+    auto takesPlainParameters(const std::string& function, const std::string& owner) const -> bool;
 
-    auto placeMethodArguments(
-        const ast::MethodCall& n, const MakeMethod& method, std::vector<Binding>& binds)
+    auto placeFunctionArguments(
+        const ast::DotCall& n, const MakeFunction& function, std::vector<Binding>& binds)
         -> std::vector<ExprPtr>;
 
     auto lowerFunctionCall(const ast::Expr& e, const ast::FunctionCall& n) -> ExprPtr;
@@ -696,15 +696,15 @@ struct Lowering {
 
     static auto modulePath(const ast::Expr& e, std::vector<std::string>& out) -> bool;
 
-    auto lowerMethodCall(const ast::MethodCall& n) -> ExprPtr;
-    auto lowerLetterReceiverCall(const ast::Expr& e, const ast::MethodCall& n) -> ExprPtr;
+    auto lowerDotCall(const ast::DotCall& n) -> ExprPtr;
+    auto lowerLetterReceiverCall(const ast::Expr& e, const ast::DotCall& n) -> ExprPtr;
     auto lowerLetterReceiverCall(
         const ast::Expr& e,
         const std::vector<ast::ExprPtr>& args,
         const std::optional<ast::ExprPtr>& block) -> ExprPtr;
 
-    auto lowerMethodCallImpl(const ast::MethodCall& n) -> ExprPtr;
-    auto lowerMethodCallBody(const ast::MethodCall& n) -> ExprPtr;
+    auto lowerDotCallImpl(const ast::DotCall& n) -> ExprPtr;
+    auto lowerDotCallBody(const ast::DotCall& n) -> ExprPtr;
     // Marks the call `lowered` ends in with the record the checker proved
     // `n`'s receiver is (Call::receiver).
     static auto valueKindOf(const semantic::Type& type) -> ValueKind;
@@ -728,10 +728,10 @@ struct Lowering {
     static auto typesHoldThroughout(const ast::FunctionClause& clause) -> bool;
     static auto forgetProven(Pattern& p) -> void;
     auto noteProvenArgument(const ast::FunctionCall& n, Expr& lowered) -> void;
-    auto noteProvenReceiver(const ast::MethodCall& n, Expr& lowered) -> void;
+    auto noteProvenReceiver(const ast::DotCall& n, Expr& lowered) -> void;
     // A literal `X.module.supports?(:f)` / `X.module.supported?` folded for
     // the BEAM (#856); null for any other call, or when it cannot fold.
-    auto foldModuleCall(const ast::MethodCall& n) -> ExprPtr;
+    auto foldModuleCall(const ast::DotCall& n) -> ExprPtr;
 
     auto lowerRecordConstruction(const ast::Expr& e, const ast::RecordConstruction& n) -> ExprPtr;
     // The record the checker typed `e` as, or "".
@@ -998,7 +998,7 @@ struct Lowering {
         const std::vector<std::string>& mutVars,
         const std::function<ExprPtr()>& armEnd) -> ExprPtr;
 
-    auto lowerMutatingAsValue(const ast::MethodCall& mc) -> ExprPtr;
+    auto lowerMutatingAsValue(const ast::DotCall& mc) -> ExprPtr;
 
     auto lowerAssignmentValue(const ast::AssignExpr& assignment) -> ExprPtr;
 
@@ -1043,7 +1043,7 @@ struct Lowering {
     auto servingAsyncSlot(const std::string& name) const -> bool;
     // `self.after(d).slot(args)`: the message, scheduled through the prelude's
     // `Delayed.deliver`, which goes through `Process.Timers`.
-    auto lowerDelayedSlotCall(const ast::MethodCall& n) -> ExprPtr;
+    auto lowerDelayedSlotCall(const ast::DotCall& n) -> ExprPtr;
     auto slotReturn(ExprPtr value) -> ExprPtr;
     // The last statement of a slot's body, `if` or `match`: each branch leaves
     // the slot itself, so `new` needs no merging after it. Null for any other.
@@ -1085,7 +1085,7 @@ struct Lowering {
 
     // A call the value decides among the providers the checker listed
     // (ResolvedCallTarget::alternatives).
-    auto providerChoice(const ast::MethodCall& n, const semantic::ResolvedCallTarget& target)
+    auto providerChoice(const ast::DotCall& n, const semantic::ResolvedCallTarget& target)
         -> ExprPtr;
 
     auto fieldAccessorDelegate(const std::string& field, bool& blocked) const

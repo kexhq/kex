@@ -642,13 +642,13 @@ int main() {
             assertEqual(beam, std::string("[escaped <script>]\n"));
         });
 
-        it("passes named arguments to an imported make-method", []() {
+        it("passes named arguments to an imported make-function", []() {
             // Lowering places named arguments by the target's parameter
-            // names, and a make-method reached from another compilation unit
+            // names, and a make-function reached from another compilation unit
             // arrived with none: `IR lower: named args to imported function
             // with unknown params: launchOn`. Annotated or not, both forms.
             namespace fs = std::filesystem;
-            char rootTemplate[] = "/tmp/kex_named_make_method_XXXXXX";
+            char rootTemplate[] = "/tmp/kex_named_make_function_XXXXXX";
             const auto root = fs::path(mkdtemp(rootTemplate));
             const auto src = root / "src";
             fs::create_directories(src);
@@ -763,12 +763,12 @@ int main() {
         });
     });
 
-    describe("CLI — method on the wrong receiver", []() {
-        it("names the method and the receiver when it cannot be checked", []() {
-            // The checker rejects this outright (spec/error_method_on_wrong_
+    describe("CLI — function on the wrong receiver", []() {
+        it("names the function and the receiver when it cannot be checked", []() {
+            // The checker rejects this outright (spec/error_function_on_wrong_
             // receiver.kex). With `--no-check` it reaches the runtime, where
             // BEAM used to fall off the end of the generated dispatcher and
-            // raise a bare `if_clause` — no method, no receiver, no location.
+            // raise a bare `if_clause` — no function, no receiver, no location.
             const std::string source = "main do\n"
                                        "  let due = Date.of(2026, 2, 22)\n"
                                        "  IO.printLine(due.iso)\n"
@@ -837,7 +837,7 @@ int main() {
         // An input is checked as the statements that run, so the walker reads
         // the checker's decisions for them as it does for a file: a
         // `Process.Shared` is an erased String at run time, and without them
-        // `site.put` went to String ("Undefined method: put for String").
+        // `site.put` went to String ("Undefined function: put for String").
         // A definition is checked as it is defined; its body runs on those
         // decisions when a later input calls it.
         it("runs a definition's body on the checker's decisions", []() {
@@ -1033,7 +1033,7 @@ int main() {
             assertTrue(out.find(": FileHandle\n") == std::string::npos, out);
         });
 
-        it("does not execute readable methods on a write-only handle", []() {
+        it("does not execute readable functions on a write-only handle", []() {
             auto out = runRepl(
                 "using FS\n"
                 "Mock.FS.File(\"typed.txt\", \"contents\")\n"
@@ -1404,7 +1404,7 @@ int main() {
 
         // Both REPLs complete through the editor's analysis: the receiver is
         // typed from the session's program, not guessed from the line.
-        it("completes a binding's slots and the server's own methods", [entries]() {
+        it("completes a binding's slots and the server's own functions", [entries]() {
             for (const auto& out :
                  {runRepl(entries + "/complete pa.\n"), runBeamRepl(entries + "/complete pa.\n")}) {
                 for (const auto* member :
@@ -1556,7 +1556,7 @@ int main() {
             assertTrue(out.find("Ok(None) : Result<String?, ReadError>") != std::string::npos, out);
         });
 
-        it("does not execute readable methods on a write-only handle", []() {
+        it("does not execute readable functions on a write-only handle", []() {
             auto out = runBeamRepl(
                 "using FS\n"
                 "Mock.FS.File(\"typed.txt\", \"contents\")\n"
@@ -2169,7 +2169,7 @@ int main() {
         it("supports postfix .inspect on BEAM", []() {
             // A top-level prelude function was only registered for UFCS with
             // >= 2 params, so the no-argument postfix form `x.inspect` failed
-            // with "Undefined method: inspect" on BEAM only.
+            // with "Undefined function: inspect" on BEAM only.
             auto beam = runBeamRepl("[1, 2].inspect\n");
             assertTrue(beam.find("undefined function") == std::string::npos, beam);
             assertTrue(beam.find("[1, 2]") != std::string::npos, beam);
@@ -2582,7 +2582,7 @@ int main() {
         // A record a pattern binds from a module under a source root: the
         // name replayed untyped into the next input, which then read its
         // field by name at run time, where nothing answered it ("Undefined
-        // method: id for Shop.Cart.Cart", kexhq/kex#575).
+        // function: id for Shop.Cart.Cart", kexhq/kex#575).
         it("reads a field of a record bound by a pattern in an earlier input", [kex, init]() {
             const auto root = std::filesystem::temp_directory_path() /
                               ("kex_repl_575_" + std::to_string(::getpid()));

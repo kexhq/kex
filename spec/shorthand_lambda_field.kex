@@ -2,7 +2,7 @@
 # dispatches on its argument, and that path used to go straight to UFCS
 # function dispatch — but a plain field has no callable `name/1` to dispatch
 # to, so the walker died with `Undefined function` while BEAM (which reuses
-# the ordinary method-call lowering) read the field fine. Field access has to
+# the ordinary dot call lowering) read the field fine. Field access has to
 # win over dispatch here, the same order `receiver.field` already uses.
 
 record Row do
@@ -14,7 +14,7 @@ make Row do
   let shout -> String = this.title.upperCase
 end
 
-# A field whose name collides with a prelude method.
+# A field whose name collides with a prelude function.
 record Named do
   name : String
 end
@@ -24,10 +24,10 @@ let rs = [Row { title: "a", count: 1 }, Row { title: "bb", count: 2 }]
 IO.printLine(rs.map(&.title))
 IO.printLine(rs.map(&.count))
 
-# A make-block method still dispatches — the field check falls through.
+# A make-block function still dispatches — the field check falls through.
 IO.printLine(rs.map(&.shout))
 
-# Chaining off a field, and a method called on a field's value.
+# Chaining off a field, and a function called on a field's value.
 IO.printLine(rs.map(&.title.upperCase))
 IO.printLine(rs.filter(&.count.even?))
 

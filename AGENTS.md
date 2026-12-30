@@ -67,7 +67,7 @@ make test-wasm    # + runs the interpreter test suite via Node
   - `make format` only touches files git tracks (`git ls-files`), so a new `.cxx`/`.hxx` is skipped until it is `git add`ed: add new files first, then format
   - Run `make format-check` before every commit, and do not push while it reports anything
 - File extensions: `.hxx` (headers), `.cxx` (source)
-- camelCase for function/method names
+- camelCase for function names
 - `m_member` for class members
 - `auto foo() -> ReturnType` trailing return style
 - Namespace: `kex`

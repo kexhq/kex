@@ -727,20 +727,19 @@ public:
                                     namedArguments(node.namedArgs),
                                     optionalExpression(node.block),
                                 });
-                } else if constexpr (std::is_same_v<T, MethodCall>) {
+                } else if constexpr (std::is_same_v<T, DotCall>) {
                     return expressionVariant(
-                        "MethodCall",
-                        {
-                            expressionPtr(node.receiver),
-                            m_builder.string(node.method),
-                            expressionList(node.args),
-                            namedArguments(node.namedArgs),
-                            optionalExpression(node.block),
-                            m_builder.boolean(node.mutating),
-                            m_builder.boolean(node.parenthesized),
-                            node.targetType ? m_builder.just(typeRef(*node.targetType))
-                                            : m_builder.none(),
-                        });
+                        "DotCall", {
+                                       expressionPtr(node.receiver),
+                                       m_builder.string(node.name),
+                                       expressionList(node.args),
+                                       namedArguments(node.namedArgs),
+                                       optionalExpression(node.block),
+                                       m_builder.boolean(node.mutating),
+                                       m_builder.boolean(node.parenthesized),
+                                       node.targetType ? m_builder.just(typeRef(*node.targetType))
+                                                       : m_builder.none(),
+                                   });
                 } else if constexpr (std::is_same_v<T, TaggedLiteral>) {
                     std::vector<Value> parts;
                     for (const auto& part : node.parts) {
@@ -856,7 +855,7 @@ public:
                         {
                             m_builder.string(node.name),
                             expressionList(shorthandCall(node).args),
-                            m_builder.boolean(node.kind == ShorthandLambda::Kind::MethodWithArgs),
+                            m_builder.boolean(node.kind == ShorthandLambda::Kind::FunctionWithArgs),
                         });
                 } else if constexpr (std::is_same_v<T, CurryPlaceholder>) {
                     return expressionVariant("CurryPlaceholder", {});

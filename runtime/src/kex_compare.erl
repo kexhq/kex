@@ -12,7 +12,7 @@
 %% or variant — so this is the two backends agreeing, not a new feature.
 %%
 %% The owning module of a record tag comes from the registry each compiled
-%% unit populates through kex_io:register_method_owners/1. A type with no
+%% unit populates through kex_io:register_function_owners/1. A type with no
 %% `compare` of its own, or one whose comparison does not answer an `Ordering`,
 %% falls back to term order exactly as before.
 -module(kex_compare).
@@ -149,7 +149,7 @@ lifted(Number, Like) when tuple_size(Like) > 0, is_atom(element(1, Like)) ->
 lifted(Number, _) -> Number.
 
 owner(Tag) ->
-    kex_io:lookup(kex_method_owners, Tag).
+    kex_io:lookup(kex_function_owners, Tag).
 
 dispatch(Module, A, B) ->
     case exported(Module, <<"compare">>, A, 2) of

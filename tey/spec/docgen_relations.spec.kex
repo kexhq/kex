@@ -1,12 +1,12 @@
 using Tey.Docgen.Model
 using Tey.Docgen.Extract, only: [pageFor]
-using Tey.Docgen.Relations, only: [build, traitMethods]
+using Tey.Docgen.Relations, only: [build, traitFunctions]
 using Tey.Docgen.Html, only: [pageBodyHtml, variantsHtml]
 using Tey.Docgen.Fragments, only: [sitePath, tocOf]
 using Tey.Docgen.Index, only: [fileHeader]
 
 # The reader-facing rules docgen adds on top of extraction: signatures that
-# name and type every parameter, a type's methods gathered from every file,
+# name and type every parameter, a type's functions gathered from every file,
 # a trait's required/provided split and its implementors, and the page
 # layout that follows from them. Everything here goes through real Kex
 # source, parsed the way `tey docs build` parses it.
@@ -170,7 +170,7 @@ describe("Tey.Docgen.Relations") do
   it("splits a trait into required and provided functions") do
     let model = modelOf([parsePage("walkable.kex", enumerableSource())])
     let entry = Tey.Docgen.Relations.traitEntries(model.pages.first.try.entities).first.try
-    let (required, provided) = traitMethods(model, entry)
+    let (required, provided) = traitFunctions(model, entry)
     Assert.equal(required.map { |f| f.name }, ["reduce"])
     Assert.equal(provided.map { |f| f.name }, ["each", "keep"])
   end
@@ -179,7 +179,7 @@ describe("Tey.Docgen.Relations") do
     let source = "trait Show do\n  show :> String\nend\n\nmake Show do\n  let show = \"?\"\nend"
     let model = modelOf([parsePage("show.kex", source)])
     let entry = Tey.Docgen.Relations.traitEntries(model.pages.first.try.entities).first.try
-    let (required, provided) = traitMethods(model, entry)
+    let (required, provided) = traitFunctions(model, entry)
     Assert.equal(required.count, 0)
     Assert.equal(provided.map { |f| f.name }, ["show"])
   end

@@ -1,0 +1,12 @@
+spec/error_unknown_function.kex:24:34: [KEXET-0101]: Error, undefined function `nosuchFunction` for `Box`
+   |
+24 |   IO.printLine(box.nosuchFunction)
+   |                ^^^^^^^^^^^^^^^^^^
+spec/error_unknown_function.kex:25:37: [KEXET-0101]: Error, undefined function `alsoNotAFunction` for `String`
+   |
+25 |   IO.printLine("hi".alsoNotAFunction)
+   |                ^^^^^^^^^^^^^^^^^^^^^
+spec/error_unknown_function.kex:26:36: [KEXET-0101]: Error, undefined function `neitherIsThis` for `[Integer]`
+   |
+26 |   IO.printLine([1, 2].neitherIsThis)
+   |                ^^^^^^^^^^^^^^^^^^^^

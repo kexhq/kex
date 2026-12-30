@@ -3,7 +3,7 @@
 # error now (decision 7 of docs/typechecker-hm-plan.md), and this tests the
 # backends' dispatch for exactly such a value, which a trait-typed value and
 # an unchecked program still reach.
-# A `foul` make-block method whose name is also a prelude receiver method
+# A `foul` make-block function whose name is also a prelude receiver function
 # (kexhq/kex#143).
 #
 # Every foul function carries a hidden capability context as its last
@@ -16,8 +16,8 @@
 #
 # Capability implementations are foul top to bottom, which is what made this
 # common: `values`, `keys`, `count` and `entries` are all both capability
-# methods and Map methods. The bug needs no capability, though — one foul
-# method is enough, which is what this pins.
+# functions and Map functions. The bug needs no capability, though — one foul
+# function is enough, which is what this pins.
 
 record Bag do
   vars : Map<String, String>
@@ -36,11 +36,11 @@ let opaque(x: Any) -> Any = x
 main do
   let bag = Bag { vars: {"HOME": "/home/kex", "LANG": "C"} }
 
-  # The method itself still wins for its own receiver.
+  # The function itself still wins for its own receiver.
   IO.printLine(bag.count)
   IO.printLine(bag.values.sort.join(","))
 
-  # A receiver the method's clauses reject falls through to the prelude, which
+  # A receiver the function's clauses reject falls through to the prelude, which
   # takes no context.
   IO.printLine(opaque(bag).entries.count)
   IO.printLine([1, 2, 3].count)

@@ -1,6 +1,6 @@
-# A make-block method must not capture receivers of OTHER types.
+# A make-block function must not capture receivers of OTHER types.
 #
-# A method written with an implicit `this` lowers to an unguarded `fun (This)`,
+# A function written with an implicit `this` lowers to an unguarded `fun (This)`,
 # which matches anything. With a single local owner no dispatcher was built, so
 # the bare name bound directly and swallowed every receiver: BEAM printed
 # `box-box` here where the walker printed `a-b` — silently wrong output. An

@@ -1,6 +1,6 @@
 # A `make` block's own type parameter (the `D` of `make Qty<D>`) is the
-# receiver's, per call: a method whose parameter says `Qty<D>` takes only a
-# `Qty` of the receiver's `D`, whether the method is annotated (`:>`) or a
+# receiver's, per call: a function whose parameter says `Qty<D>` takes only a
+# `Qty` of the receiver's `D`, whether the function is annotated (`:>`) or a
 # plain `let`. Both used to wave a `Qty<Length>` through for a `Qty<Time>`
 # receiver; spec/error_make_generic_shared_parameter.kex has the errors.
 record Time do

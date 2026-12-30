@@ -2,7 +2,7 @@
 # walker tried clauses in source order, guessing per clause whether the
 # first argument was the receiver, so `["a", "b"].join` reached `join(sep)`
 # first, took the list itself for `sep`, and failed with "'this' used outside
-# of a method context". `sort` only worked because its nullary clause comes
+# of a function context". `sort` only worked because its nullary clause comes
 # first.
 
 record Tally do

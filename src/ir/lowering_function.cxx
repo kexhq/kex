@@ -1,4 +1,4 @@
-// Function / program methods of Lowering, out of line (see lowering.hxx).
+// The function and program parts of Lowering, out of line (see lowering.hxx).
 #include "lowering.hxx"
 #include "../ast/function_groups.hxx"
 #include "../common/signature_params.hxx"
@@ -153,7 +153,7 @@ auto Lowering::discriminatingType(const std::string& written) const -> bool {
 // Lower a group of same-name FunctionDefs (Kex writes multi-clause
 // functions as separate `let` declarations) into one multi-clause FunDef.
 // implicitThisName: when non-empty, a receiver param of that name is
-// prepended to every clause (make-block methods: `this`).
+// prepended to every clause (make-block functions: `this`).
 auto Lowering::lowerFunctionGroup(
     const std::vector<const ast::FunctionDef*>& group,
     const std::string& implicitThisName,
@@ -190,7 +190,7 @@ auto Lowering::lowerFunctionGroup(
     const bool implicitThisDictionary =
         !makeTrait.empty() &&
         std::none_of(
-            traitMethods.at(makeTrait).begin(), traitMethods.at(makeTrait).end(),
+            traitFunctions.at(makeTrait).begin(), traitFunctions.at(makeTrait).end(),
             [&](const auto& required) { return required.name == group[0]->name; });
     if (implicitThisDictionary) {
         implicits.push_back({ImplicitParameter::Kind::ReceiverDictionary, makeTrait});
@@ -826,7 +826,7 @@ auto Lowering::selectedOverloadSymbol(const ast::FunctionCall& call) const -> st
     return overloadSymbolOf(hir->selectedSignatureOf(call));
 }
 
-auto Lowering::selectedOverloadSymbol(const ast::MethodCall& call) const -> std::string {
+auto Lowering::selectedOverloadSymbol(const ast::DotCall& call) const -> std::string {
     return overloadSymbolOf(hir->selectedSignatureOf(call));
 }
 

@@ -1,4 +1,4 @@
-# A defaulted parameter a method call leaves out — skipped by a label naming a
+# A defaulted parameter a dot call leaves out — skipped by a label naming a
 # later one, or simply not written — takes its declared default on both
 # backends.
 

@@ -89,15 +89,15 @@ int main() {
         it("completes every step of a postfix chain", []() {
             auto program = parse("foo.bar(1)[0]");
             auto& main = std::get<std::unique_ptr<ast::MainBlock>>(program.items[0]);
-            auto& indexCall = std::get<ast::MethodCall>(main->body[0]->kind);
-            auto& methodCall = std::get<ast::MethodCall>(indexCall.receiver->kind);
+            auto& indexCall = std::get<ast::DotCall>(main->body[0]->kind);
+            auto& dotCall = std::get<ast::DotCall>(indexCall.receiver->kind);
 
             assertEqual(indexCall.receiver->location.startOffset, 0);
             assertEqual(indexCall.receiver->location.endOffset, 10);
             assertEqual(main->body[0]->location.startOffset, 0);
             assertEqual(main->body[0]->location.endOffset, 13);
-            assertEqual(methodCall.receiver->location.startOffset, 0);
-            assertEqual(methodCall.receiver->location.endOffset, 3);
+            assertEqual(dotCall.receiver->location.startOffset, 0);
+            assertEqual(dotCall.receiver->location.endOffset, 3);
         });
 
         it("extends spread nodes through their operand", []() {
@@ -132,7 +132,7 @@ int main() {
             auto program = parse(source);
             auto& main = std::get<std::unique_ptr<ast::MainBlock>>(program.items[0]);
             auto& literal = std::get<ast::StringLiteral>(main->body[0]->kind);
-            auto& showCall = std::get<ast::MethodCall>(literal.values[0]->kind);
+            auto& showCall = std::get<ast::DotCall>(literal.values[0]->kind);
             auto& interpolation = *showCall.receiver;
             const auto start = static_cast<int>(source.find("1 + 2"));
 
@@ -357,10 +357,10 @@ int main() {
             // Each interpolation is desugared to a show-protocol call, so the
             // prelude decides how the value renders. The parsed expression is
             // the receiver.
-            auto& first = std::get<ast::MethodCall>(literal.values[0]->kind);
-            auto& second = std::get<ast::MethodCall>(literal.values[1]->kind);
-            assertEqual(first.method, std::string("showValue"));
-            assertEqual(second.method, std::string("showValue"));
+            auto& first = std::get<ast::DotCall>(literal.values[0]->kind);
+            auto& second = std::get<ast::DotCall>(literal.values[1]->kind);
+            assertEqual(first.name, std::string("showValue"));
+            assertEqual(second.name, std::string("showValue"));
             assertTrue(std::holds_alternative<ast::Identifier>(first.receiver->kind));
             assertTrue(std::holds_alternative<ast::BinaryOp>(second.receiver->kind));
         });
@@ -526,12 +526,12 @@ int main() {
         it("parses export declaration options", []() {
             auto program = parse(
                 "module App do\n"
-                "  export Http.Methods, as: Methods, only: [get, (+)]\n"
+                "  export Http.Functions, as: Functions, only: [get, (+)]\n"
                 "end\n");
             auto& mod = std::get<std::unique_ptr<ast::ModuleDef>>(program.items[0]);
             auto& exportDecl = std::get<std::unique_ptr<ast::ExportDecl>>(mod->body[0]);
             assertTrue(exportDecl->alias.has_value());
-            assertEqual(*exportDecl->alias, std::string("Methods"));
+            assertEqual(*exportDecl->alias, std::string("Functions"));
             assertEqual(exportDecl->onlyNames.size(), size_t(2));
             assertEqual(exportDecl->onlyNames[0], std::string("get"));
             assertEqual(exportDecl->onlyNames[1], std::string("+"));
@@ -675,12 +675,12 @@ int main() {
 
         // Regression for #246: `next` is the loop-continue keyword, but the
         // lexer produced that token even in member/name position, where a
-        // loop-continue statement can never appear. A method literally named
+        // loop-continue statement can never appear. A function literally named
         // `next` (a natural name for "advance and yield the next element")
         // failed to parse its declaration, and the parser's error recovery
         // silently dropped every declaration after it out of the `make`
         // block with no diagnostic at all.
-        it("allows 'next' as a method name declared and called in a make block", []() {
+        it("allows 'next' as a function name declared and called in a make block", []() {
             auto program = parse(
                 "make Feed do\n"
                 "  next :> Integer?\n"
@@ -702,7 +702,7 @@ int main() {
                     "end\n"
                     "\n"
                     "let useIt(f) = f.next\n"),
-                "declaring and calling a 'next' method must not be a parse error");
+                "declaring and calling a 'next' function must not be a parse error");
             assertEqual(program.items.size(), size_t{2});
             auto& make = std::get<std::unique_ptr<ast::MakeDef>>(program.items[0]);
             // Both 'next' (contract + let) and 'take' (contract + let) must
@@ -882,8 +882,8 @@ int main() {
         it("allows spawn as a callable member name", []() {
             auto program = parse("main do\n  Process.spawn(1)\nend");
             auto& main = std::get<std::unique_ptr<ast::MainBlock>>(program.items[0]);
-            auto& call = std::get<ast::MethodCall>(main->body[0]->kind);
-            assertEqual(call.method, std::string("spawn"));
+            auto& call = std::get<ast::DotCall>(main->body[0]->kind);
+            assertEqual(call.name, std::string("spawn"));
         });
 
         it("allows spawn as a module function name", []() {
@@ -914,7 +914,7 @@ int main() {
             assertEqual(main->body.size(), size_t(1));
         });
 
-        it("parses method calls", []() {
+        it("parses dot calls", []() {
             auto program = parse("main do\n  let x = list.map(&.name)\nend");
             auto& main = std::get<std::unique_ptr<ast::MainBlock>>(program.items[0]);
             assertEqual(main->body.size(), size_t(1));
@@ -1030,8 +1030,8 @@ int main() {
             assertEqual(assign.path[0], std::string("value"));
             auto& binary = std::get<ast::BinaryOp>(assign.value->kind);
             assertTrue(binary.op == TokenType::Star);
-            auto& fieldRead = std::get<ast::MethodCall>(binary.left->kind);
-            assertEqual(fieldRead.method, std::string("value"));
+            auto& fieldRead = std::get<ast::DotCall>(binary.left->kind);
+            assertEqual(fieldRead.name, std::string("value"));
         });
     });
 
@@ -1242,20 +1242,20 @@ int main() {
             assertEqual(main->body.size(), size_t(1));
         });
 
-        it("parses shorthand method lambda", []() {
+        it("parses shorthand function lambda", []() {
             auto program = parse("main do\n  let x = list.map(&.name)\nend");
             auto& main = std::get<std::unique_ptr<ast::MainBlock>>(program.items[0]);
             assertEqual(main->body.size(), size_t(1));
         });
 
-        it("desugars a chained shorthand method lambda", []() {
+        it("desugars a chained shorthand function lambda", []() {
             auto program = parse(
                 "main do\n"
                 "  let x = (1..10).items.map(&.to(String).or(\"\"))\n"
                 "end\n");
             auto& main = std::get<std::unique_ptr<ast::MainBlock>>(program.items[0]);
             auto& let = std::get<ast::LetExpr>(main->body[0]->kind);
-            auto& map = std::get<ast::MethodCall>(let.value->kind);
+            auto& map = std::get<ast::DotCall>(let.value->kind);
             assertTrue(std::holds_alternative<ast::Lambda>(map.args[0]->kind));
         });
 
@@ -1282,7 +1282,7 @@ int main() {
         it("parses tuple block parameters beside names and nested", []() {
             auto program = parse("main do\n  xs.reduce(0) { |acc, (a, (b, _)), (c, d)| acc }\nend");
             auto& main = std::get<std::unique_ptr<ast::MainBlock>>(program.items[0]);
-            auto& call = std::get<ast::MethodCall>(main->body[0]->kind);
+            auto& call = std::get<ast::DotCall>(main->body[0]->kind);
             const auto& block = call.block ? *call.block : call.args.back();
             auto& lambda = std::get<ast::Lambda>(block->kind);
             assertEqual(lambda.params.size(), size_t(3));
@@ -1303,7 +1303,7 @@ int main() {
                   "end\nend"}) {
                 auto program = parse(source);
                 auto& main = std::get<std::unique_ptr<ast::MainBlock>>(program.items[0]);
-                auto& call = std::get<ast::MethodCall>(main->body[0]->kind);
+                auto& call = std::get<ast::DotCall>(main->body[0]->kind);
                 const auto& block = call.block ? *call.block : call.args.back();
                 auto& lambda = std::get<ast::Lambda>(block->kind);
                 assertEqual(lambda.params.size(), size_t(3));
@@ -1382,7 +1382,7 @@ int main() {
             auto program = parse("main do\n  let x = list.each(~IO.printLine)\nend");
             auto& main = std::get<std::unique_ptr<ast::MainBlock>>(program.items[0]);
             auto& let = std::get<ast::LetExpr>(main->body[0]->kind);
-            auto& each = std::get<ast::MethodCall>(let.value->kind);
+            auto& each = std::get<ast::DotCall>(let.value->kind);
             auto& curry = std::get<ast::CurryExpr>(each.args[0]->kind);
             assertEqual(curry.module, std::string("IO"));
             assertEqual(curry.name, std::string("printLine"));
@@ -1392,7 +1392,7 @@ int main() {
             auto program = parse("main do\n  let x = list.map(~Outer.Inner.Deep.shout)\nend");
             auto& main = std::get<std::unique_ptr<ast::MainBlock>>(program.items[0]);
             auto& let = std::get<ast::LetExpr>(main->body[0]->kind);
-            auto& map = std::get<ast::MethodCall>(let.value->kind);
+            auto& map = std::get<ast::DotCall>(let.value->kind);
             auto& curry = std::get<ast::CurryExpr>(map.args[0]->kind);
             assertEqual(curry.module, std::string("Outer.Inner.Deep"));
             assertEqual(curry.name, std::string("shout"));
@@ -1934,7 +1934,7 @@ int main() {
     });
 
     describe("Parser — Qualified paren-less calls", []() {
-        auto firstCall = [](const ast::Program& program) -> const ast::MethodCall* {
+        auto firstCall = [](const ast::Program& program) -> const ast::DotCall* {
             if (program.items.empty()) {
                 return nullptr;
             }
@@ -1942,7 +1942,7 @@ int main() {
             if (!main || (*main)->body.empty()) {
                 return nullptr;
             }
-            return std::get_if<ast::MethodCall>(&(*main)->body[0]->kind);
+            return std::get_if<ast::DotCall>(&(*main)->body[0]->kind);
         };
 
         it("takes bare arguments before a do block", [firstCall]() {
@@ -1955,7 +1955,7 @@ int main() {
             if (!call) {
                 return;
             }
-            assertEqual(call->method, std::string("define"));
+            assertEqual(call->name, std::string("define"));
             assertEqual(call->args.size(), size_t(1));
             assertEqual(call->namedArgs.size(), size_t(1));
             assertEqual(call->namedArgs[0].first, std::string("follows"));

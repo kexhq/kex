@@ -17,14 +17,14 @@ namespace kex::semantic {
 // which module a path names, which import origin wins a name.
 namespace resolve_core {
 
-// `receiverMethod` marks an origin that came from a `make T do` block.
+// `receiverFunction` marks an origin that came from a `make T do` block.
 // Such a name is reached through a typed receiver (`bag.get(k)`), never
 // as a bare call, so it does not compete for the bare name and two
 // modules that each spell it differently are not ambiguous.
 struct ImportOrigin {
     std::string module;
     bool explicitImport = false;
-    bool receiverMethod = false;
+    bool receiverFunction = false;
 };
 using ImportScope = std::unordered_map<std::string, ImportOrigin>;
 
@@ -39,7 +39,7 @@ auto resolveModulePathIn(
 // Merge one imported name into the scope stack per the `using` rules,
 // creating the current scope when the stack is empty. A same-module
 // re-import changes nothing; across modules, a bare name beats a
-// receiver method, an explicit (`only:`) import beats a whole-module
+// receiver function, an explicit (`only:`) import beats a whole-module
 // one, and two bare claims are ambiguous. `proceed` false means the
 // caller binds nothing locally (a standing explicit import keeps the
 // name, or the ambiguity error below fires instead).
@@ -117,7 +117,7 @@ auto matchSuffix(const Map& candidates, const std::string& suffix) -> SuffixMatc
 }
 
 // Devirtualization spelling. The BEAM emitter mangles a
-// colliding make-block method as `name/Type`, but the interface only
+// colliding make-block function as `name/Type`, but the interface only
 // carries the plain dispatcher name. The consumer re-derives the
 // mangled spelling when it can PROVE the definition exists from
 // interface-visible facts; anything unprovable keeps the dispatcher.

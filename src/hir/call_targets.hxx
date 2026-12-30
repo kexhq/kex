@@ -1,6 +1,6 @@
 #pragma once
 // What semantic analysis decided about each call site. The checker records an answer for some calls only — imported
-// method calls get a full ResolvedCallTarget, overloaded ones a selected
+// dot calls get a full ResolvedCallTarget, overloaded ones a selected
 // Signature — and lowering and the walker re-derive the rest, three times
 // over. This lists every call site with what (if anything) was decided, so
 // the gap is measured; HIR call nodes carry the same Target once sema decides
@@ -24,8 +24,8 @@ enum class TargetKind {
     FieldRead,
     // A module named as a value or a path segment (`FS.File`).
     ModuleReference,
-    // A method a trait-typed receiver has through the trait.
-    TraitMethod,
+    // A function a trait-typed receiver has through the trait.
+    TraitFunction,
     // A function value bound in scope, called (`f(x)`, `block(x)`).
     ValueCall,
     // Looked up on the receiver at run time: its type is not known.
@@ -39,13 +39,13 @@ enum class TargetKind {
     // A binary operator a type overloads (`a + b` on a `make` block's `+`):
     // owner is the left operand's type, as the checker printed it.
     Operator,
-    // A method the receiver's own type answers (owner: the type).
-    OwnMethod,
+    // A function the receiver's own type answers (owner: the type).
+    MakeFunction,
     // A function of the receiver type's home module, by UFCS (owner: its
     // qualified name).
     ModuleFunction,
     // Answered only by a `make` of a module not in scope here (owner: that
-    // module): an undefined method on every backend.
+    // module): an undefined function on every backend.
     Hidden,
     // A backend function called through `BEAM.` (owner: its path).
     Foreign,
@@ -73,10 +73,10 @@ struct CallSite {
 
 inline constexpr TargetKind kTargetKinds[] = {
     TargetKind::Imported,      TargetKind::Selected,        TargetKind::Constructor,
-    TargetKind::FieldRead,     TargetKind::ModuleReference, TargetKind::TraitMethod,
+    TargetKind::FieldRead,     TargetKind::ModuleReference, TargetKind::TraitFunction,
     TargetKind::ValueCall,     TargetKind::Dispatch,        TargetKind::Conversion,
     TargetKind::TypeReference, TargetKind::Builtin,         TargetKind::Operator,
-    TargetKind::OwnMethod,     TargetKind::ModuleFunction,  TargetKind::Hidden,
+    TargetKind::MakeFunction,  TargetKind::ModuleFunction,  TargetKind::Hidden,
     TargetKind::Foreign,       TargetKind::Intrinsic,       TargetKind::FunctionReference,
     TargetKind::TypeTest,      TargetKind::Undecided,
 };

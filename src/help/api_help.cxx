@@ -152,7 +152,7 @@ auto summaryOf(const std::string& doc) -> std::string {
 }
 
 // The name a `make` target is looked up under. `[X]`, `[Number]` and `[[Y]]`
-// are all blocks of methods on a list, and `kex -s List` must find the three.
+// are all blocks of functions on a list, and `kex -s List` must find the three.
 auto ownerNameOf(const ast::TypeExpr& target) -> std::string {
     return std::visit(
         [&](const auto& node) -> std::string {
@@ -192,7 +192,7 @@ auto signatureOf(const ast::TypeAnnotation& annotation) -> std::string {
 // spelled as the signature line it could have been given instead, so one
 // listing reads one way. Falls back to the `let` spelling when a parameter
 // has no type to put in that line.
-auto signatureOf(const ast::FunctionDef& function, bool isMethod) -> std::string {
+auto signatureOf(const ast::FunctionDef& function, bool receiverFirst) -> std::string {
     std::string result = function.isFoul ? "foul " : "";
     if (function.clauses.empty()) {
         return result + function.name;
@@ -226,7 +226,7 @@ auto signatureOf(const ast::FunctionDef& function, bool isMethod) -> std::string
         }
         return result;
     }
-    result += function.name + (isMethod ? " :> " : " : ");
+    result += function.name + (receiverFirst ? " :> " : " : ");
     for (const auto& param : clause.params) {
         const auto& type = **param.type;
         const bool isFunction =
@@ -262,7 +262,7 @@ public:
     }
 
     // Members this source added, as owner and position. A source may add
-    // methods to an owner it does not declare (`make Integer` in a units
+    // functions to an owner it does not declare (`make Integer` in a units
     // module), and those need this source's `using` though the owner does not.
     auto added() const -> const std::vector<std::pair<std::string, size_t>>& {
         return m_added;
@@ -394,12 +394,12 @@ private:
         const ast::FunctionDef& function,
         ApiOwner& into,
         const std::string& group,
-        bool isMethod,
+        bool receiverFirst,
         const std::set<std::string>& annotated) -> void {
         if (annotated.count(function.name)) {
             return;
         }
-        auto signature = signatureOf(function, isMethod);
+        auto signature = signatureOf(function, receiverFirst);
         // Clauses of one function, `let f(0)` then `let f(n)`, are one entry.
         for (const auto& member : into.members) {
             if (member.group == group && member.signature == signature) {
@@ -416,9 +416,9 @@ private:
                 {}});
     }
 
-    // The body of a `make` or a `trait`: every member is a method of `into`.
+    // The body of a `make` or a `trait`: every member is a function of `into`.
     template <typename Items>
-    auto addMethods(
+    auto addFunctions(
         const Items& items,
         ApiOwner& into,
         const std::string& group,
@@ -433,7 +433,7 @@ private:
                         addMember(*ptr, into, group, true, annotated);
                     } else if constexpr (std::is_same_v<T, ast::VisibilityBlock>) {
                         if (ptr->isPublic) {
-                            addMethods(ptr->items, into, group, annotated);
+                            addFunctions(ptr->items, into, group, annotated);
                         }
                     }
                 },
@@ -508,7 +508,7 @@ private:
                 into.traits.push_back(required);
             }
         }
-        addMethods(trait.body, into, "", annotated);
+        addFunctions(trait.body, into, "", annotated);
     }
 
     auto collect(const ast::MakeDef& make, const Scope& scope) -> void {
@@ -529,7 +529,7 @@ private:
         const auto group = "make " + ast::typeText(*make.target);
         std::set<std::string> annotated;
         noteAnnotated(make.body, annotated);
-        addMethods(make.body, into, group, annotated);
+        addFunctions(make.body, into, group, annotated);
     }
 
     // Everything else a source may hold — function bodies, `using`, `main`,
@@ -1010,7 +1010,7 @@ auto ApiIndex::printOwner(const ApiOwner& owner, std::ostream& out) const -> voi
     }
 
     // What the type's traits add is callable on it exactly like its own
-    // methods, and is where `map` and `filter` live.
+    // functions, and is where `map` and `filter` live.
     for (const auto& traitName : traitsWithRequired(owner)) {
         const auto* trait = traitOwner(traitName);
         if (!trait) {

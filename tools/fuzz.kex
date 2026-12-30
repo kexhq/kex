@@ -973,7 +973,7 @@ let targetedCases() -> [String] do
   # Static calls on a structural type alias root: `List.first(x)` worked
   # on the walker (namespace dispatch) but BEAM rejected it, first in the
   # check ("Unknown module `List`") and then in lowering ("Undefined
-  # method: first for List"), because the compile path never learned
+  # function: first for List"), because the compile path never learned
   # top-level or structural aliases (risk #1). The second pins
   # top-level `using M do ... end` bodies, which BEAM dropped while
   # the walker ran them. The third pins a `when` guard

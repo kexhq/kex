@@ -1,5 +1,5 @@
-# Only a NAME can head a FunctionCall (`f(x)`) or a receiver.method a
-# MethodCall — neither has a slot for "the callee is this whole expression"
+# Only a NAME can head a FunctionCall (`f(x)`) or a receiver.function a
+# DotCall — neither has a slot for "the callee is this whole expression"
 # — so `g(~id)(10)` used to leave the trailing `(10)` an orphaned, silently
 # accepted top-level expression instead of applying it to g(~id)'s result
 # (kexhq/kex#366's own repro, once its arity-declaration half was fixed).
@@ -22,7 +22,7 @@ main do
   IO.printLine("${check(~mk)}")
   IO.printLine("${check(~mk)}")
 
-  # three levels of chaining, and a method call landing on the final result
+  # three levels of chaining, and a dot call landing on the final result
   IO.printLine("${level1(1)(2)(3)}")
   IO.printLine("${level1(1)(2)(3).even?}")
 
