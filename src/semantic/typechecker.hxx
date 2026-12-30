@@ -9,6 +9,7 @@
 #include "traits.hxx"
 #include "type_test.hxx"
 #include "value_test.hxx"
+#include "constructors.hxx"
 #include "types.hxx"
 #include "undefined_codes.hxx"
 #include <algorithm>
@@ -597,7 +598,9 @@ private:
     // match exhaustiveness checking. Populated in a pass over the whole
     // program before any function body is checked, so forward references
     // work the same way `m_globals` already does.
-    auto registerAdt(const ast::TypeDef& def, const std::string& modulePath = "") -> void;
+    auto
+    registerAdt(const ast::TypeDef& def, const std::string& modulePath = "", bool isPublic = true)
+        -> void;
     // Refuses `name`, a constructor `def` declares, when it is one of the prelude's
     // `Optional` or `Result`: the ones `T?`, `or!` and `.try` build and match.
     auto reportReservedConstructor(
@@ -820,9 +823,7 @@ private:
     // How many values `adt`'s own constructor `name` takes.
     auto constructorArityOf(const std::string& adt, const std::string& name) const
         -> std::optional<std::size_t>;
-    auto spellingHasSeveralArities(const std::string& name) const -> bool;
     struct ModuleConstructor;
-    auto enclosingModuleConstructor(const std::string& name) const -> const ModuleConstructor*;
     auto variantType(const TypePtr& result, const std::string& name) const -> TypePtr;
     // Whether a free function is this module's own, or an enclosing one's.
     auto ownFreeFunction(const Signature& signature) const -> bool;
@@ -2053,17 +2054,10 @@ private:
     // Source module identities declared by the current compilation unit.
     // Local modules take precedence over package interfaces with the same name.
     std::unordered_set<std::string> m_localModules;
-    struct ModuleConstructor {
-        std::string typeName;
-        size_t arity = 0;
-        bool isPublic = true;
-        // From an imported interface: it is that module's exported function.
-        bool imported = false;
-    };
-    std::unordered_map<std::string, std::unordered_map<std::string, ModuleConstructor>>
-        m_moduleConstructors;
+    // Every constructor in reach of the program, and what a bare one means.
+    ConstructorTable m_constructors;
 
-    // typeName -> constructor names; constructorName -> owning typeName.
+    // typeName -> constructor names.
     std::unordered_map<std::string, std::vector<std::string>> m_adtVariants;
     // Where a sum type of this program is declared, by identity: what a
     // diagnostic about the type points back at (kexhq/kex#719).
@@ -2089,7 +2083,6 @@ private:
     std::vector<std::pair<ClauseCoverageKey, const ast::FunctionDef*>> m_clauseCoverageDefs;
     std::unordered_map<const ast::FunctionDef*, std::vector<TypePtr>> m_clauseParamTypes;
     std::map<ClauseCoverageKey, std::set<ClauseCoverageSite>> m_clauseCoverageSites;
-    std::unordered_map<std::string, std::string> m_adtOfConstructor;
     // The program's own top-level types whose names a prelude type also has,
     // and the constructors of those that are variant types: their values
     // carry NamedType::shadowsPrelude.
@@ -2119,55 +2112,9 @@ private:
     static auto preludeRecordKey(const std::string& name) -> std::string {
         return "<prelude>." + name;
     }
-    // Every imported ADT that declares a constructor spelling. The maps above
-    // drop a spelling two ADTs share (`Timeout` is Process.MessageError's and
-    // Net.NetErrorKind's); this keeps them all, for resolution by scope.
-    struct ConstructorOwner {
-        std::string adt;
-        size_t arity = 0;
-        bool generic = false;
-        // The module declaring `adt`, "" at top level.
-        std::string module;
-    };
-    std::unordered_map<std::string, std::vector<ConstructorOwner>> m_constructorOwners;
     // How many type parameters this program's records and sum types declare,
     // by identity: `Box<A, B>` written for a `record Box<A>` is refused.
     std::unordered_map<std::string, std::size_t> m_declaredTypeArity;
-    // What applying a constructor produces. `slots[i]` is the index of the
-    // ADT type parameter the i-th payload IS (`Just(X)` → slot 0), or -1 when
-    // the payload is some other type expression and tells us nothing about
-    // the type arguments.
-    struct ConstructorResult {
-        std::string adtName;
-        std::size_t typeParamCount = 0;
-        std::vector<int> slots;
-        // The payload types as DECLARED (`Boxed(Box)` -> [Box]). `slots` only
-        // says which payloads are type parameters; a payload naming a concrete
-        // type was previously discarded, so destructuring it in a pattern gave
-        // the binding a fresh variable and nothing knew `b` was a Box.
-        std::vector<TypePtr> payloadTypes;
-        // The same payloads as WRITTEN, and the module that declared them. A
-        // sum type is registered before its module's records are, so a
-        // payload naming one of them (`RecordDecl(RecordEntry)`) resolved to
-        // the bare, unqualified name; a pattern binding re-resolves it here,
-        // in the declaring module, once every declaration is known.
-        std::vector<const ast::TypeExpr*> payloadExprs;
-        // The ADT's parameters as written, in order: parameter `i` is the
-        // letter -(i + 1) in what declaredPayload answers.
-        std::vector<std::string> typeParams;
-        std::string modulePath;
-        // The `using`s in force where it is declared, which the payloads as
-        // written are read with.
-        std::vector<ImportSelection> imports;
-        // Declared in this program, so `payloadExprs` holds every payload.
-        bool declaredHere = false;
-    };
-    std::unordered_map<std::string, ConstructorResult> m_constructorResult;
-    // The keys of this program's own above, in source order.
-    std::vector<std::string> m_declaredConstructors;
-    // Payload count per ADT constructor (`Just` -> 1, `None` -> 0), used to
-    // reject a pattern that destructures the wrong number of values.
-    std::unordered_map<std::string, size_t> m_constructorArity;
     std::vector<PatternBinding> m_patternBindings;
     std::vector<RecordKey> m_recordKeys;
     std::unordered_map<const ast::Expr*, OptionalField> m_optionalFields;
@@ -2269,15 +2216,18 @@ private:
     // A name that is itself a declared type is that type, never a constructor
     // singleton that happens to share its spelling.
     auto constructorOwner(const NamedType& named) const -> const std::string*;
-    // The one ADT a shared constructor spelling means from here: declared by
-    // an enclosing module, an imported one, or an automatically imported
-    // one. Nullptr when none or several are visible.
-    auto scopedConstructorOwner(const std::string& name) const -> const ConstructorOwner*;
     // `scope`: a module the call names (`Model.RecordDecl(entry)`), looked in
     // first; otherwise the enclosing modules, innermost first.
     // The constructor `name` resolves to there, by the same rules.
-    auto constructorInfo(const std::string& name, const std::string& scope = {}) const
-        -> const ConstructorResult*;
+    // `values`: how many it is given, which picks among several.
+    auto constructorInfo(
+        const std::string& name,
+        const std::string& scope = {},
+        std::optional<std::size_t> values = std::nullopt) const -> const Constructor*;
+    // What the bare `name` means here (ConstructorTable::resolve).
+    auto resolveConstructor(
+        const std::string& name, std::optional<std::size_t> values = std::nullopt) const
+        -> ResolvedConstructor;
     auto constructorResultType(
         const std::string& name,
         const std::vector<TypePtr>& argTypes,
@@ -2287,10 +2237,9 @@ private:
     // registered before them.
     // The constructor `name` of the type `adt`, whatever others share its
     // spelling.
-    auto constructorOf(const std::string& adt, const std::string& name) const
-        -> const ConstructorResult*;
+    auto constructorOf(const std::string& adt, const std::string& name) const -> const Constructor*;
     auto settleConstructorPayloads() -> void;
-    auto declaredPayload(const ConstructorResult& info, std::size_t i) -> TypePtr;
+    auto declaredPayload(const Constructor& info, std::size_t i) -> TypePtr;
     // Errors when a constructor is applied to the wrong number of payloads
     // (`Broken(5)` for a nullary `Broken`).
     // The first argument of a call to `sig` that disagrees with what earlier
@@ -2331,7 +2280,6 @@ private:
     // written with its module, never with its type (KEXET-0537).
     auto constructorThroughType(const std::string& typePath, const std::string& name) const
         -> std::optional<std::string>;
-    std::unordered_set<std::string> m_nullaryConstructors;
     // Each ADT's nullary variants, by the ADT's identity: what a variant type
     // (`FileMode.Write`, NamedType::variant) may name.
     std::unordered_map<std::string, std::unordered_set<std::string>> m_nullaryVariants;

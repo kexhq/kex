@@ -189,7 +189,7 @@ auto TypeChecker::checkProcessSpawn(const ast::Expr& expr, const ast::DotCall& c
     (void)expr;
     const auto* arg =
         call.args.front() ? std::get_if<ast::UpperIdentifier>(&call.args.front()->kind) : nullptr;
-    if (arg && !lookupVar(arg->name) && !m_nullaryConstructors.contains(arg->name) &&
+    if (arg && !lookupVar(arg->name) && !resolveConstructor(arg->name).constructor &&
         m_recordFields.count(resolveRecordName(arg->name))) {
         error(
             diag::Code::SpawnPassesType, call.args.front()->location,

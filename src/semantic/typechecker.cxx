@@ -104,11 +104,9 @@ auto TypeChecker::check(
     m_shownThroughDistinct.clear();
     m_referencedModules.clear();
     m_localModules.clear();
-    m_moduleConstructors.clear();
     m_declaredTypeArity.clear();
     m_adtVariants.clear();
-    m_adtOfConstructor.clear();
-    m_nullaryConstructors.clear();
+    m_constructors.clear();
     m_nullaryVariants.clear();
     m_receiverSignatures.clear();
     m_higherKindedRequirements.clear();
@@ -125,8 +123,6 @@ auto TypeChecker::check(
     m_distinctTypes.clear();
     m_recordFields.clear();
     m_guessedReceiverTypes.clear();
-    m_constructorOwners.clear();
-    m_declaredConstructors.clear();
     m_requiredRecordFields.clear();
     if (m_importedInterfaces) {
         m_distinctTypes = m_importedInterfaces->distinctTypes;
@@ -395,12 +391,6 @@ auto TypeChecker::check(
     }
 
     if (m_importedInterfaces) {
-        // Constructor names are only unique per ADT: `Kilo` is a nullary
-        // Units.Data prefix and a one-payload Units.SI prefix. These maps are
-        // keyed by bare constructor name, so a name claimed by two different
-        // ADTs is dropped rather than resolved last-writer-wins — which would
-        // reject correct patterns against whichever ADT lost.
-        std::unordered_set<std::string> ambiguous;
         // What each constructor holds, as declared: `info` in `FunctionDef(info)`
         // is a `Kex.AST.FunctionInfo`.
         const auto importedPayloads = [](const ImportedADT& adt, const std::string& ctor) {
@@ -418,60 +408,22 @@ auto TypeChecker::check(
                 const auto declaredArity = declared == adt.constructorArities.end()
                                                ? 0
                                                : static_cast<size_t>(declared->second);
-                m_constructorOwners[ctor].push_back(
-                    {adt.name, declaredArity, adt.typeParamCount > 0, adt.module});
-                // A module's constructors are in scope by their bare names
-                // only inside it or under a `using`, the way this program's
-                // own module ADTs are (registerAdtsInModule): registered per
-                // module, never in the bare-name tables below.
-                if (!adt.module.empty()) {
-                    m_moduleConstructors[adt.module].try_emplace(
-                        ctor, ModuleConstructor{adt.name, declaredArity, true, true});
-                    if (adt.typeParamCount || adt.constructorTypeParamSlots.contains(ctor)) {
-                        ConstructorResult result;
-                        result.adtName = adt.name;
-                        result.typeParamCount = adt.typeParamCount;
-                        if (auto slots = adt.constructorTypeParamSlots.find(ctor);
-                            slots != adt.constructorTypeParamSlots.end()) {
-                            result.slots = slots->second;
-                        }
-                        result.payloadTypes = importedPayloads(adt, ctor);
-                        result.modulePath = adt.module;
-                        m_constructorResult[kex::mangle::qualify(adt.module, ctor)] =
-                            std::move(result);
-                    }
-                    continue;
+                Constructor entry;
+                entry.name = ctor;
+                entry.adt = adt.name;
+                entry.module = adt.module;
+                entry.arity = declaredArity;
+                const auto unit = m_importedInterfaces->modules.find(adt.module);
+                entry.automatic =
+                    unit != m_importedInterfaces->modules.end() && unit->second.automaticImport;
+                entry.typeParamCount = adt.typeParamCount;
+                if (auto slots = adt.constructorTypeParamSlots.find(ctor);
+                    slots != adt.constructorTypeParamSlots.end()) {
+                    entry.slots = slots->second;
                 }
-                auto [owner, fresh] = m_adtOfConstructor.try_emplace(ctor, adt.name);
-                if (!fresh && owner->second != adt.name) {
-                    ambiguous.insert(ctor);
-                    continue;
-                }
-                auto arity = adt.constructorArities.find(ctor);
-                if (arity != adt.constructorArities.end()) {
-                    m_constructorArity[ctor] = arity->second;
-                    if (arity->second == 0) {
-                        m_nullaryConstructors.insert(ctor);
-                    }
-                }
-                if (adt.typeParamCount || adt.constructorTypeParamSlots.contains(ctor)) {
-                    ConstructorResult result;
-                    result.adtName = adt.name;
-                    result.typeParamCount = adt.typeParamCount;
-                    if (auto slots = adt.constructorTypeParamSlots.find(ctor);
-                        slots != adt.constructorTypeParamSlots.end()) {
-                        result.slots = slots->second;
-                    }
-                    result.payloadTypes = importedPayloads(adt, ctor);
-                    m_constructorResult[ctor] = std::move(result);
-                }
+                entry.payloadTypes = importedPayloads(adt, ctor);
+                m_constructors.add(std::move(entry));
             }
-        }
-        for (const auto& ctor : ambiguous) {
-            m_adtOfConstructor.erase(ctor);
-            m_constructorArity.erase(ctor);
-            m_nullaryConstructors.erase(ctor);
-            m_constructorResult.erase(ctor);
         }
     }
 
@@ -1267,7 +1219,7 @@ auto TypeChecker::neverMatches(const ast::Pattern& pattern, const TypePtr& given
     if (const auto* constructor = std::get_if<ast::ConstructorPattern>(&pattern.kind)) {
         // A constant's name, or a type's, is no constructor.
         if (m_constantPatterns.contains(&pattern) ||
-            !m_adtOfConstructor.contains(constructor->name)) {
+            m_constructors.named(constructor->name).empty()) {
             return false;
         }
         if (const auto variants = m_adtVariants.find(adt); variants != m_adtVariants.end()) {
@@ -2032,28 +1984,25 @@ auto TypeChecker::traitDeclaresOperator(const TypePtr& type, const std::string& 
 
 auto TypeChecker::constructorPatternType(const ast::Pattern& pattern) const -> std::string {
     const auto* ctor = std::get_if<ast::ConstructorPattern>(&pattern.kind);
-    // A module's own constructor is not the top-level one its spelling names;
-    // the parameter is left to its declaration.
-    if (ctor && ctor->module.empty() && enclosingModuleConstructor(ctor->name)) {
-        return {};
-    }
-    const auto owner = ctor ? m_adtOfConstructor.find(ctor->name) : m_adtOfConstructor.end();
-    if (owner == m_adtOfConstructor.end()) {
+    const auto* found = ctor && ctor->module.empty()
+                            ? resolveConstructor(ctor->name, ctor->args.size()).constructor
+                            : nullptr;
+    if (!found) {
         return {};
     }
     // Only a type without parameters: `Just(x)` says nothing of the `T` in
     // `T?`, which a bare name would lose.
-    if (const auto arity = m_declaredTypeArity.find(owner->second);
+    if (const auto arity = m_declaredTypeArity.find(found->adt);
         arity != m_declaredTypeArity.end() && arity->second > 0) {
         return {};
     }
     if (m_importedInterfaces) {
-        if (const auto arity = m_importedInterfaces->typeArities.find(owner->second);
+        if (const auto arity = m_importedInterfaces->typeArities.find(found->adt);
             arity != m_importedInterfaces->typeArities.end() && arity->second > 0) {
             return {};
         }
     }
-    return owner->second;
+    return found->adt;
 }
 
 auto TypeChecker::outOfStack(SourceLocation location) -> bool {
@@ -2577,9 +2526,7 @@ auto TypeChecker::resolveModulePath(const std::string& name, const std::string& 
         }
         // A constructor too: `Signal.Red =>` inside `module Lights`, beside
         // its `module Signal`, is `Lights.Signal.Red`.
-        if (const auto constructors = m_moduleConstructors.find(module);
-            m_localModules.contains(module) && constructors != m_moduleConstructors.end() &&
-            constructors->second.contains(member)) {
+        if (m_localModules.contains(module) && m_constructors.inModule(module, member)) {
             return true;
         }
         if (!m_importedInterfaces) {
@@ -2859,7 +2806,8 @@ auto TypeChecker::reportReservedConstructor(
     }
 }
 
-auto TypeChecker::registerAdt(const ast::TypeDef& def, const std::string& modulePath) -> void {
+auto TypeChecker::registerAdt(const ast::TypeDef& def, const std::string& modulePath, bool isPublic)
+    -> void {
     if (!def.variants) {
         return;
     }
@@ -2880,18 +2828,6 @@ auto TypeChecker::registerAdt(const ast::TypeDef& def, const std::string& module
         if (std::holds_alternative<ast::TypeName>(variant->kind)) {
             nullary.insert(*name);
         }
-        if (!modulePath.empty()) {
-            continue;
-        }
-        if (std::holds_alternative<ast::TypeName>(variant->kind)) {
-            m_nullaryConstructors.insert(*name);
-        }
-        // Payload arity: `None` is 0, `Just(T)` is 1, `Between(A, B)` is 2.
-        if (auto* gt = std::get_if<ast::GenericType>(&variant->kind)) {
-            m_constructorArity[*name] = gt->args.size();
-        } else {
-            m_constructorArity[*name] = 0;
-        }
     }
     if (names.empty()) {
         return;
@@ -2908,12 +2844,6 @@ auto TypeChecker::registerAdt(const ast::TypeDef& def, const std::string& module
     m_adtDeclarations[identity] = def.location;
     m_nullaryVariants[identity] = std::move(nullary);
     m_declaredTypeArity[identity] = def.typeParams.size();
-    if (modulePath.empty()) {
-        for (const auto& name : names) {
-            m_adtOfConstructor[name] = def.name;
-        }
-    }
-
     // Record what each constructor produces, so `Just(1)` infers as an
     // Optional instead of `unknown` — without that, a mismatched pattern in
     // `if let Ok(x) = Just(1)` has no scrutinee type to be checked against.
@@ -2922,8 +2852,10 @@ auto TypeChecker::registerAdt(const ast::TypeDef& def, const std::string& module
         if (!name) {
             continue;
         }
-        ConstructorResult result;
-        result.adtName = identity;
+        Constructor result;
+        result.name = *name;
+        result.adt = identity;
+        result.isPublic = isPublic;
         result.typeParamCount = def.typeParams.size();
         result.typeParams = def.typeParams;
         if (const auto* generic = std::get_if<ast::GenericType>(&variant->kind)) {
@@ -2954,14 +2886,11 @@ auto TypeChecker::registerAdt(const ast::TypeDef& def, const std::string& module
                 result.payloadExprs.push_back(payload.get());
             }
         }
-        result.modulePath = modulePath;
-        if (const auto imports = m_typeImports.find(&def); imports != m_typeImports.end()) {
-            result.imports = imports->second;
-        }
+        result.arity = result.payloadExprs.size();
+        result.module = modulePath;
+        result.declaration = &def;
         result.declaredHere = true;
-        const auto key = modulePath.empty() ? *name : kex::mangle::qualify(modulePath, *name);
-        m_constructorResult[key] = std::move(result);
-        m_declaredConstructors.push_back(key);
+        m_constructors.add(std::move(result));
     }
 }
 
@@ -3025,186 +2954,59 @@ auto TypeChecker::siblingConstructorJoin(const TypePtr& a, const TypePtr& b) con
     return Type::named(*leftOwner);
 }
 
-auto TypeChecker::scopedConstructorOwner(const std::string& name) const -> const ConstructorOwner* {
-    // A spelling with one owner is already in m_adtOfConstructor.
-    if (m_adtOfConstructor.count(name)) {
-        return nullptr;
-    }
-    const auto owners = m_constructorOwners.find(name);
-    if (owners == m_constructorOwners.end()) {
-        return nullptr;
-    }
-    auto visible = [&](const std::string& adt) {
-        const auto dot = adt.rfind('.');
-        // A top-level stdlib ADT is file-level prelude: always in scope.
-        if (dot == std::string::npos) {
-            return true;
-        }
-        const auto module = adt.substr(0, dot);
-        if (m_currentModulePath == module || m_currentModulePath.starts_with(module + ".")) {
-            return true;
-        }
-        if (topLevelTypeScoped(module, adt)) {
-            return false;
-        }
-        if (moduleMemberImported(module, name)) {
-            return true;
-        }
-        if (!m_importedInterfaces) {
-            return false;
-        }
-        const auto imported = m_importedInterfaces->modules.find(module);
-        return imported != m_importedInterfaces->modules.end() && imported->second.automaticImport;
-    };
-    const ConstructorOwner* chosen = nullptr;
-    for (const auto& owner : owners->second) {
-        if (!visible(owner.adt)) {
-            continue;
-        }
-        if (chosen && chosen->adt != owner.adt) {
-            return nullptr;
-        }
-        chosen = &owner;
-    }
-    return chosen;
-}
-
 auto TypeChecker::constructorOwner(const NamedType& named) const -> const std::string* {
-    if (!named.typeArgs.empty()) {
-        return nullptr;
-    }
-    if (!named.variant.empty()) {
-        return &named.name;
-    }
-    auto owner = m_adtOfConstructor.find(named.name);
-    if (owner == m_adtOfConstructor.end()) {
-        // A constructor of a module's ADT — `Twomod.Access`'s `Private` — is
-        // owned only where that module is in scope. Without it, `Private`
-        // and `Public` did not join in a `then … else` (kexhq/kex#504) and
-        // `Type.of(Public)` was not widened to its type (#505).
-        if (const auto* scoped = scopedConstructorOwner(named.name)) {
-            return &scoped->adt;
-        }
-        const std::string* found = nullptr;
-        for (const auto& [module, constructors] : m_moduleConstructors) {
-            const auto constructor = constructors.find(named.name);
-            if (constructor == constructors.end() || constructor->second.typeName.empty()) {
-                continue;
-            }
-            if (!withinModule(module) && !moduleMemberImported(module, named.name)) {
-                continue;
-            }
-            if (found && *found != constructor->second.typeName) {
-                return nullptr;
-            }
-            found = &constructor->second.typeName;
-        }
-        return found;
-    }
-    // `Kex.Backend` is registered as the ADT `Backend`, and `Backend` is also
-    // a nullary NetErrorKind constructor. Looked up by spelling alone, every
-    // `Backend` value became a NetErrorKind.
-    if (owner->second != named.name &&
-        (m_adtVariants.count(named.name) || m_typeAliases.count(named.name) ||
-         isPrimitiveTypeName(named.name))) {
-        return nullptr;
-    }
-    return &owner->second;
+    return named.typeArgs.empty() && !named.variant.empty() ? &named.name : nullptr;
 }
 
-auto TypeChecker::constructorInfo(const std::string& name, const std::string& scope) const
-    -> const ConstructorResult* {
-    auto found = scope.empty() ? m_constructorResult.end()
-                               : m_constructorResult.find(kex::mangle::qualify(scope, name));
-    if (!scope.empty()) {
-        return found == m_constructorResult.end() ? nullptr : &found->second;
-    }
-    // A constructor declared in this lexical module shadows an imported
-    // constructor with the same spelling (for example a local Done versus
-    // Control.Retry's Done). Do not let stdlib interfaces choose its ADT.
-    for (auto module = scope.empty() ? m_currentModulePath : std::string{}; !module.empty();) {
-        found = m_constructorResult.find(kex::mangle::qualify(module, name));
-        if (found != m_constructorResult.end()) {
-            break;
-        }
-        const auto dot = module.rfind('.');
-        if (dot == std::string::npos) {
-            break;
-        }
-        module.resize(dot);
-    }
-    if (found == m_constructorResult.end()) {
-        found = m_constructorResult.find(name);
-    }
-    // A constructor of a module of this program that a `using` brings in
-    // bare (`WantStore(pid)` under `using Store`), where one module does.
-    if (found == m_constructorResult.end() && !name.empty() && kex::startsUppercase(name)) {
-        for (const auto& [module, constructors] : m_moduleConstructors) {
-            if (!constructors.count(name) || !moduleMemberImported(module, name, true)) {
-                continue;
-            }
-            const auto imported = m_constructorResult.find(kex::mangle::qualify(module, name));
-            if (imported == m_constructorResult.end()) {
-                continue;
-            }
-            if (found != m_constructorResult.end()) {
-                return nullptr;
-            }
-            found = imported;
-        }
-    }
-    return found == m_constructorResult.end() ? nullptr : &found->second;
+auto TypeChecker::constructorInfo(
+    const std::string& name, const std::string& scope, std::optional<std::size_t> values) const
+    -> const Constructor* {
+    return scope.empty() ? resolveConstructor(name, values).constructor
+                         : m_constructors.inModule(scope, name);
+}
+
+auto TypeChecker::resolveConstructor(
+    const std::string& name, std::optional<std::size_t> values) const -> ResolvedConstructor {
+    return m_constructors.resolve(
+        name,
+        {m_currentModulePath,
+         [this](const Constructor& one) {
+             return !topLevelTypeScoped(one.module, one.adt) &&
+                    moduleMemberImported(one.module, one.name, true);
+         }},
+        values);
 }
 
 auto TypeChecker::constructorOf(const std::string& adt, const std::string& name) const
-    -> const ConstructorResult* {
-    const auto declaredBy = [&](const std::string& key) -> const ConstructorResult* {
-        const auto found = m_constructorResult.find(key);
-        return found != m_constructorResult.end() && found->second.adtName == adt ? &found->second
-                                                                                  : nullptr;
-    };
-    if (const auto* topLevel = declaredBy(name)) {
-        return topLevel;
-    }
-    for (const auto& [module, constructors] : m_moduleConstructors) {
-        if (const auto constructor = constructors.find(name);
-            constructor != constructors.end() && constructor->second.typeName == adt) {
-            if (const auto* member = declaredBy(kex::mangle::qualify(module, name))) {
-                return member;
-            }
-        }
-    }
-    return nullptr;
+    -> const Constructor* {
+    return m_constructors.ofType(adt, name);
 }
 
 // What each constructor holds, now that every type is known. Read as the sum
 // type was registered, `Opened(Info)` did not know its own module's `Info`
 // yet, and took the arity of Control.Retry's (`Info` "takes 1 type argument").
 auto TypeChecker::settleConstructorPayloads() -> void {
-    for (const auto& key : m_declaredConstructors) {
-        auto& info = m_constructorResult.at(key);
-        for (std::size_t i = 0; i < info.payloadTypes.size(); ++i) {
-            info.payloadTypes[i] = declaredPayload(info, i);
-        }
-    }
-    for (auto& [_, info] : m_constructorResult) {
-        if (!info.declaredHere) {
-            for (auto& payload : info.payloadTypes) {
-                payload = expandTypeAliases(payload);
-            }
+    for (auto& constructor : m_constructors.all()) {
+        for (std::size_t i = 0; i < constructor.payloadTypes.size(); ++i) {
+            auto& payload = constructor.payloadTypes[i];
+            payload = constructor.declaredHere ? declaredPayload(constructor, i)
+                                               : expandTypeAliases(payload);
         }
     }
 }
 
-auto TypeChecker::declaredPayload(const ConstructorResult& info, std::size_t i) -> TypePtr {
+auto TypeChecker::declaredPayload(const Constructor& info, std::size_t i) -> TypePtr {
     auto payload = i < info.payloadTypes.size() ? info.payloadTypes[i] : nullptr;
     if (i >= info.payloadExprs.size() || !info.payloadExprs[i]) {
         return payload;
     }
     // Written where the type is declared, whoever asks: not with the `using`s
     // of the function being checked.
-    const auto previousModule = std::exchange(m_currentModulePath, info.modulePath);
-    auto previousImports = std::exchange(m_declarationImports, info.imports);
+    const auto previousModule = std::exchange(m_currentModulePath, info.module);
+    const auto imports = m_typeImports.find(info.declaration);
+    auto previousImports = std::exchange(
+        m_declarationImports,
+        imports == m_typeImports.end() ? std::vector<ImportSelection>{} : imports->second);
     auto previousScopes = std::exchange(m_importScopeStack, {});
     std::unordered_map<std::string, TypePtr> generics;
     for (std::size_t p = 0; p < info.typeParams.size(); ++p) {
@@ -3226,48 +3028,14 @@ auto TypeChecker::checkConstructorPayloads(
     const WrittenArgs& written,
     SourceLocation loc,
     const std::string& scope) -> void {
-    const auto* info = constructorInfo(name, scope);
+    const auto* info = constructorInfo(name, scope, argTypes.size());
     if (!info) {
         return;
     }
     // How many values, wherever the constructor is declared: `Just()` was
     // accepted, and failed on BEAM with a pattern mismatch.
-    std::optional<size_t> declaredArity;
-    if (info->declaredHere) {
-        declaredArity = info->payloadTypes.size();
-    } else if (!info->modulePath.empty()) {
-        if (const auto module = m_moduleConstructors.find(info->modulePath);
-            module != m_moduleConstructors.end()) {
-            if (const auto found = module->second.find(name); found != module->second.end()) {
-                declaredArity = found->second.arity;
-            }
-        }
-    } else if (const auto found = m_constructorArity.find(name);
-               found != m_constructorArity.end()) {
-        declaredArity = found->second;
-    }
-    if (!declaredArity) {
-        return;
-    }
-    const auto arity = *declaredArity;
-    // A spelling two imported types share (FS's and FileHandle's
-    // `InvalidUtf8`) may have been looked up as the other one: any of them
-    // taking this many values answers.
-    const auto anySameNamedTakes = [&](std::size_t given) {
-        if (info->declaredHere) {
-            return false;
-        }
-        if (const auto bare = m_constructorArity.find(name);
-            bare != m_constructorArity.end() && bare->second == given) {
-            return true;
-        }
-        return std::any_of(
-            m_moduleConstructors.begin(), m_moduleConstructors.end(), [&](const auto& module) {
-                const auto found = module.second.find(name);
-                return found != module.second.end() && found->second.arity == given;
-            });
-    };
-    if (argTypes.size() != arity && !anySameNamedTakes(argTypes.size())) {
+    const auto arity = info->arity;
+    if (argTypes.size() != arity) {
         if (arity == 1) {
             error(
                 diag::Code::ConstructorArityOne, loc,
@@ -3279,11 +3047,6 @@ auto TypeChecker::checkConstructorPayloads(
                  {"count", std::to_string(arity)},
                  {"given", std::to_string(argTypes.size())}});
         }
-        return;
-    }
-    // Taken as another type's constructor of this spelling, whose payloads
-    // these are not.
-    if (argTypes.size() != arity) {
         return;
     }
     // Each value against the payload as declared, where both are known:
@@ -3325,29 +3088,8 @@ auto TypeChecker::checkConstructorPayloads(
 auto TypeChecker::constructorResultType(
     const std::string& name, const std::vector<TypePtr>& argTypes, const std::string& scope)
     -> TypePtr {
-    const auto* found = constructorInfo(name, scope);
-    if (!scope.empty() && !found) {
-        return nullptr;
-    }
-    // A spelling constructors of several arities share (the prelude's
-    // `WriteFailed(reason)` and FS's `WriteFailed(path, reason)`): the one
-    // found by name alone, but taking another number of values, is not the
-    // one meant. Left to the imported-constructor lookup, which matches the
-    // count. One this program declares is always the one meant: a local
-    // `Done(String)` called as `Done()` went to the prelude's nullary
-    // `Done` and was never held to its one value.
-    if (found && scope.empty() && found->payloadTypes.size() != argTypes.size() &&
-        spellingHasSeveralArities(name) && !m_shadowingConstructors.contains(name) &&
-        !found->declaredHere) {
-        return nullptr;
-    }
+    const auto* found = constructorInfo(name, scope, argTypes.size());
     if (!found) {
-        // A payload constructor whose spelling two ADTs share (`Text(s)`):
-        // its ADT is the one in scope.
-        if (const auto* owner = scopedConstructorOwner(name);
-            owner && owner->arity > 0 && owner->arity == argTypes.size() && !owner->generic) {
-            return Type::named(owner->adt);
-        }
         return nullptr;
     }
     const auto& info = *found;
@@ -3392,10 +3134,10 @@ auto TypeChecker::constructorResultType(
 
     // `X?` is its own type kind everywhere else in the checker, so the
     // prelude's Optional has to produce that rather than a NamedType.
-    if (info.adtName == kex::names::kOptionalType) {
+    if (info.adt == kex::names::kOptionalType) {
         return Type::optional(typeArgs.empty() ? Type::unknown() : typeArgs[0]);
     }
-    auto result = Type::named(info.adtName, std::move(typeArgs));
+    auto result = Type::named(info.adt, std::move(typeArgs));
     return own ? ownType(result) : result;
 }
 
@@ -3413,12 +3155,6 @@ auto TypeChecker::registerAdtsInModule(const ast::ModuleDef& mod) -> void {
                         return;
                     }
                     registerAdt(*node, m_currentModulePath);
-                    if (auto constructors = kex::typeConstructors(*node)) {
-                        for (const auto& constructor : *constructors) {
-                            m_moduleConstructors[mod.name][constructor.name] = {
-                                m_currentModulePath + "." + node->name, constructor.arity, true};
-                        }
-                    }
                 } else if constexpr (std::is_same_v<T, std::unique_ptr<ast::ModuleDef>>) {
                     if (node) {
                         registerAdtsInModule(*node);
@@ -3430,14 +3166,7 @@ auto TypeChecker::registerAdtsInModule(const ast::ModuleDef& mod) -> void {
                     for (const auto& visible : node->items) {
                         if (const auto* type = std::get_if<std::unique_ptr<ast::TypeDef>>(&visible);
                             type && *type) {
-                            registerAdt(**type, m_currentModulePath);
-                            if (auto constructors = kex::typeConstructors(**type)) {
-                                for (const auto& constructor : *constructors) {
-                                    m_moduleConstructors[mod.name][constructor.name] = {
-                                        m_currentModulePath + "." + (*type)->name,
-                                        constructor.arity, node->isPublic};
-                                }
-                            }
+                            registerAdt(**type, m_currentModulePath, node->isPublic);
                         }
                     }
                 }
@@ -5584,8 +5313,8 @@ auto TypeChecker::uncoveredConstructors(
                 return subjectAdt;
             }
         }
-        if (const auto it = m_adtOfConstructor.find(ctorName); it != m_adtOfConstructor.end()) {
-            return it->second;
+        if (const auto* found = resolveConstructor(ctorName).constructor) {
+            return found->adt;
         }
         return std::nullopt;
     };
@@ -5915,29 +5644,7 @@ auto TypeChecker::owedArms(const ast::MatchExpr& node, const TypePtr& subject)
         const auto& member = members[i];
         // A union's members are types, a sum type's its constructors.
         const bool type = adt.empty();
-        std::size_t arity = 0;
-        if (!type) {
-            bool found = false;
-            if (const auto owners = m_constructorOwners.find(member);
-                owners != m_constructorOwners.end()) {
-                for (const auto& owner : owners->second) {
-                    if (owner.adt == adt) {
-                        arity = owner.arity;
-                        found = true;
-                        break;
-                    }
-                }
-            }
-            if (!found) {
-                if (const auto known = m_constructorResult.find(member);
-                    known != m_constructorResult.end() && known->second.adtName == adt) {
-                    arity = known->second.slots.size();
-                } else if (const auto counted = m_constructorArity.find(member);
-                           counted != m_constructorArity.end()) {
-                    arity = counted->second;
-                }
-            }
-        }
+        const auto arity = type ? 0 : constructorArityOf(adt, member).value_or(0);
         owed.push_back({member, arity, type});
     }
     return owed;
@@ -6208,72 +5915,9 @@ auto TypeChecker::uncoveredCases(
         std::sort(fields.begin(), fields.end());
         return fields;
     };
-    // The sum type a constructor pattern names, and its arity (unknown: npos).
-    // A type declared in a module keeps its constructors out of the bare-name
-    // tables, so they are found through the module, as the pattern's own check
-    // finds them: without this, a nested `Error(OpenFailed(_, r))` on
-    // `FS.FileError` gave up on the whole match and let a missing arm through.
-    // `args` picks between a bare-name owner and a module's one of another
-    // arity: under `using FS`, `ReadFailed(_, r)` is FS.FileError's, not the
-    // top-level `ReadError`'s nullary `ReadFailed`.
-    constexpr auto unknownArity = std::string::npos;
-    std::unordered_map<std::string, std::pair<std::string, std::size_t>> moduleOwned;
-    // The owner a module gives the name: written qualified, or bare where the
-    // module is this one, encloses it, or a `using` brings the name in.
-    const auto moduleOwnerOf =
-        [&](const std::string& name) -> std::optional<std::pair<std::string, std::size_t>> {
-        if (const auto dot = name.rfind('.'); dot != std::string::npos) {
-            const auto module = m_moduleConstructors.find(name.substr(0, dot));
-            if (module == m_moduleConstructors.end()) {
-                return std::nullopt;
-            }
-            const auto found = module->second.find(name.substr(dot + 1));
-            if (found == module->second.end()) {
-                return std::nullopt;
-            }
-            return std::pair{found->second.typeName, found->second.arity};
-        }
-        if (const auto* owner = scopedConstructorOwner(name)) {
-            return std::pair{owner->adt, owner->arity};
-        }
-        std::optional<std::pair<std::string, std::size_t>> chosen;
-        for (const auto& [module, constructors] : m_moduleConstructors) {
-            const auto found = constructors.find(name);
-            if (found == constructors.end()) {
-                continue;
-            }
-            const bool visible = m_currentModulePath == module ||
-                                 m_currentModulePath.starts_with(module + ".") ||
-                                 moduleMemberImported(module, name, true);
-            if (!visible) {
-                continue;
-            }
-            if (chosen && chosen->first != found->second.typeName) {
-                return std::nullopt;
-            }
-            chosen = std::pair{found->second.typeName, found->second.arity};
-        }
-        return chosen;
-    };
-    const auto ownerOf =
-        [&](const std::string& name,
-            std::size_t args) -> std::optional<std::pair<std::string, std::size_t>> {
-        const auto adt = m_adtOfConstructor.find(name);
-        if (adt == m_adtOfConstructor.end()) {
-            return moduleOwnerOf(name);
-        }
-        const auto arity = m_constructorArity.find(name);
-        const auto known = arity == m_constructorArity.end() ? unknownArity : arity->second;
-        if (args == unknownArity || known == unknownArity || known == args) {
-            return std::pair{adt->second, known};
-        }
-        // Another arity: a module's constructor of this name may fit.
-        auto scoped = moduleOwnerOf(name);
-        if (scoped && scoped->second == args) {
-            return scoped;
-        }
-        return std::nullopt;
-    };
+    // The constructor each name in the patterns resolved to, which its
+    // siblings are read from.
+    std::unordered_map<std::string, const Constructor*> resolved;
     // An arm's own `{ name: "root" }`, its type left to the subject's: set
     // for each arm below when the subject is one record type, so the arm is
     // read as that record's. A pattern nested in it names no subject.
@@ -6376,41 +6020,28 @@ auto TypeChecker::uncoveredCases(
                     // bare `Crashed(why)` on the module's own `Failure` is that
                     // type's, not the prelude's StopCause.Crashed the bare-name
                     // table holds (kexhq/kex#1602).
-                    std::optional<std::pair<std::string, std::size_t>> owner;
-                    if (const auto matched = m_patternConstructors.find(&pattern);
-                        matched != m_patternConstructors.end()) {
-                        owner = std::pair{
-                            matched->second,
-                            constructorArityOf(matched->second, kind.name).value_or(unknownArity)};
-                    } else {
-                        owner = ownerOf(
-                            kind.module.empty() ? kind.name : kind.module + "." + kind.name,
-                            kind.args.size());
-                    }
-                    if (!owner ||
-                        (owner->second != unknownArity && owner->second != kind.args.size())) {
+                    const auto matched = m_patternConstructors.find(&pattern);
+                    const auto* declared =
+                        matched != m_patternConstructors.end()
+                            ? m_constructors.ofType(matched->second, kind.name)
+                            : constructorInfo(
+                                  kind.name,
+                                  kind.module.empty() ? std::string{}
+                                                      : resolveModulePath(kind.module, kind.name),
+                                  kind.args.size());
+                    if (!declared || declared->arity != kind.args.size()) {
                         return std::nullopt;
                     }
-                    // Named bare, as the type lists its variants, with the type
-                    // it resolved to kept for the siblings: `Store.Failed(p, c)`
-                    // is Store.Outcome's even beside a top-level `Failed(why)`.
-                    const auto [known, fresh] = moduleOwned.try_emplace(kind.name, *owner);
-                    if (!fresh && known->second.first != owner->first) {
+                    const auto [known, fresh] = resolved.try_emplace(kind.name, declared);
+                    if (!fresh && known->second != declared) {
                         return std::nullopt;
                     }
                     Space space{kind.name, {}};
                     // The payloads as declared, where they name no type parameter.
-                    const ConstructorResult* declared = nullptr;
-                    if (const auto found = m_constructorResult.find(kind.name);
-                        found != m_constructorResult.end() &&
-                        found->second.adtName == owner->first &&
-                        found->second.payloadTypes.size() == kind.args.size()) {
-                        declared = &found->second;
-                    }
                     for (std::size_t i = 0; i < kind.args.size(); ++i) {
                         const auto& argument = kind.args[i];
                         TypePtr payload;
-                        if (declared && i < declared->slots.size() && declared->slots[i] < 0) {
+                        if (i < declared->slots.size() && declared->slots[i] < 0) {
                             payload = declaredPayload(*declared, i);
                         }
                         auto inner =
@@ -6619,35 +6250,14 @@ auto TypeChecker::uncoveredCases(
             }
             return all;
         }
-        // The type the patterns resolved the name to (spaceOf records it).
-        std::string typeName;
-        if (const auto owned = moduleOwned.find(constructor); owned != moduleOwned.end()) {
-            typeName = owned->second.first;
-        } else if (const auto adt = m_adtOfConstructor.find(constructor);
-                   adt != m_adtOfConstructor.end()) {
-            typeName = adt->second;
-        } else {
+        const auto known = resolved.find(constructor);
+        if (known == resolved.end()) {
             return std::nullopt;
         }
-        const auto variants = m_adtVariants.find(typeName);
-        if (variants == m_adtVariants.end()) {
-            return std::nullopt;
-        }
+        const auto& adt = known->second->adt;
         std::vector<std::pair<std::string, std::size_t>> all;
-        if (const auto dot = typeName.rfind('.'); dot != std::string::npos) {
-            // A module's type: its variants' arities are kept with the module.
-            for (const auto& variant : variants->second) {
-                const auto owner = ownerOf(typeName.substr(0, dot) + "." + variant, unknownArity);
-                if (!owner || owner->first != typeName) {
-                    return std::nullopt;
-                }
-                all.emplace_back(variant, owner->second);
-            }
-            return all;
-        }
-        for (const auto& variant : variants->second) {
-            const auto arity = m_constructorArity.find(variant);
-            all.emplace_back(variant, arity == m_constructorArity.end() ? 0 : arity->second);
+        for (const auto& variant : m_adtVariants.at(adt)) {
+            all.emplace_back(variant, constructorArityOf(adt, variant).value_or(0));
         }
         return all;
     };
@@ -7616,14 +7226,7 @@ auto TypeChecker::constructorThroughType(const std::string& typePath, const std:
                std::find(variants->second.begin(), variants->second.end(), name) !=
                    variants->second.end();
     };
-    const auto owners = m_constructorOwners.find(name);
-    const bool own =
-        declares(typePath) || declares(kex::mangle::memberOf(typePath)) ||
-        (owners != m_constructorOwners.end() &&
-         std::any_of(
-             owners->second.begin(), owners->second.end(), [&](const ConstructorOwner& owner) {
-                 return owner.adt == typePath || owner.adt.ends_with("." + typePath);
-             }));
+    const bool own = declares(typePath) || declares(kex::mangle::memberOf(typePath));
     if (!own) {
         return std::nullopt;
     }
@@ -7641,7 +7244,7 @@ auto TypeChecker::namesConstant(const ast::ConstructorPattern& pattern) -> bool 
     if (!pattern.module.empty()) {
         const auto module = resolveModulePath(pattern.module, pattern.name);
         const auto key = kex::mangle::qualify(module, pattern.name);
-        if (m_constructorResult.contains(key)) {
+        if (m_constructors.inModule(module, pattern.name)) {
             return false;
         }
         const auto reads = [](const Signature& signature) { return signature.params.empty(); };
@@ -7663,8 +7266,8 @@ auto TypeChecker::namesConstant(const ast::ConstructorPattern& pattern) -> bool 
                        return !function.isConstructor && reads(function.signature);
                    });
     }
-    if (constructorArityInScope(pattern.name) || m_constructorArity.contains(pattern.name) ||
-        namesKnownType(pattern.name) || builtinType(pattern.name)) {
+    if (constructorArityInScope(pattern.name) || namesKnownType(pattern.name) ||
+        builtinType(pattern.name)) {
         return false;
     }
     // A `let LIMIT = 8` of the function it is in, or a module's or the file's.
@@ -7691,15 +7294,7 @@ auto TypeChecker::checkPatternConstructorOwner(const ast::Pattern& pattern, cons
         // `Shades.Light`: the module written must be the one declaring it.
         if (!ctor->module.empty()) {
             const auto module = resolveModulePath(ctor->module, ctor->name);
-            const auto owners = m_constructorOwners.find(ctor->name);
-            const bool declared =
-                m_constructorResult.contains(kex::mangle::qualify(module, ctor->name)) ||
-                (owners != m_constructorOwners.end() &&
-                 std::any_of(
-                     owners->second.begin(), owners->second.end(),
-                     [&](const ConstructorOwner& owner) {
-                         return owner.module == module || owner.adt.starts_with(module + ".");
-                     }));
+            const bool declared = m_constructors.inModule(module, ctor->name) != nullptr;
             // `Shape.Box(x) =>`: the same mistake as `Shape.Box(3)` in an
             // expression. Both backends match on the tag alone and ignore
             // what is written before it, so only the checker catches it. The
@@ -7739,7 +7334,7 @@ auto TypeChecker::checkPatternConstructorOwner(const ast::Pattern& pattern, cons
         // So can an opaque type a library declares without a body
         // (`type UnixConnection`): a handle, never a Result. Anything still
         // open (a type variable, a union, a trait, unknown) is left alone.
-        const auto owner = m_adtOfConstructor.find(ctorName);
+        const auto* owner = resolveConstructor(ctorName).constructor;
         if (!expected) {
             return;
         }
@@ -7752,15 +7347,14 @@ auto TypeChecker::checkPatternConstructorOwner(const ast::Pattern& pattern, cons
             std::holds_alternative<FuncType>(kind) || std::holds_alternative<TupleType>(kind) ||
             std::holds_alternative<ListType>(kind) || std::holds_alternative<MapType>(kind) ||
             std::holds_alternative<RecordType>(kind) ||
-            (named && (named->typeArgs.empty() || owner == m_adtOfConstructor.end()) &&
-             m_recordFields.count(named->name)) ||
+            (named && (named->typeArgs.empty() || !owner) && m_recordFields.count(named->name)) ||
             (named && declaredWithoutConstructors(named->name));
         if (!closed) {
             return;
         }
         // No constructor, constant or type at all (`LIMTI =>`): the arm could
         // never match, and nothing said so.
-        if (owner == m_adtOfConstructor.end()) {
+        if (!owner) {
             const auto& written = std::get<ast::ConstructorPattern>(pattern.kind);
             if (written.module.empty() && ctorName.size() > 1 && !namesKnownType(ctorName) &&
                 builtinType(ctorName) == nullptr && !isTrait(ctorName) &&
@@ -7771,7 +7365,7 @@ auto TypeChecker::checkPatternConstructorOwner(const ast::Pattern& pattern, cons
         }
         error(
             diag::Code::PatternConstructorOfOtherType, pattern.location,
-            {{"name", ctorName}, {"owner", owner->second}, {"type", typeToString(expected)}});
+            {{"name", ctorName}, {"owner", owner->adt}, {"type", typeToString(expected)}});
         return;
     }
 
@@ -7783,12 +7377,8 @@ auto TypeChecker::checkPatternConstructorOwner(const ast::Pattern& pattern, cons
         std::find(variants->second.begin(), variants->second.end(), ctorName) !=
             variants->second.end()) {
         m_patternConstructors[&pattern] = adt;
-        // A spelling constructors of several arities share is destructured
-        // as the matched ADT's (checkPatternArity leaves it to here).
         const auto& written = std::get<ast::ConstructorPattern>(pattern.kind);
-        if (const auto arity = spellingHasSeveralArities(ctorName)
-                                   ? constructorArityOf(adt, ctorName)
-                                   : std::nullopt;
+        if (const auto arity = constructorArityOf(adt, ctorName);
             arity && *arity != written.args.size()) {
             error(
                 diag::Code::ConstructorPatternArity, pattern.location,
@@ -7798,8 +7388,8 @@ auto TypeChecker::checkPatternConstructorOwner(const ast::Pattern& pattern, cons
         }
         return;
     }
-    auto owner = m_adtOfConstructor.find(ctorName);
-    if (owner == m_adtOfConstructor.end()) {
+    const auto* owner = resolveConstructor(ctorName).constructor;
+    if (!owner) {
         // A name no type declares at all can't be one of the matched ADT's
         // variants, whose list is complete — `Some(p)` against an `X?`
         // otherwise compiled and failed at runtime with "no matching
@@ -7817,13 +7407,9 @@ auto TypeChecker::checkPatternConstructorOwner(const ast::Pattern& pattern, cons
             {{"name", ctorName}, {"type", adt}, {"constructors", known}});
         return;
     }
-    if (owner->second == adt) {
-        return;
-    }
-
     error(
         diag::Code::PatternConstructorOfOtherType, pattern.location,
-        {{"name", ctorName}, {"owner", owner->second}, {"type", adt}});
+        {{"name", ctorName}, {"owner", owner->adt}, {"type", adt}});
 }
 
 auto TypeChecker::checkPatternArity(const ast::Pattern& pattern) -> void {
@@ -7833,17 +7419,16 @@ auto TypeChecker::checkPatternArity(const ast::Pattern& pattern) -> void {
             if constexpr (std::is_same_v<T, ast::ConstructorPattern>) {
                 std::optional<size_t> expected;
                 bool isRecord = false;
-                // The bare-name table holds top-level constructors only. A
-                // qualified `FS.ReadFailed(path, why)` names the module's own,
-                // not the prelude's nullary `ReadFailed` of the same spelling.
                 if (!node.module.empty()) {
                     // Checked against its declaring type by
                     // checkPatternConstructorOwner.
-                } else if (const auto* local = enclosingModuleConstructor(node.name)) {
-                    expected = local->arity;
-                } else if (auto it = m_constructorArity.find(node.name);
-                           it != m_constructorArity.end()) {
-                    expected = it->second;
+                } else if (const auto found = resolveConstructor(node.name, node.args.size());
+                           !found.candidates.empty()) {
+                    // One several types share is checked against the matched
+                    // type's own.
+                    if (found.constructor && m_constructors.named(node.name).size() == 1) {
+                        expected = found.constructor->arity;
+                    }
                 } else if (auto record = m_recordFields.find(node.name);
                            record != m_recordFields.end()) {
                     expected = record->second.size();
@@ -7855,11 +7440,8 @@ auto TypeChecker::checkPatternArity(const ast::Pattern& pattern) -> void {
                         isRecord = true;
                     }
                 }
-                // An unregistered name (imported/opaque) carries no arity to check,
-                // and one several constructors of different arities share is
-                // checked against the matched ADT's (checkPatternConstructorOwner).
-                if (expected && *expected != node.args.size() &&
-                    !spellingHasSeveralArities(node.name)) {
+                // An unregistered name (imported/opaque) carries no arity to check.
+                if (expected && *expected != node.args.size()) {
                     error(
                         isRecord ? diag::Code::RecordPatternArity
                                  : diag::Code::ConstructorPatternArity,
@@ -8032,47 +7614,15 @@ auto TypeChecker::bindPatternVars(const ast::Pattern& pat, TypePtr expected) -> 
                 // Without it a binding had no type until some later use forced one,
                 // so `Boxed(b) -> b.size` worked only because `.size` constrained
                 // `b`, and the editor could say nothing about `b` itself.
-                const ConstructorResult* declaration = nullptr;
-                if (const auto matched = m_patternConstructors.find(&pat);
-                    matched != m_patternConstructors.end()) {
-                    declaration = constructorOf(matched->second, node.name);
-                }
-                if (auto found = m_constructorResult.find(node.name);
-                    !declaration && found != m_constructorResult.end()) {
-                    declaration = &found->second;
-                }
-                // A constructor declared inside a module is registered as
-                // `Module::Name`. Find it the way a call does — through the
-                // enclosing modules — and otherwise by the ADT being matched on,
-                // which is how an imported one (`using Model`) is reached. Left
-                // unfound, the payload stayed untyped, and `entry.fields` on a
-                // record held in it resolved to whichever `fields` FUNCTION existed
-                // rather than the record's own field.
-                for (auto module = m_currentModulePath; !declaration && !module.empty();) {
-                    if (auto found =
-                            m_constructorResult.find(kex::mangle::qualify(module, node.name));
-                        found != m_constructorResult.end()) {
-                        declaration = &found->second;
-                        break;
-                    }
-                    const auto dot = module.rfind('.');
-                    if (dot == std::string::npos) {
-                        break;
-                    }
-                    module.resize(dot);
-                }
-                if (!declaration && expected) {
-                    if (const auto* scrutinee = std::get_if<NamedType>(&resolve(expected)->kind)) {
-                        const auto suffix = std::string(kex::mangle::kSeparator) + node.name;
-                        for (const auto& [key, candidate] : m_constructorResult) {
-                            if (key.size() > suffix.size() && key.ends_with(suffix) &&
-                                namedTypesMatch(candidate.adtName, scrutinee->name)) {
-                                declaration = &candidate;
-                                break;
-                            }
-                        }
-                    }
-                }
+                const auto matched = m_patternConstructors.find(&pat);
+                const auto* declaration =
+                    matched != m_patternConstructors.end()
+                        ? constructorOf(matched->second, node.name)
+                        : constructorInfo(
+                              node.name,
+                              node.module.empty() ? std::string{}
+                                                  : resolveModulePath(node.module, node.name),
+                              node.args.size());
                 // `Point(x, y)` on a record takes its fields in declared order,
                 // as both backends match it (kexhq/kex#789); left untyped, `x`
                 // unified with anything.
@@ -11563,13 +11113,8 @@ auto TypeChecker::moduleMemberImported(
     // A constructor comes in with its type: `using M, only: [Claim]` brings
     // `Claim`'s constructors in too, and `except: [Claim]` leaves them out.
     std::string owningType;
-    if (const auto constructors = m_moduleConstructors.find(module);
-        constructors != m_moduleConstructors.end()) {
-        if (const auto constructor = constructors->second.find(member);
-            constructor != constructors->second.end()) {
-            const auto& type = constructor->second.typeName;
-            owningType = type.substr(type.rfind('.') + 1);
-        }
+    if (const auto* constructor = m_constructors.inModule(module, member)) {
+        owningType = kex::mangle::memberOf(constructor->adt);
     }
     const auto lists = [&](const std::vector<std::string>& names, const std::string& name) {
         return std::find(names.begin(), names.end(), name) != names.end() ||
@@ -12168,43 +11713,16 @@ auto TypeChecker::constantType(const std::string& name) const -> TypePtr {
 namespace kex::semantic {
 
 auto TypeChecker::constructorArityInScope(const std::string& name) -> std::optional<size_t> {
-    for (const auto& [module, constructors] : m_moduleConstructors) {
-        if (const auto constructor = constructors.find(name);
-            constructor != constructors.end() &&
-            (withinModule(module) || moduleMemberImported(module, name))) {
-            return constructor->second.arity;
-        }
-    }
-    if (m_adtOfConstructor.contains(name)) {
-        if (const auto arity = m_constructorArity.find(name); arity != m_constructorArity.end()) {
-            return arity->second;
-        }
-    }
-    return std::nullopt;
+    const auto* found = resolveConstructor(name).constructor;
+    return found ? std::optional{found->arity} : std::nullopt;
 }
 
 auto TypeChecker::importedTypeOverPrelude(const std::string& name) const -> TypePtr {
-    const bool preludeConstructor =
-        m_importedInterfaces &&
-        std::any_of(
-            m_importedInterfaces->adts.begin(), m_importedInterfaces->adts.end(),
-            [&](const ImportedADT& adt) {
-                return adt.module.empty() &&
-                       std::find(adt.constructors.begin(), adt.constructors.end(), name) !=
-                           adt.constructors.end();
-            });
-    if (!preludeConstructor) {
+    // Only over the prelude's: a constructor of this program or of a `using`
+    // is the one the name means.
+    const auto* found = resolveConstructor(name).constructor;
+    if (!found || found->declaredHere || !found->module.empty()) {
         return nullptr;
-    }
-    if (const auto declared = m_constructorResult.find(name);
-        declared != m_constructorResult.end() && declared->second.declaredHere) {
-        return nullptr;
-    }
-    for (const auto& [module, constructors] : m_moduleConstructors) {
-        if (constructors.contains(name) &&
-            (withinModule(module) || moduleMemberImported(module, name))) {
-            return nullptr;
-        }
     }
     const auto suffix = "." + name;
     const auto inScope = [&](const std::string& qualified) {
@@ -12230,46 +11748,14 @@ auto TypeChecker::importedTypeOverPrelude(const std::string& name) const -> Type
 }
 
 auto TypeChecker::nullaryConstructorType(const std::string& name) -> TypePtr {
-    if (auto constructed = constructorResultType(name, {});
-        constructed && m_nullaryConstructors.contains(name)) {
-        return constructed;
-    }
-    // A nullary constructor's value is that variant of the ADT declaring it
-    // (NamedType::variant), found through the declaration the name means here:
-    // one this program declares at top level, else one its module or a `using`
-    // brings in, else a top-level one of an imported unit (the prelude's
-    // `MessageError.Timeout` gives way to `using Net`'s `Timeout`).
-    const auto topLevel = [&]() -> TypePtr {
-        if (!m_nullaryConstructors.contains(name)) {
+    // Its value is that variant of the type declaring it (NamedType::variant),
+    // or that type itself where it has parameters (`None`).
+    if (const auto* found = resolveConstructor(name, 0).constructor) {
+        if (found->arity != 0) {
             return nullptr;
         }
-        const auto adt = m_adtOfConstructor.find(name);
-        return adt == m_adtOfConstructor.end() ? nullptr : Type::variantOf(adt->second, name);
-    };
-    if (const auto declared = m_constructorResult.find(name);
-        declared != m_constructorResult.end() && declared->second.declaredHere) {
-        if (auto type = topLevel()) {
-            return type;
-        }
-    }
-    for (const auto& [module, constructors] : m_moduleConstructors) {
-        auto constructor = constructors.find(name);
-        if (constructor == constructors.end() || constructor->second.arity != 0 ||
-            constructor->second.typeName.empty()) {
-            continue;
-        }
-        if (topLevelTypeScoped(module, constructor->second.typeName)) {
-            continue;
-        }
-        // Inside its own module the constructor is in scope as written: `Name`
-        // in `module App.Models.User` is its `UserDetail.Name`, not a
-        // same-named record elsewhere (`Net.DNS.Name`).
-        if (withinModule(module) || moduleMemberImported(module, name)) {
-            return Type::variantOf(constructor->second.typeName, name);
-        }
-    }
-    if (auto type = topLevel()) {
-        return type;
+        return found->typeParamCount == 0 ? Type::variantOf(found->adt, name)
+                                          : constructorResultType(name, {});
     }
     if (m_importedInterfaces) {
         for (const auto& [_, module] : m_importedInterfaces->modules) {
@@ -12282,11 +11768,6 @@ auto TypeChecker::nullaryConstructorType(const std::string& name) -> TypePtr {
                 }
             }
         }
-    }
-    // A spelling two ADTs share: the one in scope.
-    if (const auto* owner = scopedConstructorOwner(name);
-        owner && owner->arity == 0 && !owner->generic) {
-        return Type::variantOf(owner->adt, name);
     }
     return nullptr;
 }
@@ -12807,23 +12288,20 @@ namespace kex::semantic {
 // brought in with `using`.
 auto TypeChecker::reportConstructorOutOfScope(const std::string& name, const SourceLocation& at)
     -> bool {
-    const auto owners = m_constructorOwners.find(name);
-    if (owners == m_constructorOwners.end()) {
-        return false;
-    }
-    for (const auto& owner : owners->second) {
-        if (typeScopedModule(owner.module, owner.adt.substr(owner.adt.rfind('.') + 1)) ||
-            topLevelTypeScoped(owner.module, owner.adt)) {
+    const auto& owners = m_constructors.named(name);
+    for (const auto* owner : owners) {
+        if (typeScopedModule(owner->module, kex::mangle::memberOf(owner->adt)) ||
+            topLevelTypeScoped(owner->module, owner->adt)) {
             error(
-                diag::Code::TypeScopedConstructor, at, {{"name", name}, {"module", owner.module}});
+                diag::Code::TypeScopedConstructor, at, {{"name", name}, {"module", owner->module}});
             return true;
         }
     }
-    for (const auto& owner : owners->second) {
-        if (!owner.module.empty()) {
+    for (const auto* owner : owners) {
+        if (!owner->module.empty()) {
             error(
                 diag::Code::ConstructorOutOfScope, at,
-                {{"name", name}, {"type", owner.adt}, {"module", owner.module}});
+                {{"name", name}, {"type", owner->adt}, {"module", owner->module}});
             return true;
         }
     }
@@ -12859,15 +12337,11 @@ auto TypeChecker::receiverPatternAdt(const ast::Pattern& pattern) const -> std::
     }
     // Written with its module (`@TimeUnit.Hour`): the module's constructor.
     if (!ctor->module.empty()) {
-        const auto module = m_moduleConstructors.find(ctor->module);
-        if (module == m_moduleConstructors.end()) {
-            return {};
-        }
-        const auto found = module->second.find(ctor->name);
-        return found == module->second.end() ? std::string{} : found->second.typeName;
+        const auto* found = m_constructors.inModule(ctor->module, ctor->name);
+        return found ? found->adt : std::string{};
     }
-    const auto owner = m_adtOfConstructor.find(ctor->name);
-    return owner == m_adtOfConstructor.end() ? std::string{} : owner->second;
+    const auto* found = resolveConstructor(ctor->name, ctor->args.size()).constructor;
+    return found ? found->adt : std::string{};
 }
 
 auto TypeChecker::aliasedModuleType(const std::string& name) const -> std::string {
@@ -12881,20 +12355,13 @@ auto TypeChecker::aliasedModuleType(const std::string& name) const -> std::strin
 }
 
 auto TypeChecker::moduleOfUnreachableConstructor(const std::string& name) const -> std::string {
-    if (m_adtOfConstructor.contains(name)) {
+    if (!resolveConstructor(name).candidates.empty()) {
         return {};
     }
     std::string declaring;
-    for (const auto& [module, constructors] : m_moduleConstructors) {
-        if (!constructors.contains(name)) {
-            continue;
-        }
-        if (withinModule(module) || (!topLevelTypeScoped(module, constructors.at(name).typeName) &&
-                                     moduleMemberImported(module, name, true))) {
-            return {};
-        }
-        if (declaring.empty() || module < declaring) {
-            declaring = module;
+    for (const auto* one : m_constructors.named(name)) {
+        if (declaring.empty() || one->module < declaring) {
+            declaring = one->module;
         }
     }
     return declaring;
@@ -13271,13 +12738,8 @@ auto TypeChecker::bareCompletions(const ast::Expr& at) -> std::vector<std::strin
             candidates.insert(name);
         }
     }
-    for (const auto& [name, _] : m_constructorOwners) {
-        candidates.insert(name);
-    }
-    for (const auto& [_, constructors] : m_moduleConstructors) {
-        for (const auto& [name, _constructor] : constructors) {
-            candidates.insert(name);
-        }
+    for (const auto& constructor : m_constructors.all()) {
+        candidates.insert(constructor.name);
     }
     for (const auto& module : m_localModules) {
         addPath(module);
@@ -13720,13 +13182,7 @@ auto TypeChecker::bareNameDeclared(const std::string& name) const -> bool {
     // `using` of it, as a use of it is resolved: counted anywhere, completion
     // offered `Template`'s `UndefinedVariable` in every file, and the use was
     // then refused (reportConstructorOutOfScope).
-    const auto owners = m_constructorOwners.find(name);
-    const bool ownerVisible =
-        owners != m_constructorOwners.end() &&
-        std::any_of(owners->second.begin(), owners->second.end(), [&](const auto& owner) {
-            return owner.module.empty() || withinModule(owner.module) ||
-                   moduleMemberImported(owner.module, name, true);
-        });
+    const bool ownerVisible = !resolveConstructor(name).candidates.empty();
     if (namesKnownType(name) || namesDeclaredType(name, name) || ownerVisible) {
         return true;
     }
@@ -13738,25 +13194,11 @@ auto TypeChecker::bareNameDeclared(const std::string& name) const -> bool {
         })) {
         return true;
     }
-    // A module's constructor, inside the module or under a `using` of it.
-    for (const auto& [module, constructors] : m_moduleConstructors) {
-        if (constructors.count(name) &&
-            (withinModule(module) || moduleMemberImported(module, name, true))) {
-            return true;
-        }
-    }
     if (!m_importedInterfaces) {
         return false;
     }
     if (m_importedInterfaces->modules.count(name)) {
         return true;
-    }
-    for (const auto& adt : m_importedInterfaces->adts) {
-        if (std::find(adt.constructors.begin(), adt.constructors.end(), name) !=
-                adt.constructors.end() &&
-            owners == m_constructorOwners.end()) {
-            return true;
-        }
     }
     // What the prelude brings in bare. A constant of one of its modules
     // (`TimeUnit.Hour`, `Math.PI`) is not: it is written with its module, or
@@ -13963,71 +13405,14 @@ namespace kex::semantic {
 // innermost module first. It comes before a top-level constructor of the same
 // spelling: inside Control.Retry, `Done(value)` is Retry.Decision's, not the
 // prelude's nullary `Async.Done`.
-auto TypeChecker::enclosingModuleConstructor(const std::string& name) const
-    -> const ModuleConstructor* {
-    for (auto scope = m_currentModulePath; !scope.empty();) {
-        if (const auto module = m_moduleConstructors.find(scope);
-            module != m_moduleConstructors.end()) {
-            if (const auto found = module->second.find(name); found != module->second.end()) {
-                return &found->second;
-            }
-        }
-        const auto dot = scope.rfind('.');
-        if (dot == std::string::npos) {
-            break;
-        }
-        scope.resize(dot);
-    }
-    return nullptr;
-}
 
 // Whether constructors of different arities share the spelling `name`
 // (`ReadFailed` of ReadError, nullary, and of FS.FileError, with a path).
 
 auto TypeChecker::constructorArityOf(const std::string& adt, const std::string& name) const
     -> std::optional<std::size_t> {
-    if (const auto owners = m_constructorOwners.find(name); owners != m_constructorOwners.end()) {
-        for (const auto& owner : owners->second) {
-            if (owner.adt == adt) {
-                return owner.arity;
-            }
-        }
-    }
-    for (const auto& [module, constructors] : m_moduleConstructors) {
-        if (const auto constructor = constructors.find(name);
-            constructor != constructors.end() && constructor->second.typeName == adt) {
-            return constructor->second.arity;
-        }
-    }
-    // One declared at file level, or the prelude's.
-    const auto owner = m_adtOfConstructor.find(name);
-    const auto bare = m_constructorArity.find(name);
-    return owner != m_adtOfConstructor.end() && owner->second == adt &&
-                   bare != m_constructorArity.end()
-               ? std::optional{bare->second}
-               : std::nullopt;
-}
-
-auto TypeChecker::spellingHasSeveralArities(const std::string& name) const -> bool {
-    std::set<std::size_t> arities;
-    if (const auto owners = m_constructorOwners.find(name); owners != m_constructorOwners.end()) {
-        for (const auto& owner : owners->second) {
-            arities.insert(owner.arity);
-        }
-    }
-    // The program's own: at file level, and in the modules in scope here
-    // (`Crashed` of a used module beside the prelude's `Crashed(Crash)`).
-    if (const auto bare = m_constructorArity.find(name); bare != m_constructorArity.end()) {
-        arities.insert(bare->second);
-    }
-    for (const auto& [module, constructors] : m_moduleConstructors) {
-        if (const auto constructor = constructors.find(name);
-            constructor != constructors.end() &&
-            (withinModule(module) || moduleMemberImported(module, name))) {
-            arities.insert(constructor->second.arity);
-        }
-    }
-    return arities.size() > 1;
+    const auto* found = m_constructors.ofType(adt, name);
+    return found ? std::optional{found->arity} : std::nullopt;
 }
 
 } // namespace kex::semantic
