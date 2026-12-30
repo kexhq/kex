@@ -205,7 +205,9 @@ tey("textkit", git: "https://github.com/you/textkit", tag: "~> 0.1")
 ```
 
 The tag is the release: `~> 0.1` takes the newest `0.1.x` among the
-repository's tags. `--branch` and `--ref` pin a branch or a commit instead.
+repository's tags. `tey add` picks the newest stable release by itself, and the
+default branch only when there is none; `--tag`, `--branch` and `--ref` pin
+something else.
 After `tey install`, the dependency's modules are used like your own:
 `using Textkit`. `tey update` re-resolves, and `tey list` shows what is locked.
 

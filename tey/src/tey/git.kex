@@ -53,6 +53,17 @@ foul tags(url: String) -> [String] or! String do
   end
 end
 
+# Returns what a dependency is pinned to when nobody says: the newest stable
+# release among +tags+, as a range that takes its later patches, such as
+# +("tag", "~> 0.2")+. A repository without one gives its default branch.
+let defaultPin(tags: [String]) -> (String, String) do
+  # `*` would take a pre-release; a range that names none does not.
+  match Tey.Semver.highest(tags, ">=0.0.0").into { |tag| Tey.Semver.parseVersion(tag) } do
+    Just(version) => ("tag", "~> ${version.major}.${version.minor}")
+    None          => ("ref", "HEAD")
+  end
+end
+
 # Returns whether +text+ is a full commit id: 40 lowercase hexadecimal digits.
 # A short id is not accepted, since it could also be a ref name.
 let commitId?(text: String) -> Bool do

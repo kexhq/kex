@@ -1,0 +1,15 @@
+describe("Tey.Git.defaultPin") do
+  it("takes the newest stable release and its later patches") do
+    assert(Tey.Git.defaultPin(["v0.1.0", "v0.2.1", "v0.2.0"]) == ("tag", "~> 0.2"))
+    assert(Tey.Git.defaultPin(["v1.10.0", "v1.9.3"]) == ("tag", "~> 1.10"))
+  end
+
+  it("passes over pre-releases and tags that are not versions") do
+    assert(Tey.Git.defaultPin(["v0.3.0-rc.1", "nightly", "v0.2.1"]) == ("tag", "~> 0.2"))
+  end
+
+  it("takes the default branch of a repository without a stable release") do
+    assert(Tey.Git.defaultPin([]) == ("ref", "HEAD"))
+    assert(Tey.Git.defaultPin(["v0.1.0-rc.1", "nightly"]) == ("ref", "HEAD"))
+  end
+end
