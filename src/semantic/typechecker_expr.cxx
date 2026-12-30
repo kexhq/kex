@@ -2329,7 +2329,7 @@ auto TypeChecker::inferExpr(const ast::Expr& expr) -> TypePtr {
                 if (!lookupVar(node.name) && !constructorInfo(node.name, {})) {
                     if (const auto declaring = moduleOfUnreachableConstructor(node.name);
                         !declaring.empty()) {
-                        reportUnreachableConstructor(node.name, declaring, expr.location);
+                        reportConstructorOutOfScope(node.name, expr.location);
                         return Type::unknown();
                     }
                 }

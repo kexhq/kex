@@ -414,8 +414,9 @@ auto TypeChecker::check(
                 entry.module = adt.module;
                 entry.arity = declaredArity;
                 const auto unit = m_importedInterfaces->modules.find(adt.module);
-                entry.automatic =
-                    unit != m_importedInterfaces->modules.end() && unit->second.automaticImport;
+                entry.automatic = unit != m_importedInterfaces->modules.end() &&
+                                  unit->second.automaticImport &&
+                                  !topLevelTypeScoped(adt.module, adt.name);
                 entry.typeParamCount = adt.typeParamCount;
                 if (auto slots = adt.constructorTypeParamSlots.find(ctor);
                     slots != adt.constructorTypeParamSlots.end()) {
@@ -431,7 +432,6 @@ auto TypeChecker::check(
     // (`record ParseError`): its values carry NamedType::shadowsPrelude,
     // so the two stay different types under one spelling.
     m_preludeShadows.clear();
-    m_shadowingConstructors.clear();
     if (m_importedInterfaces) {
         const auto preludeType = [&](const std::string& name) {
             return m_importedInterfaces->recordFields.contains(name) ||
@@ -2837,9 +2837,6 @@ auto TypeChecker::registerAdt(const ast::TypeDef& def, const std::string& module
     // constructors stay out of the bare-name owner map: `Kex.Backend`'s
     // `Beam` is reached through the module, never by spelling alone.
     const auto identity = modulePath.empty() ? def.name : modulePath + "." + def.name;
-    if (modulePath.empty() && m_preludeShadows.contains(def.name)) {
-        m_shadowingConstructors.insert(names.begin(), names.end());
-    }
     m_adtVariants[identity] = names;
     m_adtDeclarations[identity] = def.location;
     m_nullaryVariants[identity] = std::move(nullary);
@@ -3095,7 +3092,7 @@ auto TypeChecker::constructorResultType(
     const auto& info = *found;
     // The program's own constructor builds its own type, also when the
     // prelude has a type of that name.
-    const bool own = scope.empty() && m_shadowingConstructors.contains(name);
+    const bool own = info.declaredHere && info.module.empty();
 
     std::vector<TypePtr> typeArgs;
     typeArgs.reserve(info.typeParamCount);
@@ -7318,7 +7315,7 @@ auto TypeChecker::checkPatternConstructorOwner(const ast::Pattern& pattern, cons
             }
         } else if (const auto declaring = moduleOfUnreachableConstructor(ctor->name);
                    !declaring.empty()) {
-            reportUnreachableConstructor(ctor->name, declaring, pattern.location);
+            reportConstructorOutOfScope(ctor->name, pattern.location);
             return;
         }
     } else {
@@ -7369,17 +7366,18 @@ auto TypeChecker::checkPatternConstructorOwner(const ast::Pattern& pattern, cons
         return;
     }
 
-    // The matched ADT declaring the constructor settles it. The bare-name
-    // owner table cannot: `WorkQueue.Pending`'s own `Done` shares its
-    // spelling with Control.Retry's, which owns that entry.
+    // The matched type declaring the constructor settles it, whatever others
+    // in scope share its spelling.
     if (const auto variants = m_adtVariants.find(adt);
         variants != m_adtVariants.end() &&
         std::find(variants->second.begin(), variants->second.end(), ctorName) !=
             variants->second.end()) {
         m_patternConstructors[&pattern] = adt;
         const auto& written = std::get<ast::ConstructorPattern>(pattern.kind);
+        const bool leftToHere =
+            !written.module.empty() || m_constructors.named(ctorName).size() > 1;
         if (const auto arity = constructorArityOf(adt, ctorName);
-            arity && *arity != written.args.size()) {
+            leftToHere && arity && *arity != written.args.size()) {
             error(
                 diag::Code::ConstructorPatternArity, pattern.location,
                 {{"name", ctorName},
@@ -9778,8 +9776,8 @@ auto TypeChecker::checkFunctionDef(const ast::FunctionDef& def) -> void {
         for (std::size_t later = 1; later < signatures.size(); ++later) {
             const auto& clause = def.clauses[later];
             for (std::size_t earlier = 0; earlier < later; ++earlier) {
-                const auto& first = signatures[earlier];
-                const auto& second = signatures[later];
+                auto& first = signatures[earlier];
+                auto& second = signatures[later];
                 if (first.params.size() != second.params.size() || !first.result ||
                     !second.result) {
                     continue;
@@ -9794,6 +9792,13 @@ auto TypeChecker::checkFunctionDef(const ast::FunctionDef& def) -> void {
                 m_substJournal = outer;
                 for (const int id : journal) {
                     m_subst.erase(id);
+                }
+                // `Green` and `Blue`: a call answers their type.
+                if (const auto joined =
+                        disagree ? siblingConstructorJoin(first.result, second.result) : nullptr) {
+                    first.result = joined;
+                    second.result = joined;
+                    continue;
                 }
                 if (disagree) {
                     error(
@@ -11754,8 +11759,11 @@ auto TypeChecker::nullaryConstructorType(const std::string& name) -> TypePtr {
         if (found->arity != 0) {
             return nullptr;
         }
-        return found->typeParamCount == 0 ? Type::variantOf(found->adt, name)
-                                          : constructorResultType(name, {});
+        if (found->typeParamCount > 0) {
+            return constructorResultType(name, {});
+        }
+        const auto variant = Type::variantOf(found->adt, name);
+        return found->declaredHere && found->module.empty() ? ownType(variant) : variant;
     }
     if (m_importedInterfaces) {
         for (const auto& [_, module] : m_importedInterfaces->modules) {
@@ -12365,13 +12373,6 @@ auto TypeChecker::moduleOfUnreachableConstructor(const std::string& name) const 
         }
     }
     return declaring;
-}
-
-auto TypeChecker::reportUnreachableConstructor(
-    const std::string& name, const std::string& declaring, const SourceLocation& at) -> void {
-    if (!reportConstructorOutOfScope(name, at)) {
-        error(diag::Code::UnreachableConstructor, at, {{"name", name}, {"module", declaring}});
-    }
 }
 
 auto TypeChecker::reportAmbiguousImports(

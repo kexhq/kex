@@ -720,9 +720,6 @@ private:
     // The type a `@Constructor` parameter pattern (`@Hour`, `@TimeUnit.Hour`)
     // builds; "" for any other pattern.
     auto receiverPatternAdt(const ast::Pattern& pattern) const -> std::string;
-    // Refuses `name`, a constructor of `declaring` named bare out of scope.
-    auto reportUnreachableConstructor(
-        const std::string& name, const std::string& declaring, const SourceLocation& at) -> void;
     // A name nothing in scope declares: the one report of it, for every
     // consumer of the check.
     auto reportUndefined(UndefinedKind kind, const std::string& name, const SourceLocation& at)
@@ -2083,11 +2080,9 @@ private:
     std::vector<std::pair<ClauseCoverageKey, const ast::FunctionDef*>> m_clauseCoverageDefs;
     std::unordered_map<const ast::FunctionDef*, std::vector<TypePtr>> m_clauseParamTypes;
     std::map<ClauseCoverageKey, std::set<ClauseCoverageSite>> m_clauseCoverageSites;
-    // The program's own top-level types whose names a prelude type also has,
-    // and the constructors of those that are variant types: their values
-    // carry NamedType::shadowsPrelude.
+    // The program's own top-level types whose names a prelude type also has:
+    // their values carry NamedType::shadowsPrelude.
     std::unordered_set<std::string> m_preludeShadows;
-    std::unordered_set<std::string> m_shadowingConstructors;
     // `type` as the program's own when it names one of m_preludeShadows.
     auto ownType(const TypePtr& type) const -> TypePtr;
     // Whether `type` is a record or variant type whose `==` is Comparable's,
