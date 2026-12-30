@@ -62,10 +62,6 @@ auto Lowering::identityOf(const std::string& scope, const std::string& name) con
     return identity.empty() ? name : identity;
 }
 
-auto Lowering::guardTypeOf(const ast::TypeExpr& type) const -> std::string {
-    return hir->annotationSpelling(type);
-}
-
 auto Lowering::prefixSymbol(const std::string& name) const -> std::string {
     auto found = freeFunctionSymbols.find(name);
     return found == freeFunctionSymbols.end() ? name : found->second;

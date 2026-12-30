@@ -678,11 +678,9 @@ auto Lowering::lowerNode(const ast::ExprPtr& e) -> ExprPtr {
                             if (!clause.params.empty()) {
                                 if (const auto* declared =
                                         dispatchParamType(clause.params.back())) {
-                                    const auto written = guardTypeOf(*declared);
-                                    if (discriminatingType(written)) {
+                                    if (auto argument = declaredTypeTest(*declared, rRef)) {
                                         test = intrin(
-                                            Op::Both,
-                                            two(std::move(test), typeGuard(written, rRef.get())));
+                                            Op::Both, two(std::move(test), std::move(argument)));
                                     }
                                 }
                             }

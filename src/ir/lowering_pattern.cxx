@@ -3,6 +3,7 @@
 #include "clone.hxx"
 #include "../common/stack_guard.hxx"
 
+#include <gmpxx.h>
 #include <algorithm>
 
 namespace kex::ir {
@@ -512,9 +513,13 @@ auto Lowering::lowerPattern(const ast::PatternPtr& p) -> PatternPtr {
                 // One the checker proved takes every value of its form asks
                 // only the form (TypeChecker::formOnlyTypePatterns).
                 const bool formOnly = hir && hir->testsFormOnly(*p);
+                const auto formTest = [&](const ast::TypeExpr& type, const std::string& subject) {
+                    auto test = declaredTypeTest(type, AtomicRef{subject, std::nullopt});
+                    return test ? std::move(test) : litBool(true);
+                };
                 pendingTypeGuards.push_back(
                     !pn.type   ? litBool(true)
-                    : formOnly ? typeGuard(guardTypeOf(*pn.type), var(name))
+                    : formOnly ? formTest(*pn.type, name)
                                : typePatternTest(*pn.type, name));
             } else if constexpr (std::is_same_v<T, ast::LiteralPattern>) {
                 out->kind = PatKind::Lit;
@@ -666,113 +671,139 @@ auto Lowering::lowerPattern(const ast::PatternPtr& p) -> PatternPtr {
 }
 
 // A type pattern names the whole value: `items: [String]` does not match
-// `["a", 1]`, whose list shape alone typeGuard accepts (kexhq/kex#1011). The
-// shape is tested first, short-circuited, as the element test is no guard:
-// the `guards` pass moves it out of guard position.
+// `["a", 1]`, whose list shape alone declaredTypeTest accepts (kexhq/kex#1011).
+// The element test is no guard: the `guards` pass moves it out of guard
+// position.
 auto Lowering::typePatternTest(const ast::TypeExpr& type, const std::string& v) -> ExprPtr {
-    // `String?` is None, or a Just holding a String. typeGuard has no form
-    // for it, and tested for a value tagged 'String?', which none is: an
-    // Optional type pattern matched nothing on the BEAM.
-    if (const auto* optional = std::get_if<ast::OptionalType>(&type.kind)) {
-        const auto item = fresh("Element");
-        const auto clause = [](PatternPtr pattern, ExprPtr body) {
-            MatchClause made;
-            made.patterns.push_back(std::move(pattern));
-            made.body = std::move(body);
-            return made;
-        };
-        auto none = std::make_unique<Pattern>();
-        none->kind = PatKind::Lit;
-        none->litKind = LitKind::None;
-        none->litText = "none";
-        auto just = std::make_unique<Pattern>();
-        just->kind = PatKind::Construct;
-        just->tag = "Just";
-        auto bound = std::make_unique<Pattern>();
-        bound->kind = PatKind::Var;
-        bound->name = item;
-        just->args.push_back(std::move(bound));
-        auto other = std::make_unique<Pattern>();
-        other->kind = PatKind::Wild;
-        Match m;
-        m.subjects.push_back(var(v));
-        m.clauses.push_back(clause(std::move(none), litBool(true)));
-        m.clauses.push_back(clause(
-            std::move(just),
-            optional->inner ? typePatternTest(*optional->inner, item) : litBool(true)));
-        m.clauses.push_back(clause(std::move(other), litBool(false)));
-        auto e = std::make_unique<Expr>();
-        e->node = std::move(m);
-        return e;
-    }
-    auto shape = typeGuard(guardTypeOf(type), var(v));
-    auto elements = elementTypeTest(type, v);
-    if (!elements) {
-        return shape;
-    }
-    return matchBool(std::move(shape), std::move(elements), litBool(false));
+    auto test = valueTest(writtenTest(type), AtomicRef{v, std::nullopt}, true);
+    return test ? std::move(test) : litBool(true);
 }
 
-auto Lowering::elementTypeTest(const ast::TypeExpr& type, const std::string& v) -> ExprPtr {
-    const auto passesAll = [](const ExprPtr& test) {
-        const auto* literal = std::get_if<Lit>(&test->node);
-        return literal && literal->kind == LitKind::Bool && literal->boolValue;
-    };
-    // Every member of `collection` is an `element`.
-    const auto each = [&](const ast::TypeExprPtr& element, ExprPtr collection) -> ExprPtr {
-        if (!element) {
-            return nullptr;
-        }
-        const auto item = fresh("Element");
-        auto test = typePatternTest(*element, item);
-        if (passesAll(test)) {
-            return nullptr;
-        }
-        Lambda lambda;
-        lambda.params = {item};
-        lambda.body = std::move(test);
-        auto fun = std::make_unique<Expr>();
-        fun->node = std::move(lambda);
-        return callE("lists", "all", 2, two(std::move(fun), std::move(collection)));
-    };
+auto Lowering::valueTest(const semantic::ValueTest& test, const AtomicRef& v, bool whole)
+    -> ExprPtr {
+    using Kind = semantic::ValueTestKind;
+    // A type that holds itself is tested by a function that calls itself.
+    if (whole && !test.label.empty() && !testFunctions.contains(test.label)) {
+        const auto name = fresh("IsOfType");
+        testFunctions[test.label] = name;
+        LetRec recursive;
+        recursive.name = name;
+        recursive.params = {fresh("Tested")};
+        auto body = valueTest(test, AtomicRef{recursive.params.front(), std::nullopt}, whole);
+        testFunctions.erase(test.label);
+        recursive.funBody = body ? std::move(body) : litBool(true);
+        recursive.contBody = callE("", name, 1, one(v.get()));
+        auto expr = std::make_unique<Expr>();
+        expr->node = std::move(recursive);
+        return expr;
+    }
     const auto both = [&](ExprPtr first, ExprPtr second) -> ExprPtr {
         if (!first || !second) {
             return first ? std::move(first) : std::move(second);
         }
         return matchBool(std::move(first), std::move(second), litBool(false));
     };
-    return std::visit(
-        [&](const auto& node) -> ExprPtr {
-            using T = std::decay_t<decltype(node)>;
-            if constexpr (std::is_same_v<T, ast::ListType>) {
-                return each(node.element, var(v));
-            } else if constexpr (std::is_same_v<T, ast::MapType>) {
-                return both(
-                    each(node.key, callE("kex_intrinsic_map", "keys", 1, one(var(v)))),
-                    each(node.value, callE("kex_intrinsic_map", "values", 1, one(var(v)))));
-            } else if constexpr (std::is_same_v<T, ast::TupleType>) {
-                ExprPtr test = intrin(
-                    Op::Eq, two(intrin(Op::TupleSize, one(var(v))),
-                                litInt(static_cast<long>(node.elements.size()))));
-                for (size_t i = 0; i < node.elements.size(); ++i) {
-                    if (!node.elements[i]) {
-                        continue;
-                    }
-                    const auto item = fresh("Element");
-                    auto check = typePatternTest(*node.elements[i], item);
-                    if (passesAll(check)) {
-                        continue;
-                    }
-                    test = both(
-                        std::move(test),
-                        makeLet(item, fieldGet(var(v), static_cast<int>(i) + 1), std::move(check)));
-                }
-                return test;
-            } else {
+    // Every member of `collection` passes the test's member.
+    const auto each = [&](std::size_t member, ExprPtr collection) -> ExprPtr {
+        const auto item = fresh("Element");
+        auto element = whole
+                           ? valueTest(*test.members[member], AtomicRef{item, std::nullopt}, whole)
+                           : nullptr;
+        if (!element) {
+            return nullptr;
+        }
+        Lambda lambda;
+        lambda.params = {item};
+        lambda.body = std::move(element);
+        auto fun = std::make_unique<Expr>();
+        fun->node = std::move(lambda);
+        return callE("lists", "all", 2, two(std::move(fun), std::move(collection)));
+    };
+    switch (test.kind) {
+        case Kind::Any: return nullptr;
+        case Kind::Named:
+            if (typeTestOf(test.name).form == semantic::TypeForm::Any ||
+                (!whole && !test.inModule && !discriminatingType(test.name))) {
                 return nullptr;
             }
-        },
-        type.kind);
+            return typeGuard(test.name, v.get());
+        case Kind::SizedInteger: {
+            const auto power = [](int exponent) {
+                return mpz_class(mpz_class(1) << static_cast<unsigned long>(exponent));
+            };
+            const mpz_class least = test.isSigned ? mpz_class(-power(test.bits - 1)) : mpz_class(0);
+            const mpz_class most = power(test.isSigned ? test.bits - 1 : test.bits) - 1;
+            const auto bound = [&](Op op, const mpz_class& limit) {
+                return intrin(op, two(v.get(), lit(LitKind::Int, limit.get_str())));
+            };
+            return intrin(
+                Op::And, two(intrin(Op::IsInteger, one(v.get())),
+                             intrin(Op::And, two(bound(Op::Gte, least), bound(Op::Lte, most)))));
+        }
+        case Kind::List: return both(intrin(Op::IsList, one(v.get())), each(0, v.get()));
+        case Kind::Map: {
+            auto keys = each(0, callE("kex_intrinsic_map", "keys", 1, one(v.get())));
+            auto values = each(1, callE("kex_intrinsic_map", "values", 1, one(v.get())));
+            return both(intrin(Op::IsMap, one(v.get())), both(std::move(keys), std::move(values)));
+        }
+        case Kind::Tuple: {
+            auto passed = both(
+                intrin(Op::IsTuple, one(v.get())),
+                intrin(
+                    Op::Eq, two(intrin(Op::TupleSize, one(v.get())),
+                                litInt(static_cast<std::int64_t>(test.members.size())))));
+            for (std::size_t i = 0; whole && i < test.members.size(); ++i) {
+                const auto item = fresh("Element");
+                if (auto element =
+                        valueTest(*test.members[i], AtomicRef{item, std::nullopt}, whole)) {
+                    passed = both(
+                        std::move(passed),
+                        makeLet(
+                            item, fieldGet(v.get(), static_cast<int>(i) + 1), std::move(element)));
+                }
+            }
+            return passed;
+        }
+        case Kind::Optional: {
+            auto just = intrin(Op::IsTagged, three(v.get(), lit(LitKind::Atom, "Just"), litInt(2)));
+            const auto item = fresh("Element");
+            if (auto inner = whole
+                                 ? valueTest(*test.members[0], AtomicRef{item, std::nullopt}, whole)
+                                 : nullptr) {
+                just = both(std::move(just), makeLet(item, fieldGet(v.get(), 2), std::move(inner)));
+            }
+            auto none = intrin(Op::Eq, two(v.get(), lit(LitKind::None, "none")));
+            return whole ? matchBool(std::move(none), litBool(true), std::move(just))
+                         : intrin(Op::Or, two(std::move(none), std::move(just)));
+        }
+        case Kind::Function: return intrin(Op::TakesArguments, two(v.get(), litInt(test.arity)));
+        case Kind::Union: {
+            ExprPtr passed;
+            for (const auto& member : test.members) {
+                auto next = valueTest(*member, v, whole);
+                if (!next) {
+                    return nullptr;
+                }
+                passed = !passed ? std::move(next)
+                         : whole ? matchBool(std::move(passed), litBool(true), std::move(next))
+                                 : intrin(Op::Or, two(std::move(passed), std::move(next)));
+            }
+            return passed;
+        }
+        case Kind::Intersection: {
+            ExprPtr passed;
+            for (const auto& member : test.members) {
+                passed = both(std::move(passed), valueTest(*member, v, whole));
+            }
+            return passed;
+        }
+        case Kind::Again: {
+            const auto function = testFunctions.find(test.name);
+            return function == testFunctions.end() ? nullptr
+                                                   : callE("", function->second, 1, one(v.get()));
+        }
+    }
+    return nullptr;
 }
 
 } // namespace kex::ir

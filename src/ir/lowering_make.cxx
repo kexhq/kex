@@ -100,12 +100,15 @@ auto Lowering::lowerMakeGroup(
                     if (!params[j].type || !*params[j].type || j + 1 >= clause.params.size()) {
                         continue;
                     }
-                    const auto written = guardTypeOf(**params[j].type);
                     const auto& pattern = clause.params[j + 1];
-                    if (!discriminatingType(written) || !pattern || pattern->kind != PatKind::Var) {
+                    if (!pattern || pattern->kind != PatKind::Var) {
                         continue;
                     }
-                    auto next = typeGuard(written, var(pattern->name));
+                    auto next =
+                        declaredTypeTest(**params[j].type, AtomicRef{pattern->name, std::nullopt});
+                    if (!next) {
+                        continue;
+                    }
                     if (clause.guard && *clause.guard) {
                         clause.guard =
                             intrin(Op::Both, two(std::move(*clause.guard), std::move(next)));

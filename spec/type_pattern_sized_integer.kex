@@ -1,0 +1,14 @@
+# A type pattern on a sized integer takes the integers it holds.
+let kind(value: Any) -> String do
+  match value do
+    n: Byte => "byte"
+    n: Integer => "integer"
+    _ => "other"
+  end
+end
+
+main do
+  IO.printLine(kind(7))
+  IO.printLine(kind(700))
+  IO.printLine(kind("a"))
+end
