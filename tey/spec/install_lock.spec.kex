@@ -1,0 +1,171 @@
+# `tey install` with a `tey.lock` that is there already, but was written for
+# another version of the package, Kex or Erlang.
+
+# Runs a shell script in `root`, with a `tey` that is the one of this checkout.
+foul shell(root: String, script: String) -> RunResult or! String do
+  let checkout = FS.Directory.current
+  let setup    = `
+    set -e
+    ROOT="$1" SOURCES="$3"
+    export TEY_KEX="$2" TEY_CACHE="$ROOT/cache" TEY_HOME="$ROOT/home"
+    export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@example.com
+    export GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@example.com
+    kex() { "$TEY_KEX" --no-colors --source-root "$SOURCES" "$@"; }
+    tey() { kex "$ROOT/tey.kex" "$@"; }
+    cd "$ROOT"
+  `
+  let command = ["-c", setup + script, "spec", root, FS.Path.join(checkout, "build/kex"), FS.Path.join(checkout, "tey/src")]
+  return System.run("sh", command)
+end
+
+foul writeManifest(root: String, version: String, dependencies: String) -> Bool do
+  let text = $`
+    package "app" do
+      version("${version}")
+      kex(">= 0.3.0")
+      ${dependencies}
+    end
+  `
+  return FS.File.write("${root}/app/package.kex", text).ok?
+end
+
+foul readLock(root: String) -> Tey.Lockfile.LockState or! String
+  = FS.File.read("${root}/app/tey.lock").mapError(&.message).into { |text| Tey.Lockfile.decode(text) }
+
+foul locked(root: String, name: String) -> Tey.Lockfile.Dependency or! String do
+  let lock = readLock(root).try
+  return lock.lockedDependencies.find { |entry| entry.name == name }.to(Result, "${name} is not locked")
+end
+
+foul approved?(root: String, namespace: String) -> Bool = readLock(root).map { |lock| lock.pluginApprovals[namespace].set? }.or(false)
+
+describe("tey install with an older tey.lock") do
+  let root   = "/tmp/tey_install_lock_spec_${DateTime.epochNanos()}"
+
+  let onMain = $`tey("tools", git: "file://${root}/tools", branch: "main")`
+  let inDev  = "group :dev do\n          ${onMain}\n        end"
+  let ranged = $`tey("tools", git: "file://${root}/tools", tag: "~> 0.1")`
+  let other  = $`tey("other", git: "file://${root}/other", tag: "~> 0.1")`
+
+  before do
+    FS.Directory.deleteAll(root)
+    FS.Directory.create("${root}/app")
+    FS.Directory.create("${root}/tools")
+    FS.Directory.create("${root}/other")
+    FS.File.write("${root}/tey.kex", `
+      using Tey.Cli
+
+      main(args) do
+        System.exit(Tey.Cli.dispatch(args))
+      end
+    `)
+    FS.File.write("${root}/tools/package.kex", `
+      package "tools" do
+        version("0.1.0")
+        plugin namespace: "tools", tey: ">= 0.1" do
+          capabilities([Process.Run(["git"])])
+        end
+      end
+    `)
+    FS.File.write("${root}/other/package.kex", $`
+      package "other" do
+        version("0.1.0")
+        tey("tools", git: "file://${root}/tools", tag: ">= 0.1.1")
+      end
+    `)
+    let ready = shell(root, `
+      for name in tools other; do
+        git -C "$name" init -q -b main
+        git -C "$name" add -A
+        git -C "$name" commit -q -m first
+        git -C "$name" tag v0.1.0
+      done
+    `).try
+    assert(ready.exitCode == 0, ready.stderr)
+  end
+
+  after { FS.Directory.deleteAll(root) }
+
+  it("keeps versions and approvals, and asks nothing") do
+    writeManifest(root, "0.1.0", onMain)
+    let first = shell(root, `cd app && echo yes | tey install`).try
+    assert(first.exitCode == 0, first.stderr)
+    let before = locked(root, "tools").try.commit
+
+    # A new package version, another Erlang, and a newer commit on the branch.
+    writeManifest(root, "0.2.0", onMain)
+    let second = shell(root, `
+      git -C tools commit -q --allow-empty -m second
+      sed 's/"otp": [0-9]*/"otp": 1/' app/tey.lock > lock && mv lock app/tey.lock
+      cd app && tey install < /dev/null
+    `).try
+    assert(second.exitCode == 0, second.stdout + second.stderr)
+    Assert.equal(locked(root, "tools").try.commit, before)
+    assert(approved?(root, "tools"))
+    assert(!FS.File.read("${root}/app/tey.lock").try.contains?(`"otp": 1,`), "kept the old Erlang")
+  end
+
+  it("asks again when the plugin itself changed") do
+    writeManifest(root, "0.1.0", onMain)
+    assert(shell(root, `cd app && echo yes | tey install`).try.exitCode == 0)
+    let update = shell(root, `
+      sed 's/\["git"\]/["git", "gh"]/' tools/package.kex > changed && mv changed tools/package.kex
+      git -C tools commit -q -a -m "Ask for more"
+      git -C tools checkout -q -b next
+    `).try
+    assert(update.exitCode == 0, update.stderr)
+
+    # Another branch is another question, so the locked commit is not used.
+    writeManifest(root, "0.1.0", onMain.replace("main", "next"))
+    let install = shell(root, `cd app && tey install < /dev/null`).try
+    assert(install.exitCode != 0, "took the changed plugin without asking")
+    assert(install.stderr.contains?("tools: Process.Run [git, gh]"), install.stderr)
+  end
+
+  it("moves a locked version only when something needs a newer one") do
+    writeManifest(root, "0.1.0", ranged)
+    assert(shell(root, `cd app && echo yes | tey install`).try.exitCode == 0)
+    let release = shell(root, `
+      git -C tools commit -q --allow-empty -m second
+      git -C tools tag v0.1.1
+    `).try
+    assert(release.exitCode == 0, release.stderr)
+
+    writeManifest(root, "0.2.0", ranged)
+    assert(shell(root, `cd app && tey install < /dev/null`).try.exitCode == 0)
+    assert(locked(root, "tools").try.resolved.endsWith?("v0.1.0"), locked(root, "tools").try.resolved)
+
+    writeManifest(root, "0.2.0", [ranged, other].join("\n"))
+    let install = shell(root, `cd app && tey install < /dev/null`).try
+    assert(install.exitCode == 0, install.stderr)
+    assert(locked(root, "tools").try.resolved.endsWith?("v0.1.1"), locked(root, "tools").try.resolved)
+  end
+
+  it("does not ask about plugins of a group it leaves out") do
+    writeManifest(root, "0.1.0", inDev)
+    let without = shell(root, `cd app && tey install --without dev < /dev/null`).try
+    assert(without.exitCode == 0, without.stderr)
+    assert(!approved?(root, "tools"))
+
+    assert(shell(root, `cd app && echo yes | tey install`).try.exitCode == 0)
+    assert(shell(root, `cd app && tey install --without dev < /dev/null`).try.exitCode == 0)
+    assert(approved?(root, "tools"), "forgot the approval of a plugin it left out")
+  end
+
+  it("misses a package only when it is not in the cache") do
+    FS.File.write("${root}/roots.kex", `
+      main do
+        IO.printLine(Tey.Commands.dependencyRoots.count)
+      end
+    `)
+    writeManifest(root, "0.1.0", onMain)
+    assert(shell(root, `cd app && echo yes | tey install`).try.exitCode == 0)
+    # Neither the package nor its dependency has a src/ folder.
+    let present = shell(root, `cd app && kex "$ROOT/roots.kex"`).try
+    assert(present.exitCode == 0, present.stderr)
+    assert(!present.stderr.contains?("not in the cache"), present.stderr)
+
+    let gone = shell(root, `rm -r cache && cd app && kex "$ROOT/roots.kex"`).try
+    assert(gone.stderr.contains?("tools not in the cache"), gone.stderr)
+  end
+end
