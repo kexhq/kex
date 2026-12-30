@@ -6815,16 +6815,14 @@ auto TypeChecker::aliasedType(const TypePtr& type) const -> TypePtr {
     if (!named) {
         return nullptr;
     }
-    const auto dot = named->name.rfind('.');
-    const auto last = dot == std::string::npos ? named->name : named->name.substr(dot + 1);
     // Distinct types are nominal: `distinct type Meters = Integer` must
-    // NOT collapse to Integer, so mirror resolveTypeExpr's precedence.
+    // NOT collapse to Integer.
     // The program's own type of a prelude alias's name (`type
     // NumberParseError = Bad(String)` beside the prelude's `type
     // NumberParseError<T> = NumberParseError.NumberParseError<T>`) is
     // not that alias: expanding it made the two one type.
-    if (named->shadowsPrelude || m_distinctTypes.count(resolveDistinctName(last)) ||
-        m_recordFields.count(named->name)) {
+    if (named->shadowsPrelude || m_distinctTypes.contains(named->name) ||
+        m_recordFields.contains(named->name)) {
         return nullptr;
     }
     // The type holds the alias by its identity.

@@ -7133,13 +7133,7 @@ auto TypeChecker::argMatchesParam(const TypePtr& writtenArg, const TypePtr& writ
     // inside the optional met `Measure<Quantity.Time>` unexpanded. Distinct
     // types and records stay nominal, as expandTypeAliases keeps them.
     const auto expandedAlias = [&](const TypePtr& type) -> TypePtr {
-        const auto* named = std::get_if<NamedType>(&type->kind);
-        if (!named || named->shadowsPrelude) {
-            return nullptr;
-        }
-        const auto last = named->name.substr(named->name.rfind('.') + 1);
-        if (!m_typeAliases.count(named->name) || m_distinctTypes.count(resolveDistinctName(last)) ||
-            m_recordFields.count(named->name)) {
+        if (!aliasedType(type)) {
             return nullptr;
         }
         auto expanded = expandTypeAliases(type);
