@@ -7,7 +7,7 @@
            mock_stop/0, value_type_name/1, call_field_or_fail/4, call_field_or_fail/5,
            register_function_owners/1, dispatch_function/3, dispatch_function/4,
            function_owner/1, register_entries/2, entries/1, lookup/2,
-           register_module/1, generation/0]).
+           register_module/1, generation/0, load_missing_units/0]).
 
 %% The registry: what the compiler knows about a program's types, which the
 %% runtime needs to display a value, dispatch on its type and answer
@@ -299,6 +299,20 @@ type_keys(X) when is_tuple(X), tuple_size(X) > 0, is_atom(element(1, X)) ->
     [{element(1, X), tuple_size(X) - 1}, element(1, X), 'Tuple', '_'];
 type_keys(X) when is_tuple(X) -> ['Tuple', '_'];
 type_keys(_) -> ['_'].
+
+%% load_missing_units/0 — load_used_units/0, and whether there was anything to
+%% load. Nothing is looked for again until another module has registered, so a
+%% name no type has costs a read once the program is loaded.
+load_missing_units() ->
+    Before = generation(),
+    case persistent_term:get(kex_units_loaded_at, undefined) of
+        Before -> false;
+        _ ->
+            load_used_units(),
+            After = generation(),
+            persistent_term:put(kex_units_loaded_at, After),
+            After =/= Before
+    end.
 
 %% Loads the program's units the loaded ones use, and those they use.
 load_used_units() ->

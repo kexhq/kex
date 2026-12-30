@@ -92,8 +92,13 @@ if [ -n "${TEY_ERL:-}" ]; then ERL=$TEY_ERL; fi
 # its question and answers it before anyone can (kexhq/kex#279). `exec 3<&0`
 # saves the launcher's real stdin to fd 3 before it would otherwise be lost,
 # so the backgrounded VM can be handed it back explicitly.
+# `tey console` hands its stdin to the REPL and asks nothing itself. On OTP 27 a
+# -noshell VM reads stdin while it boots, so lines waiting there (`tey console <
+# queries`) were gone before the REPL started; -noinput leaves them alone.
+INPUT=-noshell
+if [ "${1:-}" = console ]; then INPUT=-noinput; fi
 exec 3<&0
-"$ERL" +Bi -noshell -pa "$TEY_EBIN" \
+"$ERL" +Bi "$INPUT" -pa "$TEY_EBIN" \
   -eval 'io:setopts(standard_io, [{encoding, unicode}]), io:setopts(standard_error, [{encoding, unicode}]), case code:ensure_loaded(kex_main) of {error, LoadErr} -> io:format(standard_error, "tey: cannot load kex_main from ~ts (~p).~nThis usually means tey was built with a newer Erlang/OTP than the one running it (~s). Set TEY_ERL to the erl that built it, or reinstall.~n", [os:getenv("TEY_EBIN", "?"), LoadErr, erlang:system_info(otp_release)]), halt(1); _ -> ok end, try kex_main:main([unicode:characters_to_binary(A) || A <- init:get_plain_arguments()]) catch _:Reason:_ -> io:format(standard_error, "tey: ~p~n", [Reason]), halt(1) end' \
   -extra "$@" <&3 &
 tey_vm=$!
