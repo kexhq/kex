@@ -1,0 +1,33 @@
+# A declaration whose names are all types is their union: a pattern, an
+# overload and a union that holds it take each member's values.
+type Key = Integer | String
+type Wide = Key | Bool
+type Names = [String]
+
+let kind(value: Any) -> String = match value do
+  k: Key => "key"
+  _ => "other"
+end
+
+let part(value: Wide) -> String = match value do
+  k: Key => "key"
+  b: Bool => "bool"
+end
+
+let show(k: Key) -> String = "key"
+let show(names: Names) -> String = "names"
+let show(b: Bool) -> String = "bool"
+
+let howMany(keys: [Key]) -> Integer = keys.count
+
+main do
+  IO.printLine(kind(7))
+  IO.printLine(kind("a"))
+  IO.printLine(kind(1.5))
+  IO.printLine(part("a"))
+  IO.printLine(part(true))
+  IO.printLine(show(1))
+  IO.printLine(show(["a"]))
+  IO.printLine(show(true))
+  IO.printLine(howMany([1, "a"]))
+end

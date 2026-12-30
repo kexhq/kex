@@ -1,0 +1,23 @@
+# `make` on a union is for each of its members, those of a union in it too.
+record Local do
+  count: Integer
+end
+type Place = String | Local
+type Wide = Place | Integer
+type Deep = Integer | [Deep]
+make Wide do
+  let wide -> String = "wide"
+end
+make Deep do
+  let deep -> String = match this do
+    n: Integer => "leaf ${n}"
+    all: [Deep] => "list ${all.count}"
+  end
+end
+main do
+  IO.printLine("a".wide)
+  IO.printLine(Local { count: 1 }.wide)
+  IO.printLine(3.wide)
+  IO.printLine(3.deep)
+  IO.printLine([1, 2].deep)
+end

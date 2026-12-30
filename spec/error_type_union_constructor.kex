@@ -1,0 +1,13 @@
+# kex: check-only
+# Every name of `Key` is a type, so none is a constructor. `Missing` is no
+# type, which makes both names of `Reply` constructors: a String is none.
+type Key = Integer | String
+type Reply = String | Missing
+
+let key: Key = Integer
+let reply: Reply = "a"
+let missing: Reply = Missing
+
+main do
+  IO.inspect(missing)
+end

@@ -1,0 +1,12 @@
+spec/error_type_union_constructor.kex:7:16: [KEXET-0001]: Error, type mismatch: expected Integer | String, got Type<Integer>
+  |
+7 | let key: Key = Integer
+  |          ---   ^^^^^^^ this has type Type<Integer>
+  |          |
+  |          expected because of this annotation
+spec/error_type_union_constructor.kex:8:20: [KEXET-0001]: Error, type mismatch: expected Reply, got String
+  |
+8 | let reply: Reply = "a"
+  |            -----   ^^^ this has type String
+  |            |
+  |            expected because of this annotation
