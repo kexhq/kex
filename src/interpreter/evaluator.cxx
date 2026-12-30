@@ -9,6 +9,7 @@
 #include "../compiled/expand.hxx"
 #include "../common/prelude_loader.hxx"
 #include "../common/digest.hxx"
+#include "../common/integer_range.hxx"
 #include "../common/file_io.hxx"
 #include "../cache/cache.hxx"
 #include "../common/runtime_dir.hxx"
@@ -1078,35 +1079,12 @@ auto Evaluator::defineImported(
 
 namespace {
 
-// The values an integer type of so many bits holds.
-auto integerRange(int bits, bool isSigned) -> std::pair<mpz_class, mpz_class> {
-    mpz_class span;
-    mpz_ui_pow_ui(span.get_mpz_t(), 2, isSigned ? bits - 1 : bits);
-    if (isSigned) {
-        return {mpz_class(-span), mpz_class(span - 1)};
-    }
-    return {mpz_class(0), mpz_class(span - 1)};
-}
-
 // The values a sized integer type holds, `Int8` -128..127, or nothing for a
-// name that is no sized integer. `Byte` is `UInt8`.
+// name that is no sized integer.
 auto sizedIntegerRange(const std::string& name) -> std::optional<std::pair<mpz_class, mpz_class>> {
-    struct Width {
-        std::string_view name;
-        int bits;
-        bool isSigned;
-    };
-    static constexpr Width kWidths[] = {
-        {"Byte", 8, false},    {"UInt8", 8, false},   {"UInt16", 16, false},
-        {"UInt32", 32, false}, {"UInt64", 64, false}, {"Int8", 8, true},
-        {"Int16", 16, true},   {"Int32", 32, true},   {"Int64", 64, true},
-    };
-    for (const auto& width : kWidths) {
-        if (width.name == name) {
-            return integerRange(width.bits, width.isSigned);
-        }
-    }
-    return std::nullopt;
+    const auto type = semantic::builtinType(name);
+    const auto* sized = type ? std::get_if<semantic::SizedIntType>(&type->kind) : nullptr;
+    return sized ? std::optional{integerRange(sized->bits, sized->isSigned)} : std::nullopt;
 }
 
 // The walker's prelude, and what one check of the whole stdlib decided about

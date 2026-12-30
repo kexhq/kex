@@ -143,19 +143,11 @@ auto writtenTargetHead(const TypePtr& type) -> std::optional<TargetHead> {
         [](const auto& node) -> std::optional<TargetHead> {
             using T = std::decay_t<decltype(node)>;
             if constexpr (std::is_same_v<T, PrimitiveType>) {
-                switch (node.kind) {
-                    case PrimitiveType::Integer: return TargetHead{"Integer"};
-                    case PrimitiveType::Char: return TargetHead{"Char"};
-                    case PrimitiveType::String: return TargetHead{"String"};
-                    case PrimitiveType::Bool: return TargetHead{"Bool"};
-                    case PrimitiveType::Atom:
-                        if (!node.literal.empty()) {
-                            return std::nullopt;
-                        }
-                        return TargetHead{"Atom"};
-                    case PrimitiveType::Void: return std::nullopt;
+                if (node.kind == PrimitiveType::Void ||
+                    (node.kind == PrimitiveType::Atom && !node.literal.empty())) {
+                    return std::nullopt;
                 }
-                return std::nullopt;
+                return TargetHead{std::string(primitiveKindName(node.kind))};
             } else if constexpr (std::is_same_v<T, SizedIntType>) {
                 return std::nullopt;
             } else if constexpr (std::is_same_v<T, SizedFloatType>) {
@@ -203,16 +195,9 @@ auto receiverCoversHead(
         [&](const auto& node) -> bool {
             using T = std::decay_t<decltype(node)>;
             if constexpr (std::is_same_v<T, PrimitiveType>) {
-                switch (node.kind) {
-                    case PrimitiveType::Integer:
-                        return head == kex::names::kIntegerType || head == kex::names::kNumberTrait;
-                    case PrimitiveType::Char: return head == kex::names::kCharType;
-                    case PrimitiveType::String: return head == kex::names::kStringType;
-                    case PrimitiveType::Bool: return head == kex::names::kBoolType;
-                    case PrimitiveType::Atom: return head == kex::names::kAtomType;
-                    case PrimitiveType::Void: return false;
-                }
-                return false;
+                return node.kind != PrimitiveType::Void &&
+                       (head == primitiveKindName(node.kind) ||
+                        (node.kind == PrimitiveType::Integer && head == kex::names::kNumberTrait));
             } else if constexpr (std::is_same_v<T, SizedIntType>) {
                 return head == kex::names::kIntegerType || head == kex::names::kNumberTrait;
             } else if constexpr (std::is_same_v<T, SizedFloatType>) {
