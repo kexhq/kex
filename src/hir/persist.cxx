@@ -15,6 +15,8 @@ using beam::TermPtr;
 constexpr int kMagic = 0x4b584852; // "KXHR"
 // Bump with any change to the shape below.
 constexpr int kVersion = 17;
+// How many parts the saved tuple has, the four of its header included.
+constexpr std::size_t kParts = 16;
 
 auto none() -> TermPtr {
     return Term::atom("none");
@@ -419,7 +421,7 @@ auto load(
     const std::vector<uint8_t>& bytes) -> std::unique_ptr<Program> {
     try {
         SaxReader sax(bytes.data(), bytes.size());
-        if (sax.beginTuple() != 14 || sax.readAtom() != "hir" || sax.readInt() != kMagic ||
+        if (sax.beginTuple() != kParts || sax.readAtom() != "hir" || sax.readInt() != kMagic ||
             sax.readInt() != kVersion || sax.readInt() != static_cast<int64_t>(order.size())) {
             return nullptr;
         }
