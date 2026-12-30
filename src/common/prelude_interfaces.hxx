@@ -1671,7 +1671,8 @@ inline auto sourceSemanticInterfaces(
                 // whose constructor happens to be spelled `String` — treating
                 // it as one made `String` a constructor of `FilePath`, so a
                 // bare `String` widened to `FilePath`.
-                if ((*td)->isDistinct || kex::isTransparentTypeAlias(**td)) {
+                if ((*td)->isDistinct || kex::isTransparentTypeAlias(**td) ||
+                    kex::isTypeUnion(**td)) {
                     return;
                 }
                 kex::semantic::ImportedADT adt;

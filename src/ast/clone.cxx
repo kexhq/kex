@@ -200,6 +200,7 @@ auto clone(const TypeDef& type) -> std::unique_ptr<TypeDef> {
     out->nameLocation = type.nameLocation;
     out->isDistinct = type.isDistinct;
     out->leadingPipe = type.leadingPipe;
+    out->namesTypes = type.namesTypes;
     out->typeParams = type.typeParams;
     out->parents = type.parents;
     if (type.variants) {

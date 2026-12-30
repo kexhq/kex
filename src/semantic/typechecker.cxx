@@ -2911,7 +2911,7 @@ auto TypeChecker::registerAdt(const ast::TypeDef& def, const std::string& module
         return;
     }
 
-    if (def.isDistinct || kex::isTransparentTypeAlias(def)) {
+    if (def.isDistinct || kex::isTransparentTypeAlias(def) || kex::isTypeUnion(def)) {
         return;
     }
 
@@ -4349,15 +4349,9 @@ auto aliasForm(const ast::TypeDef& def) -> AliasForm {
             return AliasForm::Name;
         }
     }
-    // An ADT only when EVERY variant is constructor-shaped, the bar
-    // `registerAdt` sets. A union mixing a bare name with a QUALIFIED one
-    // (`type Reply = String | Web.Flat`) satisfied neither, and `Reply` then
-    // existed nowhere: a qualified member means a union of TYPES.
-    return std::all_of(
-               def.variants->begin(), def.variants->end(),
-               [](const auto& v) { return extractConstructorName(v).has_value(); })
-               ? AliasForm::None
-               : AliasForm::Structure;
+    // An ADT only when it declares constructors; a union of types
+    // (kex::isTypeUnion) is a name for the union.
+    return kex::typeConstructors(def) ? AliasForm::None : AliasForm::Structure;
 }
 
 } // namespace
@@ -5961,12 +5955,6 @@ auto TypeChecker::owedArms(const ast::MatchExpr& node, const TypePtr& subject)
     if (members.empty()) {
         return {};
     }
-    if (adt.empty()) {
-        if (const auto* named =
-                std::get_if<NamedType>(&expandTypeAliases(resolve(subject))->kind)) {
-            adt = named->name;
-        }
-    }
     std::vector<bool> taken(members.size(), false);
     for (const auto& clause : node.clauses) {
         if (clause.guard && *clause.guard) {
@@ -6005,10 +5993,8 @@ auto TypeChecker::owedArms(const ast::MatchExpr& node, const TypePtr& subject)
             continue;
         }
         const auto& member = members[i];
-        // A union of bare names is registered as a sum type, so a record or
-        // a primitive among them is listed as if a constructor: it is a type.
-        const bool type = adt.empty() || isPrimitiveTypeName(member) ||
-                          m_recordFields.contains(resolveRecordName(member));
+        // A union's members are types, a sum type's its constructors.
+        const bool type = adt.empty();
         std::size_t arity = 0;
         if (!type) {
             bool found = false;
@@ -6042,18 +6028,11 @@ auto TypeChecker::unionMemberNames(const TypePtr& subject) -> std::vector<std::s
         const auto* named = std::get_if<NamedType>(&type->kind);
         return named && named->typeArgs.empty() ? named->name : typeToString(type);
     };
-    // A union of bare names is registered as a sum type whose variants are
-    // those names; a union with a qualified or compound member as an alias.
     std::vector<std::string> members;
     const auto shape = expandTypeAliases(resolve(subject));
     if (const auto* either = std::get_if<UnionType>(&shape->kind)) {
         for (const auto& member : either->members) {
             members.push_back(nameOf(resolve(member)));
-        }
-    } else if (const auto* named = std::get_if<NamedType>(&shape->kind)) {
-        if (const auto variants = m_adtVariants.find(named->name);
-            variants != m_adtVariants.end()) {
-            members = variants->second;
         }
     }
     return members;

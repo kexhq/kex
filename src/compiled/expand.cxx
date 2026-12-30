@@ -3287,7 +3287,8 @@ auto constructorsInFile(const std::string& path) -> const std::unordered_set<std
         auto program = parser.parseProgram();
         if (parser.diagnostics().empty()) {
             auto scanType = [&](const ast::TypeDef& type, const std::string& scope) {
-                if (!type.variants || type.isDistinct || kex::isTransparentTypeAlias(type)) {
+                if (!type.variants || type.isDistinct || kex::isTransparentTypeAlias(type) ||
+                    kex::isTypeUnion(type)) {
                     return;
                 }
                 for (const auto& variant : *type.variants) {
@@ -4754,7 +4755,7 @@ auto declaredBy(const Node& node, std::unordered_set<std::string>& names) -> voi
         names.insert(node.name);
     } else if constexpr (std::is_same_v<Node, ast::TypeDef>) {
         names.insert(node.name);
-        if (!node.variants || isTransparentTypeAlias(node)) {
+        if (!node.variants || isTransparentTypeAlias(node) || isTypeUnion(node)) {
             return;
         }
         for (const auto& variant : *node.variants) {

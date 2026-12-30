@@ -7593,22 +7593,6 @@ auto TypeChecker::argMatchesParam(const TypePtr& writtenArg, const TypePtr& writ
                     owner && *owner == paramNamed->name) {
                     return true;
                 }
-                // m_adtOfConstructor keeps ONE owner per constructor, so a
-                // record named by two unions belongs only to whichever was
-                // declared last — adding `type Pair = Alpha | Beta` below
-                // `type Answer = Alpha | String` stopped `Alpha` from being
-                // an `Answer`. Membership is the question, so ask the union.
-                if (m_recordFields.count(resolveRecordName(argNamed->name))) {
-                    if (auto members = m_adtVariants.find(paramNamed->name);
-                        members != m_adtVariants.end()) {
-                        for (const auto& member : members->second) {
-                            if (isNullaryVariant(paramNamed->name, member) &&
-                                namedTypesMatch(argNamed->name, member)) {
-                                return true;
-                            }
-                        }
-                    }
-                }
                 // The same constructor/ADT relationship must survive a
                 // `using` boundary. Imported nullary variants are recorded
                 // per provider module rather than in m_adtOfConstructor.
@@ -7643,43 +7627,6 @@ auto TypeChecker::argMatchesParam(const TypePtr& writtenArg, const TypePtr& writ
             }
             if (isStringType(argType) && isStringType(paramType)) {
                 return true;
-            }
-            // A union alias may name a BUILTIN alongside its record members:
-            // `type Answer = Alpha | String`. Every member is registered as a
-            // constructor of `Answer`, which answers `Alpha` above — but a
-            // plain String value carries no constructor name to look up, so
-            // its printed identity is compared against the member names.
-            // Without this the type could not be spelled at all, and route
-            // handlers wanting "a reply record, or a string" had to say `Any`.
-            if (!argNamed && paramNamed->typeArgs.empty()) {
-                const auto actual = typeToString(argType);
-                if (auto members = m_adtVariants.find(paramNamed->name);
-                    members != m_adtVariants.end()) {
-                    for (const auto& member : members->second) {
-                        if (isNullaryVariant(paramNamed->name, member) &&
-                            namedTypesMatch(actual, member)) {
-                            return true;
-                        }
-                    }
-                }
-                // The same union declared inside a MODULE is registered per
-                // provider module instead, so `type Reply = String | Safe`
-                // in `module Web` has to answer for its String the same way.
-                for (const auto& [module, constructors] : m_moduleConstructors) {
-                    for (const auto& [constructor, imported] : constructors) {
-                        if (imported.typeName != paramNamed->name || imported.arity > 0) {
-                            continue;
-                        }
-                        if (!namedTypesMatch(actual, constructor)) {
-                            continue;
-                        }
-                        if (!moduleMemberImported(module, constructor) &&
-                            !makeModuleVisible(module)) {
-                            continue;
-                        }
-                        return true;
-                    }
-                }
             }
             return false;
         }

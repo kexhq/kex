@@ -284,6 +284,7 @@ add_library(kex_lib
     src/semantic/collect_pass.cxx
     src/semantic/name_index.cxx
     src/semantic/module_rules.cxx
+    src/semantic/type_unions.cxx
     src/semantic/resolve_core.cxx
     src/ast/clone.cxx
     src/help/api_help.cxx

@@ -42,11 +42,14 @@ inline auto isTransparentTypeAlias(const ast::TypeDef& def) -> bool {
 // A union of types rather than a sum type: a variant not shaped as a
 // constructor (`[Value]`, `{String: Value}`, `Web.Flat`) makes every bare
 // name in it a type too (`type Value = String | Integer | Null | [Value]`).
-// The checker reads it so; the tree-walker took each bare name for a
-// constructor of its own, and `Null` became a variant of `Value`.
+// So does a declaration whose names are all types (`type Key = Integer |
+// String`), which only resolving them tells: ast::TypeDef::namesTypes.
 inline auto isTypeUnion(const ast::TypeDef& def) -> bool {
     if (def.isDistinct || !def.variants || def.variants->size() < 2) {
         return false;
+    }
+    if (def.namesTypes) {
+        return true;
     }
     return std::any_of(def.variants->begin(), def.variants->end(), [](const auto& variant) {
         if (!variant) {
@@ -507,6 +510,9 @@ inline auto typeConstructors(const ast::TypeDef& def)
     -> std::optional<std::vector<TypeConstructorInfo>> {
     if (!def.variants || def.isDistinct || isTransparentTypeAlias(def)) {
         return std::vector<TypeConstructorInfo>{};
+    }
+    if (isTypeUnion(def)) {
+        return std::nullopt;
     }
 
     std::vector<TypeConstructorInfo> result;
