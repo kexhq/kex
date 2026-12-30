@@ -2,6 +2,7 @@
 #include "lowering.hxx"
 #include "clone.hxx"
 #include "../common/stack_guard.hxx"
+#include "../common/integer_range.hxx"
 
 #include <gmpxx.h>
 #include <algorithm>
@@ -728,11 +729,7 @@ auto Lowering::valueTest(const semantic::ValueTest& test, const AtomicRef& v, bo
             }
             return typeGuard(test.name, v.get());
         case Kind::SizedInteger: {
-            const auto power = [](int exponent) {
-                return mpz_class(mpz_class(1) << static_cast<unsigned long>(exponent));
-            };
-            const mpz_class least = test.isSigned ? mpz_class(-power(test.bits - 1)) : mpz_class(0);
-            const mpz_class most = power(test.isSigned ? test.bits - 1 : test.bits) - 1;
+            const auto [least, most] = integerRange(test.bits, test.isSigned);
             const auto bound = [&](Op op, const mpz_class& limit) {
                 return intrin(op, two(v.get(), lit(LitKind::Int, limit.get_str())));
             };

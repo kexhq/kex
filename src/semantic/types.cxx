@@ -281,26 +281,33 @@ auto isPrimitiveTypeName(const std::string& name) -> bool {
            name == kex::names::kTupleType || name == kex::names::kBlockType;
 }
 
-namespace {
-constexpr std::pair<PrimitiveType::Kind, std::string_view> kPrimitiveKindNames[] = {
-    {PrimitiveType::Integer, "Integer"}, {PrimitiveType::Char, "Char"},
-    {PrimitiveType::String, "String"},   {PrimitiveType::Bool, "Bool"},
-    {PrimitiveType::Atom, "Atom"},       {PrimitiveType::Void, "Void"},
-};
-} // namespace
+auto takenArguments(const FuncType& function) -> size_t {
+    if (function.params.size() == 1 && function.params[0]) {
+        if (const auto* list = std::get_if<TupleType>(&function.params[0]->kind);
+            list && list->elements.size() > 1) {
+            return list->elements.size();
+        }
+    }
+    return function.params.size();
+}
 
 auto primitiveKindName(PrimitiveType::Kind kind) -> std::string_view {
-    for (const auto& [each, name] : kPrimitiveKindNames) {
-        if (each == kind) {
-            return name;
-        }
+    switch (kind) {
+        case PrimitiveType::Integer: return kex::names::kIntegerType;
+        case PrimitiveType::Char: return kex::names::kCharType;
+        case PrimitiveType::String: return kex::names::kStringType;
+        case PrimitiveType::Bool: return kex::names::kBoolType;
+        case PrimitiveType::Atom: return kex::names::kAtomType;
+        case PrimitiveType::Void: return kex::names::kVoidType;
     }
     return "?";
 }
 
 auto primitiveKindNamed(std::string_view name) -> std::optional<PrimitiveType::Kind> {
-    for (const auto& [kind, each] : kPrimitiveKindNames) {
-        if (each == name) {
+    for (const auto kind :
+         {PrimitiveType::Integer, PrimitiveType::Char, PrimitiveType::String, PrimitiveType::Bool,
+          PrimitiveType::Atom, PrimitiveType::Void}) {
+        if (primitiveKindName(kind) == name) {
             return kind;
         }
     }
@@ -578,13 +585,10 @@ auto structuredTypeOf(const TypePtr& type) -> std::optional<StructuredType> {
             } else if constexpr (std::is_same_v<T, SizedFloatType>) {
                 return StructuredType{"Float", {}};
             } else if constexpr (std::is_same_v<T, PrimitiveType>) {
-                if (t.kind == PrimitiveType::Integer) {
-                    return StructuredType{"Integer", {}};
-                }
                 // Reflection reports the RUNTIME type, so an atom answers "Atom"
-                // whatever literal its static type was written as.
-                return StructuredType{
-                    typeToString(std::make_shared<Type>(Type{PrimitiveType{t.kind}})), {}};
+                // and a number "Integer", whatever literal its static type was
+                // written as.
+                return StructuredType{std::string(primitiveKindName(t.kind)), {}};
             } else {
                 return StructuredType{typeToString(std::make_shared<Type>(Type{t})), {}};
             }

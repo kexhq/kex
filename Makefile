@@ -128,35 +128,43 @@ format:
 format-check:
 	@$(FORMAT_FILES) | xargs -0 $(CLANG_FORMAT) --dry-run --Werror
 
-# Decisions the compiler takes by comparing a type's name as a string
-# (`== "Optional"`). docs/typechecker-hm-plan.md §7: the names live in
-# src/common/well_known.hxx, and every remaining literal comparison is listed in
-# TYPE_NAMES_ALLOW with its count, per file and name. check-type-names fails
-# when a count rises (a new site: use the registry, or make it a declaration)
-# and when one falls without the list following (regenerate it with
-# `make type-names-allowlist`), so the list only ever shrinks.
+# Decisions the compiler takes by a name's text, which may only become fewer.
+# TYPE_NAMES_ALLOW: a type's name compared with a literal (`== "Optional"`),
+# per file and name; the names live in src/common/well_known.hxx
+# (docs/typechecker-hm-plan.md §7). NAME_TEXT_ALLOW: lines that take a name
+# apart or glue one together (a search for '.', `+ "." +`, the kex::mangle
+# helpers that do the same), per file; CLAUDE.md, "Type checking: resolve
+# names, never match text". check-type-names fails when a count rises and when
+# one falls without its list following (`make type-names-allowlist`).
 TYPE_NAMES_ALLOW := tools/type-name-comparisons.allow
+NAME_TEXT_ALLOW := tools/name-text.allow
 TYPE_NAME_SITES = grep -rnoE '(==|!=) *"[A-Z][A-Za-z0-9.]*"' src --include='*.cxx' --include='*.hxx' \
 	| grep -v '^src/common/well_known.hxx:' \
 	| sed -E 's/^([^:]+):[0-9]+:.*"(.*)"$$/\1 \2/' | LC_ALL=C sort | uniq -c | awk '{print $$2, $$3, $$1}'
+NAME_TEXT = find(_last_of|_first_of)?\(.\..[,)]|\+ *"\." *\+|(starts|ends)_with\(.*"\."|(memberOf|scopeOf|hasScope|qualify|segmentsOf|lastSegment)\(
+NAME_TEXT_SITES = grep -rcE '$(NAME_TEXT)' src --include='*.cxx' --include='*.hxx' \
+	| grep -v ':0$$' | tr ':' ' ' | LC_ALL=C sort
 
 .PHONY: check-type-names type-names-allowlist
 check-type-names:
-	@current=$$(mktemp); $(TYPE_NAME_SITES) > "$$current"; \
-	if ! diff -u "$(TYPE_NAMES_ALLOW)" "$$current" > "$$current.diff"; then \
-		echo "error: type-name comparisons differ from $(TYPE_NAMES_ALLOW) (file name count):"; \
-		grep -E '^[-+][^-+]' "$$current.diff"; \
-		echo ""; \
-		echo "A '+' line is a new comparison against a type name: use src/common/well_known.hxx,"; \
-		echo "or make the decision a declaration (docs/typechecker-hm-plan.md §7)."; \
-		echo "A '-' line is one that went away: run 'make type-names-allowlist'."; \
-		rm -f "$$current" "$$current.diff"; exit 1; \
-	fi; \
-	rm -f "$$current" "$$current.diff"
+	@current=$$(mktemp); failed=0; \
+	compare() { \
+		diff -u "$$1" "$$current" > "$$current.diff" && return; \
+		failed=1; echo "error: $$2 differ from $$1:"; \
+		grep -E '^[-+][^-+]' "$$current.diff"; echo "Where the count rose, $$3"; \
+	}; \
+	$(TYPE_NAME_SITES) > "$$current"; \
+	compare $(TYPE_NAMES_ALLOW) "type-name comparisons (file name count)" "use src/common/well_known.hxx, or make the decision a declaration."; \
+	$(NAME_TEXT_SITES) > "$$current"; \
+	compare $(NAME_TEXT_ALLOW) "lines working on a name's text (file count)" "resolve the name once and work on its identity (CLAUDE.md)."; \
+	rm -f "$$current" "$$current.diff"; \
+	test $$failed = 0 || { echo "A lower count is progress: run 'make type-names-allowlist'."; exit 1; }
 
 type-names-allowlist:
 	@$(TYPE_NAME_SITES) > $(TYPE_NAMES_ALLOW)
+	@$(NAME_TEXT_SITES) > $(NAME_TEXT_ALLOW)
 	@echo "$(TYPE_NAMES_ALLOW): $$(wc -l < $(TYPE_NAMES_ALLOW) | tr -d ' ') entries"
+	@echo "$(NAME_TEXT_ALLOW): $$(awk '{n += $$2} END {print n}' $(NAME_TEXT_ALLOW)) lines"
 
 test: build
 	@ctest --test-dir $(BUILD_DIR) --output-on-failure

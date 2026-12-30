@@ -7,6 +7,7 @@
 #include "../ast/walk.hxx"
 #include "../common/mangle.hxx"
 #include "typechecker.hxx"
+#include "make_value_test.hxx"
 #include "../common/stack_guard.hxx"
 #include "analyzer.hxx"
 #include "collect_pass.hxx"
@@ -3567,18 +3568,6 @@ auto TypeChecker::runtimeType(const TypePtr& type) const -> TypePtr {
     return value;
 }
 
-// How many arguments a value of the type takes when run: a tuple that is the
-// only parameter is a parameter list.
-static auto takenArguments(const FuncType& function) -> size_t {
-    if (function.params.size() == 1 && function.params[0]) {
-        if (const auto* list = std::get_if<TupleType>(&function.params[0]->kind);
-            list && list->elements.size() > 1) {
-            return list->elements.size();
-        }
-    }
-    return function.params.size();
-}
-
 // Whether no test on a value tells the two types apart: `[Integer]` and
 // `[String]` are both lists, `UserId` and the String behind it both strings.
 // False where a type says nothing certain about its values (a union, a type
@@ -6805,16 +6794,14 @@ auto TypeChecker::aliasedType(const TypePtr& type) const -> TypePtr {
     if (!named) {
         return nullptr;
     }
-    const auto dot = named->name.rfind('.');
-    const auto last = dot == std::string::npos ? named->name : named->name.substr(dot + 1);
     // Distinct types are nominal: `distinct type Meters = Integer` must
-    // NOT collapse to Integer, so mirror resolveTypeExpr's precedence.
+    // NOT collapse to Integer.
     // The program's own type of a prelude alias's name (`type
     // NumberParseError = Bad(String)` beside the prelude's `type
     // NumberParseError<T> = NumberParseError.NumberParseError<T>`) is
     // not that alias: expanding it made the two one type.
-    if (named->shadowsPrelude || m_distinctTypes.count(resolveDistinctName(last)) ||
-        m_recordFields.count(named->name)) {
+    if (named->shadowsPrelude || m_distinctTypes.contains(named->name) ||
+        m_recordFields.contains(named->name)) {
         return nullptr;
     }
     // The type holds the alias by its identity.
@@ -8765,114 +8752,16 @@ auto TypeChecker::valueTestOf(const ast::TypeExpr& type) const -> ValueTestPtr {
     if (written == m_writtenTypes.end()) {
         return nullptr;
     }
-    std::map<std::string, bool> open;
-    return m_valueTests.emplace(&type, valueTestFor(written->second, open)).first->second;
-}
-
-// `open` holds the aliases and distinct types being tested around this one, by
-// their type as printed, each with whether it was met again inside.
-auto TypeChecker::valueTestFor(const TypePtr& type, std::map<std::string, bool>& open) const
-    -> ValueTestPtr {
-    const auto made = [](ValueTest test) { return std::make_shared<const ValueTest>(test); };
-    const auto named = [&](std::string name) {
-        return made({.kind = ValueTestKind::Named, .name = std::move(name)});
-    };
-    if (!type) {
-        return made({});
-    }
-    const auto all = [&](ValueTestKind kind, const std::vector<TypePtr>& types) {
-        ValueTest test{.kind = kind};
-        for (const auto& member : types) {
-            test.members.push_back(valueTestFor(member, open));
-        }
-        return made(std::move(test));
-    };
-    // `Number` and `Float` are the language's own, carried as constraints; a
-    // declared trait any type may implement.
-    if (const auto* constrained = std::get_if<ConstrainedType>(&type->kind);
-        constrained && isPrimitiveTypeName(constrained->traitName)) {
-        return named(constrained->traitName);
-    }
-    if (!declaredTraitOf(type).empty()) {
-        return made({});
-    }
-    // An alias and a distinct type are what stands behind them.
-    if (std::holds_alternative<NamedType>(type->kind)) {
-        auto behind = aliasedType(type);
-        if (!behind) {
-            behind = distinctBacking(type);
-        }
-        if (behind && !typesEqual(behind, type)) {
-            const auto key = typeToString(type);
-            if (const auto around = open.find(key); around != open.end()) {
-                around->second = true;
-                return made({.kind = ValueTestKind::Again, .name = key});
-            }
-            open.emplace(key, false);
-            auto test = valueTestFor(behind, open);
-            const bool again = open.at(key);
-            open.erase(key);
-            if (!again) {
-                return test;
-            }
-            auto labelled = *test;
-            labelled.label = key;
-            return made(std::move(labelled));
-        }
-    }
-    return std::visit(
-        [&](const auto& kind) -> ValueTestPtr {
-            using T = std::decay_t<decltype(kind)>;
-            if constexpr (std::is_same_v<T, PrimitiveType>) {
-                switch (kind.kind) {
-                    case PrimitiveType::Integer: return named("Integer");
-                    case PrimitiveType::Char: return named("Char");
-                    case PrimitiveType::String: return named("String");
-                    case PrimitiveType::Bool: return named("Bool");
-                    case PrimitiveType::Atom: return named("Atom");
-                    case PrimitiveType::Void: return named("Void");
-                }
-                return made({});
-            } else if constexpr (std::is_same_v<T, SizedIntType>) {
-                return made(
-                    {.kind = ValueTestKind::SizedInteger,
-                     .bits = kind.bits,
-                     .isSigned = kind.isSigned});
-            } else if constexpr (std::is_same_v<T, SizedFloatType>) {
-                return named("Float");
-            } else if constexpr (std::is_same_v<T, NamedType>) {
-                return made(
-                    {.kind = ValueTestKind::Named,
-                     .name = kind.name,
-                     .inModule = m_moduleTypeIdentities.contains(kind.name)});
-            } else if constexpr (std::is_same_v<T, ListType>) {
-                return all(ValueTestKind::List, {kind.element});
-            } else if constexpr (std::is_same_v<T, MapType>) {
-                return all(ValueTestKind::Map, {kind.key, kind.value});
-            } else if constexpr (std::is_same_v<T, TupleType>) {
-                return all(ValueTestKind::Tuple, kind.elements);
-            } else if constexpr (std::is_same_v<T, OptionalType>) {
-                return all(ValueTestKind::Optional, {kind.inner});
-            } else if constexpr (std::is_same_v<T, RecordType>) {
-                ValueTest test{.kind = ValueTestKind::Record};
-                for (const auto& [name, field] : kind.fields) {
-                    test.fields.push_back(name);
-                    test.members.push_back(valueTestFor(field, open));
-                }
-                return made(std::move(test));
-            } else if constexpr (std::is_same_v<T, UnionType>) {
-                return all(ValueTestKind::Union, kind.members);
-            } else if constexpr (std::is_same_v<T, IntersectionType>) {
-                return all(ValueTestKind::Intersection, kind.members);
-            } else if constexpr (std::is_same_v<T, FuncType>) {
-                return made(
-                    {.kind = ValueTestKind::Function,
-                     .arity = static_cast<std::int64_t>(takenArguments(kind))});
-            } else {
-                return made({});
-            }
-        },
-        type->kind);
+    const ValueTestQuestions checker{
+        .behind =
+            [this](const TypePtr& named) {
+                auto aliased = aliasedType(named);
+                return aliased ? aliased : distinctBacking(named);
+            },
+        .isTrait = [this](const TypePtr& asked) { return !declaredTraitOf(asked).empty(); },
+        .inModule =
+            [this](const std::string& name) { return m_moduleTypeIdentities.contains(name); }};
+    return m_valueTests.emplace(&type, makeValueTest(written->second, checker)).first->second;
 }
 
 // Each clause's declared parameter types, null where it declares none: written

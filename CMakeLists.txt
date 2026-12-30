@@ -270,6 +270,7 @@ add_library(kex_lib
     src/semantic/backend_table.cxx
     src/semantic/declaration_validator.cxx
     src/semantic/receiver_conflicts.cxx
+    src/semantic/make_value_test.cxx
     src/semantic/types.cxx
     src/semantic/traits.cxx
     src/semantic/typechecker.cxx

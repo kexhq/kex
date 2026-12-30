@@ -327,33 +327,15 @@ auto convertSemanticType(const kex::semantic::TypePtr& type, bool generics = fal
         return kexiUnknown();
     }
     return std::visit(
-        [generics](const auto& node) -> KexiTypePtr {
+        [&type, generics](const auto& node) -> KexiTypePtr {
             using T = std::decay_t<decltype(node)>;
-            if constexpr (std::is_same_v<T, kex::semantic::PrimitiveType>) {
-                switch (node.kind) {
-                    // A literal parameter's Integer (`let ^(2)`) as its digits, the
-                    // way an atom literal is `:name`.
-                    case kex::semantic::PrimitiveType::Integer:
-                        return kexiPrimitive(node.literal.empty() ? "Integer" : node.literal);
-                    case kex::semantic::PrimitiveType::Char: return kexiPrimitive("Char");
-                    case kex::semantic::PrimitiveType::String: return kexiPrimitive("String");
-                    case kex::semantic::PrimitiveType::Bool: return kexiPrimitive("Bool");
-                    case kex::semantic::PrimitiveType::Atom:
-                        return kexiPrimitive(node.literal.empty() ? "Atom" : ":" + node.literal);
-                    case kex::semantic::PrimitiveType::Void: return kexiPrimitive("Void");
-                }
-            } else if constexpr (std::is_same_v<T, kex::semantic::SizedIntType>) {
-                // `Byte` keeps the name it was written with (`UInt8` is the same type).
-                return kexiPrimitive(
-                    node.byte
-                        ? std::string(kex::names::kByteType)
-                        : std::string(node.isSigned ? "Int" : "UInt") + std::to_string(node.bits));
-            } else if constexpr (std::is_same_v<T, kex::semantic::SizedFloatType>) {
-                // A 64-bit float is a `Float` unless the program wrote `Float64`,
-                // as builtinType reads the two names back.
-                return kexiPrimitive(
-                    node.bits == 64 && !node.written ? std::string("Float")
-                                                     : "Float" + std::to_string(node.bits));
+            if constexpr (
+                std::is_same_v<T, kex::semantic::PrimitiveType> ||
+                std::is_same_v<T, kex::semantic::SizedIntType> ||
+                std::is_same_v<T, kex::semantic::SizedFloatType>) {
+                // A literal parameter's type (`let ^(2)`) as the literal; `Byte`
+                // and `Float64` as they were written.
+                return kexiPrimitive(kex::semantic::typeToString(type));
             } else if constexpr (std::is_same_v<T, kex::semantic::NamedType>) {
                 std::vector<KexiTypePtr> args;
                 for (const auto& arg : node.typeArgs) {

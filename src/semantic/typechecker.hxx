@@ -629,7 +629,6 @@ private:
     // The type an alias stands for, its arguments filled in; null for any
     // other type.
     auto aliasedType(const TypePtr& type) const -> TypePtr;
-    auto valueTestFor(const TypePtr& type, std::map<std::string, bool>& open) const -> ValueTestPtr;
     auto sameAtRunTime(const TypePtr& left, const TypePtr& right) const -> bool;
     auto indistinguishableMembers(const TypePtr& type) const
         -> std::optional<std::pair<TypePtr, TypePtr>>;

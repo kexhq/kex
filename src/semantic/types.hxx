@@ -294,6 +294,9 @@ auto isTypeHole(const TypePtr& type) -> bool;
 // table, which the interface cache reads too rather than keeping its own.
 auto primitiveKindName(PrimitiveType::Kind kind) -> std::string_view;
 auto primitiveKindNamed(std::string_view name) -> std::optional<PrimitiveType::Kind>;
+// How many arguments a value of the type takes when run: a tuple that is the
+// only parameter is a parameter list.
+auto takenArguments(const FuncType& function) -> size_t;
 
 // Structural traversal: the one place that knows which alternatives nest other
 // types. Spell out only the kinds a walk treats specially; hand the rest here.
