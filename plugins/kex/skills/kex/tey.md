@@ -192,7 +192,8 @@ tey install .             put this package's install: true targets on PATH
   `console(init: "config/console.init")`.
 - Plain `kex` still works on one file, but it does not know about `src/`.
   Tell it: `kex -C --source-root src src/main.kex`.
-- `tey.lock` records the exact versions resolved. Keep it in version control.
+- `tey.lock` records the exact versions resolved and the plugins you approved. Keep it in
+  version control. `tey install` keeps them; only `tey update` moves a version that still fits.
   `ebin/` is build output and is ignored.
 
 ## Dependencies
