@@ -160,6 +160,11 @@ src/shop/cart.kex         module Shop.Cart
 spec/cart.spec.kex        using Shop.Cart, then describe("Cart") do ...
 ```
 
+A package can keep modules in other top-level folders too, by naming them in
+`package.kex`: with `sources(["app", "db"])`, `app/models/user.kex` is
+`module App.Models.User`, folder included, and `src/shop/cart.kex` is still
+`module Shop.Cart`.
+
 Specs go directly in `spec/` and are named `<name>.spec.kex`. `tey test` does
 not look in directories below it.
 

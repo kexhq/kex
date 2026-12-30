@@ -902,3 +902,16 @@ describe("Tey.Manifest.readLocal") do
     end
   end
 end
+
+describe("Tey.Commands.moduleDirectoriesAt") do
+  before { Mock.FS.clear }
+  after { Mock.FS.clear }
+
+  it("finds modules in src, and beside it when the package names folders") do
+    Mock.FS.File("/shop/package.kex", "package \"shop\" do\nend\n")
+    Assert.equal(Tey.Commands.moduleDirectoriesAt("/shop"), ["src"])
+
+    Mock.FS.File("/shop/package.kex", "package \"shop\" do\n  sources([\"app\"])\nend\n")
+    Assert.equal(Tey.Commands.moduleDirectoriesAt("/shop"), [".", "src"])
+  end
+end
