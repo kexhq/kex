@@ -1,0 +1,38 @@
+# kex: check-only
+# A bare name is a call in a `make` block too, on `this`: one that needs more
+# than `this` cannot be that call. It was accepted, then undefined when run.
+
+record Drop do
+  x: Integer
+end
+
+record Cloud do
+  drops: [Drop]
+end
+
+make Drop do
+  let near(o: This) -> Integer = @x + o.x
+  let double -> Integer = @x * 2
+  let scaled(by: Integer = 3) -> Integer = @x * by
+
+  let total(o: This) -> Integer do
+    return near * 2
+  end
+
+  let inBlock(os: [This]) -> Integer do
+    return os.reduce(0) do |sum, o|
+      let naer = this.near(o)
+      sum + near
+    end
+  end
+
+  # A parameter of the name is that value, and these take only `this`.
+  let bound(near: Integer) -> Integer = near + double + scaled
+
+  let passed(o: This) -> Integer = this.near(o) + near(o)
+end
+
+make Cloud do
+  # Another type's function is not this one's.
+  let wrong -> Integer = double
+end

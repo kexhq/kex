@@ -12149,6 +12149,37 @@ auto TypeChecker::variantType(const TypePtr& result, const std::string& name) co
 
 namespace kex::semantic {
 
+// Whether `function`'s receiver is the type of the `make` block being checked.
+auto TypeChecker::takesThis(const Signature& function) -> bool {
+    if (!m_currentMakeType || function.params.empty()) {
+        return false;
+    }
+    const auto receiver = resolve(function.params.front());
+    const auto made = resolve(m_currentMakeType);
+    const auto* own = std::get_if<NamedType>(&receiver->kind);
+    const auto* wanted = std::get_if<NamedType>(&made->kind);
+    if (wanted && own) {
+        return ownTypeIdentity(own->name) == ownTypeIdentity(wanted->name);
+    }
+    return typesEqual(receiver, made);
+}
+
+// The arguments `name` needs beside `this`, as a function of the type whose
+// `make` block is being checked; none when that type has no such function.
+auto TypeChecker::ownFunctionArguments(const std::string& name) -> std::optional<BareArity> {
+    BareArity arity;
+    if (const auto functions = m_receiverSignatures.find(name);
+        m_inMakeBlock && functions != m_receiverSignatures.end()) {
+        for (const auto& function : functions->second) {
+            if (takesThis(function)) {
+                const auto required = function.requiredParams.value_or(function.params.size());
+                arity.add(required > 0 ? required - 1 : 0, function.params.size() - 1);
+            }
+        }
+    }
+    return arity.reached();
+}
+
 // Inside a `make` block, `name` with `argTypes` as a function of the block's
 // own type called on `this` (`decorate(@name)`, or `seed` named bare): one
 // such function takes `this` and those arguments. Decided as the type's own;
@@ -12182,23 +12213,15 @@ auto TypeChecker::ownFunctionOnThis(
     if (functions == m_receiverSignatures.end()) {
         return nullptr;
     }
-    const auto* wanted = std::get_if<NamedType>(&resolve(m_currentMakeType)->kind);
     // `this` and the arguments, with any trailing defaulted parameters left
     // for their defaults: `tick()` for `tick(by: Integer = 1)` (kexhq/kex#790).
     const auto given = argTypes.size() + 1;
-    const bool takesThis = std::any_of(
+    const bool fits = std::any_of(
         functions->second.begin(), functions->second.end(), [&](const Signature& function) {
             const auto required = function.requiredParams.value_or(function.params.size());
-            if (given < required || given > function.params.size()) {
-                return false;
-            }
-            const auto* own = std::get_if<NamedType>(&resolve(function.params.front())->kind);
-            if (wanted && own) {
-                return ownTypeIdentity(own->name) == ownTypeIdentity(wanted->name);
-            }
-            return typesEqual(resolve(function.params.front()), resolve(m_currentMakeType));
+            return given >= required && given <= function.params.size() && takesThis(function);
         });
-    if (!takesThis) {
+    if (!fits) {
         return nullptr;
     }
     std::vector<TypePtr> withThis{m_currentMakeType};
@@ -13575,7 +13598,8 @@ auto TypeChecker::bareNameDeclared(const std::string& name) const -> bool {
     if (m_topLevelValueNames.contains(name) || bareFunctionReachable(name)) {
         return true;
     }
-    if (m_inMakeBlock && m_receiverSignatures.contains(name)) {
+    // The block's own type's functions, not another type's of the name.
+    if (ownFunctionOfMake(name)) {
         return true;
     }
     // A function of a module compiled apart, where a `using` brings its
