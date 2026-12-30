@@ -26,6 +26,21 @@ let decode(text: String) -> [Operation] or! String do
   return Tey.Generator.decodeOperations(JSON.items(values).or([]), [])
 end
 
+# What a generator says to the person who ran it, from the optional +message+
+# of its output: shown once its operations are carried out. Control
+# characters other than line breaks are left out, so that a plugin cannot
+# drive the terminal.
+let message(text: String) -> String do
+  let fields = JSON.parse(text).map { |root| JSON.fields(root).or({}) }.or({})
+  match fields["message"] do
+    Just(said: String) => said.chars.filter { |char| char == '\n' || printable?(char) }.join("").trim
+    _ => ""
+  end
+end
+
+# Whether a character is none of the C0 and C1 control characters.
+let printable?(char: Char) -> Bool = char.codepoint >= 32 && (char.codepoint < 127 || char.codepoint > 159)
+
 # Carries out +operations+ in order under +workspaceRoot+, printing each one.
 # Overwriting or deleting an existing file asks for confirmation unless
 # +force?+ is true. Stops at the first operation that fails.
