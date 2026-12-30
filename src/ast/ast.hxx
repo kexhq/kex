@@ -773,6 +773,10 @@ struct TypeDef {
     // otherwise ambiguous single bare name, which would otherwise be a
     // transparent alias like `type FilePath = String`.
     bool leadingPipe = false;
+    // Every variant is the plain name of a type, so this is a union of types
+    // and declares no constructors. Set by semantic analysis
+    // (semantic::decideTypeUnions): the spelling does not tell.
+    mutable bool namesTypes = false;
     std::optional<std::vector<AbstractFunction>> abstractFunctions;
 };
 

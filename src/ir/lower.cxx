@@ -1220,8 +1220,10 @@ auto lowerProgram(
                                     }
                                 }
                                 // As at the top level (kex::typeConstructors):
-                                // a distinct type has no tags of its own.
-                                if (td->isDistinct || kex::isTransparentTypeAlias(*td)) {
+                                // a distinct type has no tags of its own, nor
+                                // has a union of types.
+                                if (td->isDistinct || kex::isTransparentTypeAlias(*td) ||
+                                    kex::isTypeUnion(*td)) {
                                     return;
                                 }
                                 std::vector<std::string> tags;

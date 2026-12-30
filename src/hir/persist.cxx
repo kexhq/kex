@@ -4,6 +4,7 @@
 #include "../beam/etf.hxx"
 #include "../beam/interface_cache.hxx"
 #include "../common/signature_params.hxx"
+#include "../common/type_def_utils.hxx"
 
 namespace kex::hir {
 
@@ -15,9 +16,9 @@ using beam::TermPtr;
 
 constexpr int kMagic = 0x4b584852; // "KXHR"
 // Bump with any change to the shape below.
-constexpr int kVersion = 18;
+constexpr int kVersion = 19;
 // How many parts the saved tuple has, the four of its header included.
-constexpr std::size_t kParts = 17;
+constexpr std::size_t kParts = 18;
 
 auto none() -> TermPtr {
     return Term::atom("none");
@@ -280,6 +281,15 @@ auto nodeOrder(const ast::Program& program) -> std::vector<const ast::Expr*> {
     return order;
 }
 
+// Every `type` declaration of the program, in source order.
+auto typeDefsOf(const ast::Program& program) -> std::vector<const ast::TypeDef*> {
+    std::vector<const ast::TypeDef*> types;
+    kex::forEachTypeDef(program.items, [&](const ast::TypeDef& type, const std::string&) {
+        types.push_back(&type);
+    });
+    return types;
+}
+
 auto save(
     const Program& program, const ast::Program& ast, const std::vector<const ast::Expr*>& order)
     -> std::vector<uint8_t> {
@@ -463,6 +473,13 @@ auto save(
                 Term::tuple({Term::integer(static_cast<int64_t>(i)), encodeValueTest(*test)}));
         }
     }
+    std::vector<TermPtr> unions;
+    const auto typeDefs = typeDefsOf(ast);
+    for (std::size_t i = 0; i < typeDefs.size(); ++i) {
+        if (typeDefs[i]->namesTypes) {
+            unions.push_back(Term::integer(static_cast<int64_t>(i)));
+        }
+    }
     return beam::encodeEtf(
         Term::tuple({
             Term::atom("hir"),
@@ -482,6 +499,7 @@ auto save(
             Term::list(std::move(inseparable)),
             Term::list(std::move(rivals)),
             Term::list(std::move(valueTests)),
+            Term::list(std::move(unions)),
         }));
 }
 
@@ -710,6 +728,16 @@ auto load(
                 return nullptr;
             }
             answers->valueTests.emplace(tested[index], decodeValueTest(sax));
+        }
+        sax.endList();
+        const auto typeDefs = typeDefsOf(ast);
+        const auto unions = sax.beginList();
+        for (size_t i = 0; i < unions; ++i) {
+            const auto index = static_cast<std::size_t>(sax.readInt());
+            if (index >= typeDefs.size()) {
+                return nullptr;
+            }
+            typeDefs[index]->namesTypes = true;
         }
         sax.endList();
         return std::make_unique<Program>(ast, targets, std::move(answers));

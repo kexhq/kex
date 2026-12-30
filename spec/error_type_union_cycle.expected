@@ -1,0 +1,8 @@
+spec/error_type_union_cycle.kex:5:1: [KEXET-0577]: Error, the type alias `Left` never reaches a type: expanding it comes back to `Right`. Give the cycle a constructor (`type Right = | ...`) or make one alias name a type that is not an alias
+  |
+5 | type Left = Right | Integer
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+spec/error_type_union_cycle.kex:6:1: [KEXET-0577]: Error, the type alias `Right` never reaches a type: expanding it comes back to `Right`. Give the cycle a constructor (`type Right = | ...`) or make one alias name a type that is not an alias
+  |
+6 | type Right = Left | String
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^

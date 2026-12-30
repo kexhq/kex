@@ -58,6 +58,7 @@ src/semantic/name_index.cxx 5
 src/semantic/resolve_core.cxx 11
 src/semantic/resolve_core.hxx 2
 src/semantic/symbol_queries.cxx 9
+src/semantic/type_unions.cxx 3
 src/semantic/typechecker.cxx 128
 src/semantic/typechecker_expr.cxx 133
 src/semantic/typechecker_internal.hxx 2

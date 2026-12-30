@@ -2953,8 +2953,11 @@ auto Evaluator::execMakeDef(const ast::MakeDef& def, const std::string& enclosin
     // values that carry the short name. A transparent alias is the type it
     // stands for: `make Name` (`type Name = String`) extends String, the type
     // a value of it has, which a block kept under `Name` alone never reached.
-    if (const auto* decided = m_programs.makeTargetsOf(def);
-        decided && decided->size() == targetNames.size()) {
+    const auto* decided = m_programs.makeTargetsOf(def);
+    if (decided && decided->size() > targetNames.size()) {
+        // `make Place` (`type Place = String | Local`) is for each member.
+        targetNames.insert(targetNames.end(), decided->begin(), decided->end());
+    } else if (decided && decided->size() == targetNames.size()) {
         const auto written = targetNames.size();
         for (size_t i = 0; i < written; ++i) {
             const auto& identity = (*decided)[i];

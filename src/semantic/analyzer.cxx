@@ -5,6 +5,7 @@
 #include "module_rules.hxx"
 #include "receiver_conflicts.hxx"
 #include "resolve_core.hxx"
+#include "type_unions.hxx"
 #include "../lexer/lexer.hxx"
 
 #include <algorithm>
@@ -57,6 +58,8 @@ auto Analyzer::analyze(const ast::Program& program) -> bool {
             Diagnostic::Level::Warning, diag::Code::EmptyProgram,
             SourceLocation{internFilename(m_entryFiles.front()), 1, 1}));
     }
+    // Which declarations have constructors, before anything asks for them.
+    decideTypeUnions(program, m_importedInterfaces);
     // Which names one module may take from another (`using`, `export`).
     for (auto& violation : findModuleRuleViolations(
              program, m_importedInterfaces, m_moduleLocator ? &m_moduleLocator : nullptr,

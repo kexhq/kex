@@ -429,6 +429,22 @@ type Color =                           # multi-line, still no leading pipe
   | Blue
 ```
 
+**A declaration whose names are all types is a union of those types**, and
+declares no constructor:
+
+```kex
+type Key   = Integer | String          # an Integer or a String
+type Place = String | Local            # `record Local` is declared: a String or a Local
+type Reply = String | Missing          # `Missing` is no type: two constructors
+```
+
+A value of any member is a `Key` as it is, and `k: Key` matches it. One name
+that is no type where the declaration stands makes all of them constructors, so
+`"a"` is no `Reply`, though `String` is one. A type that takes arguments
+(`List`, `Map`) is no type by its bare name.
+Unions may name each other, but not in a circle: `type A = B | Integer` with
+`type B = A | String` is a check error.
+
 Pattern matching destructures them:
 
 ```kex

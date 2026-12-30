@@ -1,0 +1,14 @@
+# kex: check-only
+# Unions that only lead to each other name no type, as aliases do. One that
+# holds itself in a list does.
+
+type Left = Right | Integer
+type Right = Left | String
+
+type Tree = Integer | [Tree]
+
+let size(tree: Tree) -> Integer = 1
+
+main do
+  IO.printLine(size([1, [2]]))
+end

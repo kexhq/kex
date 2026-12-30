@@ -267,14 +267,15 @@ auto CollectPass::collectType(const ast::TypeDef& def, const std::string& module
                 continue;
             }
             info.detail += i == 0 ? "\n  " : "\n| ";
-            info.detail +=
-                kex::isTransparentTypeAlias(def) ? ast::typeText(*variant) : variantText(*variant);
+            info.detail += kex::isTransparentTypeAlias(def) || kex::isTypeUnion(def)
+                               ? ast::typeText(*variant)
+                               : variantText(*variant);
         }
     }
     m_symbols->push_back(std::move(info));
 
     // Variant constructors are also top-level names
-    if (def.variants && !def.isDistinct) {
+    if (def.variants && !def.isDistinct && !kex::isTypeUnion(def)) {
         for (const auto& variant : *def.variants) {
             // variants are TypeExprPtrs; each top-level TypeName is a constructor
             if (!variant) {

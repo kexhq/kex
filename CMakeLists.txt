@@ -270,6 +270,8 @@ add_library(kex_lib
     src/semantic/backend_table.cxx
     src/semantic/declaration_validator.cxx
     src/semantic/receiver_conflicts.cxx
+    src/semantic/alias_cycles.cxx
+    src/semantic/make_owners.cxx
     src/semantic/make_value_test.cxx
     src/semantic/types.cxx
     src/semantic/undefined_codes.cxx
@@ -286,6 +288,7 @@ add_library(kex_lib
     src/semantic/collect_pass.cxx
     src/semantic/name_index.cxx
     src/semantic/module_rules.cxx
+    src/semantic/type_unions.cxx
     src/semantic/resolve_core.cxx
     src/ast/clone.cxx
     src/help/api_help.cxx

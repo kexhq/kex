@@ -7,6 +7,8 @@
 #include "../ast/walk.hxx"
 #include "../common/mangle.hxx"
 #include "typechecker.hxx"
+#include "alias_cycles.hxx"
+#include "make_owners.hxx"
 #include "make_value_test.hxx"
 #include "../common/stack_guard.hxx"
 #include "analyzer.hxx"
@@ -31,56 +33,6 @@
 namespace kex::semantic {
 
 using namespace kex::semantic::detail;
-
-namespace {
-
-// The types a `make` target covers, one per member of a union target (`make
-// Float | Integer`): each as written (`String`, `List`, `Optional`, `Number`),
-// a declared type by its identity instead (`Units.SI.SIPrefix`). A transparent
-// alias is the type it stands for, named as that type written directly would
-// be: `make Name` (`type Name = String`) is `String`, an alias of a list or a
-// map is `List` or `Map`, and one of a tuple has no name, as `make (A, B)`.
-// `typeValueOwner` names the owner of a `make Type<Point>` (empty when the
-// target is no type value of one type).
-auto makeOwnerNames(
-    const ast::TypeExprPtr& written,
-    const TypePtr& target,
-    const std::function<std::string(const TypePtr&)>& typeValueOwner) -> std::vector<std::string> {
-    auto names = kex::makeTargetNames(written);
-    std::vector<TypePtr> members;
-    const auto flatten = [&](const auto& self, const TypePtr& type) -> void {
-        if (const auto* un = type ? std::get_if<UnionType>(&type->kind) : nullptr) {
-            for (const auto& member : un->members) {
-                self(self, member);
-            }
-        } else {
-            members.push_back(type);
-        }
-    };
-    flatten(flatten, target);
-    if (members.size() == names.size()) {
-        for (std::size_t i = 0; i < names.size(); ++i) {
-            if (!members[i]) {
-                continue;
-            }
-            if (const auto* named = std::get_if<NamedType>(&members[i]->kind)) {
-                const auto owner = typeValueOwner(members[i]);
-                names[i] = owner.empty() ? named->name : owner;
-            } else if (std::holds_alternative<PrimitiveType>(members[i]->kind)) {
-                names[i] = typeToString(members[i]);
-            } else if (std::holds_alternative<ListType>(members[i]->kind)) {
-                names[i] = kex::names::kListType;
-            } else if (std::holds_alternative<MapType>(members[i]->kind)) {
-                names[i] = kex::names::kMapType;
-            } else if (std::holds_alternative<TupleType>(members[i]->kind)) {
-                names[i].clear();
-            }
-        }
-    }
-    return names;
-}
-
-} // namespace
 
 auto TypeChecker::check(
     const ast::Program& program,
@@ -2912,7 +2864,7 @@ auto TypeChecker::registerAdt(const ast::TypeDef& def, const std::string& module
         return;
     }
 
-    if (def.isDistinct || kex::isTransparentTypeAlias(def)) {
+    if (def.isDistinct || kex::isTransparentTypeAlias(def) || kex::isTypeUnion(def)) {
         return;
     }
 
@@ -4338,15 +4290,9 @@ auto aliasForm(const ast::TypeDef& def) -> AliasForm {
             return AliasForm::Name;
         }
     }
-    // An ADT only when EVERY variant is constructor-shaped, the bar
-    // `registerAdt` sets. A union mixing a bare name with a QUALIFIED one
-    // (`type Reply = String | Web.Flat`) satisfied neither, and `Reply` then
-    // existed nowhere: a qualified member means a union of TYPES.
-    return std::all_of(
-               def.variants->begin(), def.variants->end(),
-               [](const auto& v) { return extractConstructorName(v).has_value(); })
-               ? AliasForm::None
-               : AliasForm::Structure;
+    // An ADT only when it declares constructors; a union of types
+    // (kex::isTypeUnion) is a name for the union.
+    return kex::typeConstructors(def) ? AliasForm::None : AliasForm::Structure;
 }
 
 } // namespace
@@ -4427,32 +4373,11 @@ auto TypeChecker::reportAliasCycles(const ast::Program& program) -> void {
         }
     });
 
-    // An alias's expansion goes from alias to alias exactly as
-    // expandTypeAliases does — by the identity its body holds, a key of
-    // m_typeAliases — until it reaches a type that is not an alias. Through
-    // structure it is not followed: `type Tree = [Tree]` reaches a list.
-    const auto nextAlias = [&](const std::string& identity) -> std::optional<std::string> {
-        const auto alias = m_typeAliases.find(identity);
-        if (alias == m_typeAliases.end() || !alias->second) {
-            return std::nullopt;
-        }
-        const auto* named = std::get_if<NamedType>(&alias->second->kind);
-        if (!named || named->shadowsPrelude || !m_typeAliases.contains(named->name)) {
-            return std::nullopt;
-        }
-        return named->name;
-    };
     std::vector<std::string> cyclic;
     for (const auto& [def, identity] : declared) {
-        std::vector<std::string> path{identity};
-        for (auto next = nextAlias(identity); next; next = nextAlias(*next)) {
-            if (std::find(path.begin(), path.end(), *next) != path.end()) {
-                error(
-                    diag::Code::AliasCycle, def->location, {{"name", def->name}, {"again", *next}});
-                cyclic.push_back(identity);
-                break;
-            }
-            path.push_back(*next);
+        if (const auto again = aliasCycleFrom(identity, m_typeAliases)) {
+            error(diag::Code::AliasCycle, def->location, {{"name", def->name}, {"again", *again}});
+            cyclic.push_back(identity);
         }
     }
     // Reported once each; what is left must not send another walk around.
@@ -5950,12 +5875,6 @@ auto TypeChecker::owedArms(const ast::MatchExpr& node, const TypePtr& subject)
     if (members.empty()) {
         return {};
     }
-    if (adt.empty()) {
-        if (const auto* named =
-                std::get_if<NamedType>(&expandTypeAliases(resolve(subject))->kind)) {
-            adt = named->name;
-        }
-    }
     std::vector<bool> taken(members.size(), false);
     for (const auto& clause : node.clauses) {
         if (clause.guard && *clause.guard) {
@@ -5994,10 +5913,8 @@ auto TypeChecker::owedArms(const ast::MatchExpr& node, const TypePtr& subject)
             continue;
         }
         const auto& member = members[i];
-        // A union of bare names is registered as a sum type, so a record or
-        // a primitive among them is listed as if a constructor: it is a type.
-        const bool type = adt.empty() || isPrimitiveTypeName(member) ||
-                          m_recordFields.contains(resolveRecordName(member));
+        // A union's members are types, a sum type's its constructors.
+        const bool type = adt.empty();
         std::size_t arity = 0;
         if (!type) {
             bool found = false;
@@ -6031,18 +5948,11 @@ auto TypeChecker::unionMemberNames(const TypePtr& subject) -> std::vector<std::s
         const auto* named = std::get_if<NamedType>(&type->kind);
         return named && named->typeArgs.empty() ? named->name : typeToString(type);
     };
-    // A union of bare names is registered as a sum type whose variants are
-    // those names; a union with a qualified or compound member as an alias.
     std::vector<std::string> members;
     const auto shape = expandTypeAliases(resolve(subject));
     if (const auto* either = std::get_if<UnionType>(&shape->kind)) {
         for (const auto& member : either->members) {
             members.push_back(nameOf(resolve(member)));
-        }
-    } else if (const auto* named = std::get_if<NamedType>(&shape->kind)) {
-        if (const auto variants = m_adtVariants.find(named->name);
-            variants != m_adtVariants.end()) {
-            members = variants->second;
         }
     }
     return members;

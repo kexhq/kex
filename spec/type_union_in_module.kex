@@ -1,0 +1,45 @@
+# A union of a module's own types, and one of types a `using` brings.
+module Shop do
+  record Local do
+    count: Integer
+  end
+
+  record Remote do
+    host: String
+  end
+
+  type Place = String | Local | Remote
+  type Light = Red | Green
+
+  let name(p: Place) -> String = match p do
+    l: Local => "local"
+    r: Remote => "remote"
+    s: String => s
+  end
+end
+
+using Shop
+
+type Spot = Local | Integer
+
+let kind(value: Any) -> String = match value do
+  p: Shop.Place => "place"
+  l: Light => "light"
+  _ => "other"
+end
+
+let spot(s: Spot) -> String = match s do
+  Local { count } => "spot ${count}"
+  n: Integer => "number ${n}"
+end
+
+main do
+  IO.printLine(Shop.name("x"))
+  IO.printLine(Shop.name(Remote { host: "h" }))
+  IO.printLine(kind(Local { count: 1 }))
+  IO.printLine(kind("s"))
+  IO.printLine(kind(Red))
+  IO.printLine(kind(2))
+  IO.printLine(spot(Local { count: 3 }))
+  IO.printLine(spot(4))
+end
