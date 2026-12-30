@@ -1,0 +1,26 @@
+# A type pattern on an alias, a map, an Optional or a tuple tests what is in it.
+type Names = [String]
+
+let kind(value: Any) -> String do
+  match value do
+    n: Names => "names"
+    n: [Integer] => "integers"
+    m: Map<String, Integer> => "map"
+    o: Integer? => "optional"
+    t: (Integer, String) => "pair"
+    _ => "other"
+  end
+end
+
+main do
+  IO.printLine(kind(["a"]))
+  IO.printLine(kind([1]))
+  IO.printLine(kind([1.5]))
+  IO.printLine(kind({ "a": 1 }))
+  IO.printLine(kind({ "a": "b" }))
+  IO.printLine(kind(Just(1)))
+  IO.printLine(kind(Just("a")))
+  IO.printLine(kind((1, "a")))
+  IO.printLine(kind(("a", 1)))
+  IO.printLine(kind((1, 2, 3)))
+end

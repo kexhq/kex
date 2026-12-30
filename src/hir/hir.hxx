@@ -12,6 +12,7 @@
 #include "../semantic/module_info.hxx"
 #include "../semantic/traits.hxx"
 #include "../semantic/type_test.hxx"
+#include "../semantic/value_test.hxx"
 #include "../semantic/types.hxx"
 
 #include <functional>
@@ -77,6 +78,9 @@ struct Answers {
     // The overloads no value tells apart (inseparableOverloadsOf).
     semantic::InseparableOverloads inseparableOverloads;
     semantic::RivalFunctions rivalFunctions;
+    // Of a loaded program, the tests of its parameters' and type patterns'
+    // written types (valueTestOf).
+    std::unordered_map<const ast::TypeExpr*, semantic::ValueTestPtr> valueTests;
     // The types each `make` block is for, by identity (makeTargetsOf).
     std::unordered_map<const ast::MakeDef*, std::vector<std::string>> makeTargets;
     // The list patterns that take a String apart (destructuresString).
@@ -259,9 +263,9 @@ public:
     // null (semantic::RivalFunctions).
     auto rivalsOf(const ast::FunctionDef& function) const
         -> const semantic::RivalFunctions::mapped_type*;
-    // The declared type a written type name means, by identity; "" when it
-    // names none, or for a loaded program (TypeChecker::annotatedTypes).
-    auto namedTypeOf(const ast::TypeExpr& type) const -> std::string;
+    // What a value of the type a parameter or a type pattern writes has to be;
+    // null for a type the checker did not resolve.
+    auto valueTestOf(const ast::TypeExpr& type) const -> semantic::ValueTestPtr;
     // The types a `make` block is for, each by its identity as the checker
     // resolved the target (`Units.SI.SIPrefix`; one per union member); null
     // when it has none.
@@ -384,7 +388,7 @@ public:
         -> const semantic::InseparableOverloads::mapped_type*;
     auto rivalsOf(const ast::FunctionDef& function) const
         -> const semantic::RivalFunctions::mapped_type*;
-    auto namedTypeOf(const ast::TypeExpr& type) const -> std::string;
+    auto valueTestOf(const ast::TypeExpr& type) const -> semantic::ValueTestPtr;
     auto makeTargetsOf(const ast::MakeDef& make) const -> const std::vector<std::string>*;
     auto takesTrait(const ast::Param& param) const -> bool;
     auto destructuresString(const ast::Pattern& pattern) const -> bool;

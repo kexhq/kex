@@ -8,6 +8,7 @@
 #include "imported_interfaces.hxx"
 #include "traits.hxx"
 #include "type_test.hxx"
+#include "value_test.hxx"
 #include "types.hxx"
 #include "undefined_codes.hxx"
 #include <algorithm>
@@ -492,6 +493,9 @@ public:
     auto inseparableOverloads() const -> const InseparableOverloads& {
         return m_inseparableOverloads;
     }
+    // What a value of the written type has to be, or null for a type this
+    // checker did not resolve.
+    auto valueTestOf(const ast::TypeExpr& type) const -> ValueTestPtr;
     auto rivalFunctions() const -> const RivalFunctions& {
         return m_rivalFunctions;
     }
@@ -623,6 +627,9 @@ private:
     // distinct type and what backs it, or two distinct types backed alike
     // (§14 item 4, decided: an error).
     auto runtimeType(const TypePtr& type) const -> TypePtr;
+    // The type an alias stands for, its arguments filled in; null for any
+    // other type.
+    auto aliasedType(const TypePtr& type) const -> TypePtr;
     auto sameAtRunTime(const TypePtr& left, const TypePtr& right) const -> bool;
     auto indistinguishableMembers(const TypePtr& type) const
         -> std::optional<std::pair<TypePtr, TypePtr>>;
@@ -1950,6 +1957,10 @@ private:
     std::unordered_map<const ast::MakeDef*, std::vector<InheritedDefault>> m_inheritedDefaults;
     // Each function's overloads no value tells apart (decideOverloads).
     InseparableOverloads m_inseparableOverloads;
+    // Each written type as resolved where it stands, and the test made of it
+    // when first asked (valueTestOf).
+    std::unordered_map<const ast::TypeExpr*, TypePtr> m_writtenTypes;
+    mutable std::unordered_map<const ast::TypeExpr*, ValueTestPtr> m_valueTests;
     RivalFunctions m_rivalFunctions;
     // The declared parameter types of the functions of the `make` block being
     // checked, for noteRivalFunctions.

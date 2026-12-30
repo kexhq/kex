@@ -1,0 +1,24 @@
+# A distinct type is erased at run time, so its values are those of the type
+# behind it: a type pattern on it takes them.
+distinct type UserId = String
+
+let kind(value: Any) -> String do
+  match value do
+    id: UserId => "id"
+    _ => "other"
+  end
+end
+
+let pick(value: UserId | Integer) -> String do
+  match value do
+    id: UserId => "id"
+    n: Integer => "number"
+  end
+end
+
+main do
+  IO.printLine(kind("a".as(UserId)))
+  IO.printLine(kind("a"))
+  IO.printLine(pick("a".as(UserId)))
+  IO.printLine(pick(1))
+end

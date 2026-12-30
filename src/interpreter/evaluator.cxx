@@ -9,6 +9,7 @@
 #include "../compiled/expand.hxx"
 #include "../common/prelude_loader.hxx"
 #include "../common/digest.hxx"
+#include "../common/integer_range.hxx"
 #include "../common/file_io.hxx"
 #include "../cache/cache.hxx"
 #include "../common/runtime_dir.hxx"
@@ -1079,30 +1080,11 @@ auto Evaluator::defineImported(
 namespace {
 
 // The values a sized integer type holds, `Int8` -128..127, or nothing for a
-// name that is no sized integer. `Byte` is `UInt8`.
+// name that is no sized integer.
 auto sizedIntegerRange(const std::string& name) -> std::optional<std::pair<mpz_class, mpz_class>> {
-    struct Width {
-        std::string_view name;
-        int bits;
-        bool isSigned;
-    };
-    static constexpr Width kWidths[] = {
-        {"Byte", 8, false},    {"UInt8", 8, false},   {"UInt16", 16, false},
-        {"UInt32", 32, false}, {"UInt64", 64, false}, {"Int8", 8, true},
-        {"Int16", 16, true},   {"Int32", 32, true},   {"Int64", 64, true},
-    };
-    for (const auto& width : kWidths) {
-        if (width.name != name) {
-            continue;
-        }
-        mpz_class span;
-        mpz_ui_pow_ui(span.get_mpz_t(), 2, width.isSigned ? width.bits - 1 : width.bits);
-        if (width.isSigned) {
-            return std::pair{mpz_class(-span), mpz_class(span - 1)};
-        }
-        return std::pair{mpz_class(0), mpz_class(span - 1)};
-    }
-    return std::nullopt;
+    const auto type = semantic::builtinType(name);
+    const auto* sized = type ? std::get_if<semantic::SizedIntType>(&type->kind) : nullptr;
+    return sized ? std::optional{integerRange(sized->bits, sized->isSigned)} : std::nullopt;
 }
 
 // The walker's prelude, and what one check of the whole stdlib decided about
@@ -7048,6 +7030,131 @@ auto Evaluator::valueWithinBounds(const ValuePtr& value, const ast::RangePattern
     return within(range.start, true) && within(range.end, false);
 }
 
+auto Evaluator::valueTestOf(const ast::TypeExpr& type) const -> semantic::ValueTestPtr {
+    if (const auto* name = std::get_if<ast::TypeName>(&type.kind);
+        name && name->parts.size() == 1 && name->parts.front() == kex::names::kThisType) {
+        return nullptr;
+    }
+    return m_programs.valueTestOf(type);
+}
+
+auto Evaluator::passes(const ValuePtr& value, const semantic::ValueTest& test, bool whole) const
+    -> bool {
+    std::unordered_map<std::string, const semantic::ValueTest*> around;
+    return passes(value, test, whole, around);
+}
+
+auto Evaluator::passes(
+    const ValuePtr& value,
+    const semantic::ValueTest& test,
+    bool whole,
+    std::unordered_map<std::string, const semantic::ValueTest*>& around) const -> bool {
+    using Kind = semantic::ValueTestKind;
+    if (!value) {
+        return false;
+    }
+    if (!test.label.empty()) {
+        around[test.label] = &test;
+    }
+    const auto takes = [&](std::size_t member, const ValuePtr& part) {
+        return passes(part, *test.members[member], whole, around);
+    };
+    switch (test.kind) {
+        case Kind::Any: return true;
+        case Kind::Named: {
+            // A record is of the type the name means, not of any whose name
+            // ends alike (`Alpha.Conn`, `Beta.Conn`).
+            if (const auto* record = std::get_if<RecordValue>(&value->data)) {
+                return record->typeName == test.name;
+            }
+            ast::TypeName name;
+            for (std::size_t from = 0; from <= test.name.size();) {
+                const auto dot = std::min(test.name.find('.', from), test.name.size());
+                name.parts.push_back(test.name.substr(from, dot - from));
+                from = dot + 1;
+            }
+            ast::TypeExpr written;
+            written.kind = std::move(name);
+            return matchesWrittenType(value, written);
+        }
+        case Kind::SizedInteger: {
+            const auto integer =
+                dispatchTypeName(value) == names::kIntegerType ? asInteger(value) : std::nullopt;
+            const auto [least, most] = integerRange(test.bits, test.isSigned);
+            return integer && *integer >= least && *integer <= most;
+        }
+        case Kind::List: {
+            if (const auto* list = std::get_if<ListValue>(&value->data)) {
+                return !whole || std::ranges::all_of(list->elements, [&](const auto& element) {
+                    return takes(0, element);
+                });
+            }
+            return test.members[0]->kind == Kind::Named &&
+                   test.members[0]->name == names::kCharType &&
+                   std::holds_alternative<StringValue>(value->data);
+        }
+        case Kind::Map: {
+            const auto* map = std::get_if<MapValue>(&value->data);
+            return map && (!whole || std::ranges::all_of(map->entries, [&](const auto& entry) {
+                       return takes(0, entry.first) && takes(1, entry.second);
+                   }));
+        }
+        case Kind::Tuple: {
+            const auto* tuple = std::get_if<TupleValue>(&value->data);
+            if (!tuple || tuple->elements.size() != test.members.size()) {
+                return false;
+            }
+            for (std::size_t i = 0; whole && i < test.members.size(); ++i) {
+                if (!takes(i, tuple->elements[i])) {
+                    return false;
+                }
+            }
+            return true;
+        }
+        case Kind::Optional: {
+            const auto name = dispatchTypeName(value);
+            if (name != names::kNoneConstructor && name != names::kJustConstructor &&
+                !isVariantOf(value, names::kOptionalType)) {
+                return false;
+            }
+            const auto* variant = std::get_if<VariantValue>(&value->data);
+            return !whole || !variant || variant->args.size() != 1 ||
+                   takes(0, variant->args.front());
+        }
+        case Kind::Record: {
+            const auto* record = std::get_if<RecordValue>(&value->data);
+            for (std::size_t i = 0; record && i < test.fields.size(); ++i) {
+                const auto field = record->fields.find(test.fields[i]);
+                if (field == record->fields.end() || !takes(i, field->second)) {
+                    return false;
+                }
+            }
+            return record != nullptr;
+        }
+        case Kind::Function: {
+            // Arity is what separates `Block<A>` from `A -> B`. An unknown one
+            // (-1: builtins, function references) passes.
+            const auto* function = std::get_if<FunctionValue>(&value->data);
+            return function && (function->arity < 0 || function->arity == test.arity);
+        }
+        case Kind::Union:
+        case Kind::Intersection: {
+            const bool any = test.kind == Kind::Union;
+            for (std::size_t i = 0; i < test.members.size(); ++i) {
+                if (takes(i, value) == any) {
+                    return any;
+                }
+            }
+            return !any;
+        }
+        case Kind::Again: {
+            const auto enclosing = around.find(test.name);
+            return enclosing == around.end() || passes(value, *enclosing->second, whole, around);
+        }
+    }
+    return true;
+}
+
 auto Evaluator::runtimeTypeMatches(const ValuePtr& value, const ast::TypeExpr& type) const -> bool {
     // During compile-time folding, the later type checker will check the
     // source expression. A placeholder is unknown here, so a typed builder
@@ -7055,6 +7162,13 @@ auto Evaluator::runtimeTypeMatches(const ValuePtr& value, const ast::TypeExpr& t
     if (value && std::holds_alternative<PlaceholderValue>(value->data)) {
         return true;
     }
+    if (const auto test = valueTestOf(type)) {
+        return passes(value, *test, false);
+    }
+    return matchesWrittenType(value, type);
+}
+
+auto Evaluator::matchesWrittenType(const ValuePtr& value, const ast::TypeExpr& type) const -> bool {
     // A `make X<A> do ... end` sitting directly in a file-header module
     // (`module Data`) writes its own param-type annotations against the
     // record's BARE name (`other: Set<A>`), but the record's runtime
@@ -7105,12 +7219,7 @@ auto Evaluator::runtimeTypeMatches(const ValuePtr& value, const ast::TypeExpr& t
                     return true;
                 }
                 auto actual = dispatchTypeName(value);
-                // A record is of the type the name means, not of any whose name
-                // ends alike (`Alpha.Conn`, `Beta.Conn`).
-                const auto declared = value && std::holds_alternative<RecordValue>(value->data)
-                                          ? m_programs.namedTypeOf(type)
-                                          : std::string{};
-                if (matchesName(actual, expected) && (declared.empty() || declared == actual)) {
+                if (matchesName(actual, expected)) {
                     return true;
                 }
                 if (namedTypeValue(expected)) {
@@ -7247,6 +7356,10 @@ auto Evaluator::runtimeTypeMatches(const ValuePtr& value, const ast::TypeExpr& t
 // (kexhq/kex#1011). Kept apart from it, which dispatch uses, as the BEAM's
 // clause guards test only the shape.
 auto Evaluator::valueHasType(const ValuePtr& value, const ast::TypeExpr& type) const -> bool {
+    if (const auto test = valueTestOf(type);
+        test && !(value && std::holds_alternative<PlaceholderValue>(value->data))) {
+        return passes(value, *test, true);
+    }
     if (!runtimeTypeMatches(value, type)) {
         return false;
     }

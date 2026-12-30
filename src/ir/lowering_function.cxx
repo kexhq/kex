@@ -507,7 +507,7 @@ auto Lowering::lowerFunctionGroup(
                     if (!p.name || !declared) {
                         continue;
                     }
-                    auto test = declaredTypeTest(*declared, *p.name);
+                    auto test = declaredTypeTest(*declared, AtomicRef{*p.name, std::nullopt});
                     if (!test) {
                         continue;
                     }
@@ -693,25 +693,17 @@ auto Lowering::lowerInseparableOverloads(const ast::FunctionDef& function) -> st
     return out;
 }
 
-auto Lowering::declaredTypeTest(const ast::TypeExpr& type, const std::string& subject) -> ExprPtr {
-    // A union passes a value one of its members takes: spelled whole,
-    // `Integer | String` named no type, so its clause went unguarded and took
-    // every call, the `Bool` overload's included (kexhq/kex#831). A union with
-    // a member no guard can test is left unguarded.
-    if (const auto* either = std::get_if<ast::UnionType>(&type.kind)) {
-        if (!either->left || !either->right) {
-            return nullptr;
-        }
-        auto left = declaredTypeTest(*either->left, subject);
-        auto right = left ? declaredTypeTest(*either->right, subject) : nullptr;
-        if (!right) {
-            return nullptr;
-        }
-        return intrin(Op::Or, two(std::move(left), std::move(right)));
+auto Lowering::writtenTest(const ast::TypeExpr& type) const -> const semantic::ValueTest& {
+    const auto test = hir ? hir->valueTestOf(type) : nullptr;
+    if (!test) {
+        throw std::logic_error(
+            "no value test for the written type " + ast::typeText(type, ast::TypeSpelling::Source));
     }
-    const auto written = guardTypeOf(type);
+    return *test;
+}
 
-    return discriminatingType(written) ? typeGuard(written, var(subject)) : nullptr;
+auto Lowering::declaredTypeTest(const ast::TypeExpr& type, const AtomicRef& subject) -> ExprPtr {
+    return valueTest(writtenTest(type), subject, false);
 }
 
 auto Lowering::lowerFreeFunction(const ast::FunctionDef& function, const std::string& symbol)
@@ -765,8 +757,9 @@ auto Lowering::lowerFreeFunction(const ast::FunctionDef& function, const std::st
             const auto name = fresh("Choice");
             take(name);
             const auto* declared = dispatchParamType(param);
-            auto test =
-                declared && !hir->takesTrait(param) ? declaredTypeTest(*declared, name) : ExprPtr{};
+            auto test = declared && !hir->takesTrait(param)
+                            ? declaredTypeTest(*declared, AtomicRef{name, std::nullopt})
+                            : ExprPtr{};
             if (!test) {
                 continue;
             }

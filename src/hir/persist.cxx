@@ -3,6 +3,7 @@
 #include "../ast/walk.hxx"
 #include "../beam/etf.hxx"
 #include "../beam/interface_cache.hxx"
+#include "../common/signature_params.hxx"
 
 namespace kex::hir {
 
@@ -14,9 +15,9 @@ using beam::TermPtr;
 
 constexpr int kMagic = 0x4b584852; // "KXHR"
 // Bump with any change to the shape below.
-constexpr int kVersion = 17;
+constexpr int kVersion = 18;
 // How many parts the saved tuple has, the four of its header included.
-constexpr std::size_t kParts = 16;
+constexpr std::size_t kParts = 17;
 
 auto none() -> TermPtr {
     return Term::atom("none");
@@ -179,6 +180,66 @@ auto paramsOf(const ast::Program& program) -> std::vector<const ast::Param*> {
 }
 
 // Every function clause of the program, in the same order.
+// The types a value is tested against: what the parameters and the type
+// patterns write, in the same order.
+auto testedTypesOf(
+    const std::vector<const ast::Param*>& params, const std::vector<const ast::Pattern*>& patterns)
+    -> std::vector<const ast::TypeExpr*> {
+    std::vector<const ast::TypeExpr*> types;
+    for (const auto* param : params) {
+        if (const auto* type = dispatchParamType(*param)) {
+            types.push_back(type);
+        }
+    }
+    for (const auto* pattern : patterns) {
+        if (const auto* typed = std::get_if<ast::TypePattern>(&pattern->kind);
+            typed && typed->type) {
+            types.push_back(&*typed->type);
+        }
+    }
+    return types;
+}
+
+auto encodeValueTest(const semantic::ValueTest& test) -> TermPtr {
+    std::vector<TermPtr> members;
+    for (const auto& member : test.members) {
+        members.push_back(encodeValueTest(*member));
+    }
+    std::vector<TermPtr> fields;
+    for (const auto& field : test.fields) {
+        fields.push_back(Term::binary(field));
+    }
+    return Term::tuple(
+        {Term::integer(static_cast<int64_t>(test.kind)), Term::binary(test.name),
+         Term::binary(test.label), Term::integer(static_cast<int64_t>(test.bits)),
+         Term::integer(static_cast<int64_t>(test.isSigned)),
+         Term::integer(static_cast<int64_t>(test.inModule)), Term::integer(test.arity),
+         Term::list(std::move(fields)), Term::list(std::move(members))});
+}
+
+auto decodeValueTest(SaxReader& sax) -> semantic::ValueTestPtr {
+    sax.beginTuple();
+    semantic::ValueTest test;
+    test.kind = static_cast<semantic::ValueTestKind>(sax.readInt());
+    test.name = sax.readBinary();
+    test.label = sax.readBinary();
+    test.bits = static_cast<int>(sax.readInt());
+    test.isSigned = sax.readInt() != 0;
+    test.inModule = sax.readInt() != 0;
+    test.arity = sax.readInt();
+    const auto fields = sax.beginList();
+    for (size_t i = 0; i < fields; ++i) {
+        test.fields.push_back(sax.readBinary());
+    }
+    sax.endList();
+    const auto members = sax.beginList();
+    for (size_t i = 0; i < members; ++i) {
+        test.members.push_back(decodeValueTest(sax));
+    }
+    sax.endList();
+    return std::make_shared<const semantic::ValueTest>(std::move(test));
+}
+
 auto functionsOf(const ast::Program& program) -> std::vector<const ast::FunctionDef*> {
     std::vector<const ast::FunctionDef*> functions;
     ast::forEachFunction(
@@ -394,6 +455,14 @@ auto save(
             Term::tuple(
                 {Term::integer(static_cast<int64_t>(i)), Term::list(std::move(positions))}));
     }
+    const auto tested = testedTypesOf(params, patterns);
+    std::vector<TermPtr> valueTests;
+    for (std::size_t i = 0; i < tested.size(); ++i) {
+        if (const auto test = program.valueTestOf(*tested[i])) {
+            valueTests.push_back(
+                Term::tuple({Term::integer(static_cast<int64_t>(i)), encodeValueTest(*test)}));
+        }
+    }
     return beam::encodeEtf(
         Term::tuple({
             Term::atom("hir"),
@@ -412,6 +481,7 @@ auto save(
             Term::list(std::move(clauseTypes)),
             Term::list(std::move(inseparable)),
             Term::list(std::move(rivals)),
+            Term::list(std::move(valueTests)),
         }));
 }
 
@@ -629,6 +699,17 @@ auto load(
                 others.push_back(functions[position]);
             }
             sax.endList();
+        }
+        sax.endList();
+        const auto tested = testedTypesOf(paramsOf(ast), patterns);
+        const auto valueTests = sax.beginList();
+        for (size_t i = 0; i < valueTests; ++i) {
+            sax.beginTuple();
+            const auto index = static_cast<std::size_t>(sax.readInt());
+            if (index >= tested.size()) {
+                return nullptr;
+            }
+            answers->valueTests.emplace(tested[index], decodeValueTest(sax));
         }
         sax.endList();
         return std::make_unique<Program>(ast, targets, std::move(answers));

@@ -1,0 +1,11 @@
+# Overloads on a sized integer beside Integer: the type of the argument picks.
+let show(n: Byte) -> String = "byte"
+let show(n: Integer) -> String = "integer"
+let show(t: String) -> String = "text"
+
+main do
+  let b: Byte = 7
+  IO.printLine(show(b))
+  IO.printLine(show(700))
+  IO.printLine(show("a"))
+end

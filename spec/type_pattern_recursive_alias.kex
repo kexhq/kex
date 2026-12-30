@@ -1,0 +1,16 @@
+# A type pattern on an alias that holds itself tests a value all the way down.
+type Tree = Integer | [Tree]
+
+let kind(value: Any) -> String do
+  match value do
+    t: Tree => "tree"
+    _ => "other"
+  end
+end
+
+main do
+  IO.printLine(kind(1))
+  IO.printLine(kind([1, [2]]))
+  IO.printLine(kind(["a"]))
+  IO.printLine(kind([1, ["a"]]))
+end

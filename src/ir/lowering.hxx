@@ -106,12 +106,6 @@ struct Lowering {
             adtLayouts;
 
     auto traitIdentityOf(const std::string& written) const -> std::string;
-
-    // Which declaration a type name means is the checker's answer, never
-    // lowering's: these turn the answers into the names the tables below
-    // are keyed by (each type by its identity).
-    // The record a written type annotation names, else the annotation.
-    auto guardTypeOf(const ast::TypeExpr& type) const -> std::string;
     // field name → the record slots holding it. A field can live in several
     // records at (possibly different) positions; the emitted accessor
     // dispatches on the tag when they differ. Mirrors the string emitter.
@@ -185,7 +179,10 @@ struct Lowering {
     auto lowerFreeFunction(const ast::FunctionDef& function, const std::string& symbol) -> FunDef;
     // The test a declared type makes of the value in `subject`, or null when
     // it cannot tell values apart.
-    auto declaredTypeTest(const ast::TypeExpr& type, const std::string& subject) -> ExprPtr;
+    struct AtomicRef;
+    auto declaredTypeTest(const ast::TypeExpr& type, const AtomicRef& subject) -> ExprPtr;
+    // What the checker says a value of the written type has to be.
+    auto writtenTest(const ast::TypeExpr& type) const -> const semantic::ValueTest&;
     // The functions of `function`'s overloads, one each; none when its
     // overloads can be told apart by their values.
     auto lowerInseparableOverloads(const ast::FunctionDef& function) -> std::vector<FunDef>;
@@ -1120,8 +1117,13 @@ struct Lowering {
     // typeGuard, holding every element of a list, map, tuple or Optional to
     // its own type too: what a type pattern tests (kexhq/kex#1011).
     auto typePatternTest(const ast::TypeExpr& type, const std::string& v) -> ExprPtr;
-    // The element half of typePatternTest, or null when every element passes.
-    auto elementTypeTest(const ast::TypeExpr& type, const std::string& v) -> ExprPtr;
+    // Whether the value `v` holds passes `test` (semantic::ValueTest): the form
+    // of a list, a map or an Optional alone, which a guard may ask, or each
+    // value in it too when `whole`. Null when every value passes, or none can be
+    // told to fail.
+    auto valueTest(const semantic::ValueTest& test, const AtomicRef& v, bool whole) -> ExprPtr;
+    // The functions running the tests met again inside themselves, by label.
+    std::unordered_map<std::string, std::string> testFunctions;
 
     // `trustsReceiver`: no test on the first argument, for `name/Owner`,
     // which only a value of that owner reaches.

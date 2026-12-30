@@ -9,7 +9,7 @@
 -export(['ofValue'/1, 'fieldsOf'/1, 'constructorsOf'/1, 'updateRecord'/3,
          'fieldLayoutsOf'/1, 'constructorLayoutsOf'/1, register_layouts/2,
          register_distinct/1, distinct_backing/1,
-         'construct'/2, 'constructVariant'/3, 'recordValues'/1]).
+         'construct'/2, 'constructVariant'/3, 'recordValues'/1, 'recordField'/2]).
 
 'updateRecord'(Record, Field, Value) when is_tuple(Record), tuple_size(Record) > 0 ->
     Tag = element(1, Record),
@@ -48,6 +48,18 @@ index_of(Wanted, [_ | Rest], Index) -> index_of(Wanted, Rest, Index + 1).
             end
     end;
 'recordValues'(_) -> 'None'.
+
+%% The value of a record's field, or None when `X` is no record or has no such
+%% field: what a test for `{ name: String }` asks.
+'recordField'(X, Field) ->
+    case 'recordValues'(X) of
+        {'Just', _} ->
+            case index_of(Field, record_fields(element(1, X)), 2) of
+                {ok, Index} -> {'Just', element(Index, X)};
+                error -> 'None'
+            end;
+        _ -> 'None'
+    end.
 
 type_of(X) when is_binary(X) -> named(<<"String">>);
 type_of(X) when is_integer(X) -> named(<<"Integer">>);

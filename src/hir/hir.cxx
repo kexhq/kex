@@ -458,13 +458,15 @@ auto Program::rivalsOf(const ast::FunctionDef& function) const
     return found == m_rivalFunctions->end() ? nullptr : &found->second;
 }
 
-auto Program::namedTypeOf(const ast::TypeExpr& type) const -> std::string {
-    if (!m_analysis) {
-        return {};
+auto Program::valueTestOf(const ast::TypeExpr& type) const -> semantic::ValueTestPtr {
+    if (m_analysis) {
+        return m_analysis->checker().valueTestOf(type);
     }
-    const auto& annotated = m_analysis->checker().annotatedTypes();
-    const auto found = annotated.find(&type);
-    return found == annotated.end() ? std::string{} : found->second;
+    if (!m_owned) {
+        return nullptr;
+    }
+    const auto found = m_owned->valueTests.find(&type);
+    return found == m_owned->valueTests.end() ? nullptr : found->second;
 }
 
 auto Program::makeTargetsOf(const ast::MakeDef& make) const -> const std::vector<std::string>* {
@@ -956,13 +958,13 @@ auto ProgramSet::rivalsOf(const ast::FunctionDef& function) const
     return m_base ? m_base->rivalsOf(function) : nullptr;
 }
 
-auto ProgramSet::namedTypeOf(const ast::TypeExpr& type) const -> std::string {
+auto ProgramSet::valueTestOf(const ast::TypeExpr& type) const -> semantic::ValueTestPtr {
     for (auto program = m_programs.rbegin(); program != m_programs.rend(); ++program) {
-        if (auto declared = (*program)->namedTypeOf(type); !declared.empty()) {
-            return declared;
+        if (auto test = (*program)->valueTestOf(type)) {
+            return test;
         }
     }
-    return m_base ? m_base->namedTypeOf(type) : std::string{};
+    return m_base ? m_base->valueTestOf(type) : nullptr;
 }
 
 auto ProgramSet::makeTargetsOf(const ast::MakeDef& make) const -> const std::vector<std::string>* {

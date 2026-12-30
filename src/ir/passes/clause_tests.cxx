@@ -1,4 +1,5 @@
 #include "clause_tests.hxx"
+#include "../walk.hxx"
 
 #include <algorithm>
 #include <string>
@@ -48,6 +49,13 @@ auto takesAnything(const MatchClause& clause) -> bool {
            });
 }
 
+// Whether `e` calls the runtime, which the VM does not allow in a guard: the
+// test for an open record type looks its fields up there.
+auto callsRuntime(const ExprPtr& e) -> bool {
+    const auto* call = std::get_if<Call>(&e->node);
+    return (call && call->module != "erlang") || anyChild(*e, callsRuntime);
+}
+
 auto expand(FunDef& function) -> void {
     FunClause whole;
     Match choice;
@@ -94,7 +102,7 @@ auto expand(FunDef& function) -> void {
 auto expandClauseTests(Module& module) -> void {
     for (auto& function : module.functions) {
         if (std::any_of(function.clauses.begin(), function.clauses.end(), [](const auto& clause) {
-                return clause.test.has_value();
+                return clause.test || (clause.guard && callsRuntime(*clause.guard));
             })) {
             expand(function);
         }

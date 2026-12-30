@@ -1,4 +1,5 @@
 #include "../ast/function_groups.hxx"
+#include "../common/integer_range.hxx"
 #include "../common/name_case.hxx"
 #include "../ast/type_text.hxx"
 #include "../common/type_def_utils.hxx"
@@ -7133,13 +7134,7 @@ auto TypeChecker::argMatchesParam(const TypePtr& writtenArg, const TypePtr& writ
     // inside the optional met `Measure<Quantity.Time>` unexpanded. Distinct
     // types and records stay nominal, as expandTypeAliases keeps them.
     const auto expandedAlias = [&](const TypePtr& type) -> TypePtr {
-        const auto* named = std::get_if<NamedType>(&type->kind);
-        if (!named || named->shadowsPrelude) {
-            return nullptr;
-        }
-        const auto last = named->name.substr(named->name.rfind('.') + 1);
-        if (!m_typeAliases.count(named->name) || m_distinctTypes.count(resolveDistinctName(last)) ||
-            m_recordFields.count(named->name)) {
+        if (!aliasedType(type)) {
             return nullptr;
         }
         auto expanded = expandTypeAliases(type);
@@ -13626,17 +13621,7 @@ auto TypeChecker::settleLiterals(const ast::Expr& value, const TypePtr& expected
     const auto sizedOf = [](const TypePtr& type) {
         return type ? std::get_if<SizedIntType>(&type->kind) : nullptr;
     };
-    // The largest magnitude on each side: `Int8` holds -128..127.
-    const auto limits = [](const SizedIntType& sized) {
-        const auto bits = static_cast<unsigned>(sized.bits);
-        const std::uint64_t positive = sized.isSigned ? (std::uint64_t{1} << (bits - 1)) - 1
-                                       : bits == 64   ? ~std::uint64_t{0}
-                                                      : (std::uint64_t{1} << bits) - 1;
-        const std::uint64_t negative = sized.isSigned ? std::uint64_t{1} << (bits - 1) : 0;
-        return std::pair{negative, positive};
-    };
     const auto fits = [&](const ast::Expr& literal, const SizedIntType& sized) {
-        const auto [negative, positive] = limits(sized);
         const ast::Expr* number = &literal;
         bool negated = false;
         if (const auto* unary = std::get_if<ast::UnaryOp>(&literal.kind);
@@ -13649,22 +13634,23 @@ auto TypeChecker::settleLiterals(const ast::Expr& value, const TypePtr& expected
         if (!integer) {
             return true;
         }
-        try {
-            std::size_t parsed = 0;
-            const auto magnitude = std::stoull(integer->value, &parsed, 10);
-            return parsed == integer->value.size() && magnitude <= (negated ? negative : positive);
-        } catch (...) {
+        mpz_class held;
+        if (held.set_str(integer->value, 10) != 0) {
             return false;
         }
+        if (negated) {
+            held = -held;
+        }
+        const auto [least, most] = integerRange(sized.bits, sized.isSigned);
+        return held >= least && held <= most;
     };
     const auto report = [&](const ast::Expr& literal, const SizedIntType& sized) {
-        const auto [negative, positive] = limits(sized);
-        const auto low = negative == 0 ? std::string{"0"} : "-" + std::to_string(negative);
+        const auto [least, most] = integerRange(sized.bits, sized.isSigned);
         errorOnce(
             diag::Code::SizedIntLiteralRange, literal.location,
             {{"type", typeToString(std::make_shared<Type>(Type{sized}))},
-             {"low", low},
-             {"high", std::to_string(positive)}});
+             {"low", least.get_str()},
+             {"high", most.get_str()}});
     };
     if (!expected) {
         return;

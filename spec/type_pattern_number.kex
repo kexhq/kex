@@ -1,0 +1,29 @@
+# Number takes an Integer and a Float and nothing else, in a type pattern and
+# between overloads; Float takes no Integer.
+let kind(value: Any) -> String do
+  match value do
+    f: Float => "float"
+    n: Number => "number"
+    _ => "other"
+  end
+end
+
+let numbers(value: Any) -> String do
+  match value do
+    ns: [Number] => "numbers"
+    _ => "other"
+  end
+end
+
+let show(n: Number) -> String = "number"
+let show(text: String) -> String = "text"
+
+main do
+  IO.printLine(kind(1))
+  IO.printLine(kind(1.5))
+  IO.printLine(kind("a"))
+  IO.printLine(numbers([1, 2.5]))
+  IO.printLine(numbers([1, "a"]))
+  IO.printLine(show(2))
+  IO.printLine(show("a"))
+end

@@ -539,6 +539,21 @@ private:
     auto registerRuntimeSignature(
         const ast::TypeAnnotation& annotation, const std::string& scope, bool implicitReceiver)
         -> void;
+    // What the checker says a value of the written type has to be, or null for
+    // code it did not check (semantic::ValueTest). `This` is left to the type
+    // of the receiver the function was called on.
+    auto valueTestOf(const ast::TypeExpr& type) const -> semantic::ValueTestPtr;
+    // Whether `value` passes `test`: of a list, a map or an Optional its form
+    // alone, or each value in it too when `whole`. `around` holds the enclosing
+    // tests by label.
+    auto passes(
+        const ValuePtr& value,
+        const semantic::ValueTest& test,
+        bool whole,
+        std::unordered_map<std::string, const semantic::ValueTest*>& around) const -> bool;
+    auto passes(const ValuePtr& value, const semantic::ValueTest& test, bool whole) const -> bool;
+    // runtimeTypeMatches of a type as it is spelled, for code no checker read.
+    auto matchesWrittenType(const ValuePtr& value, const ast::TypeExpr& type) const -> bool;
     auto runtimeTypeMatches(const ValuePtr& value, const ast::TypeExpr& type) const -> bool;
     // A value that is no Range against a range pattern: whether it lies
     // within the pattern's literal bounds, both included, `_` leaving a side
