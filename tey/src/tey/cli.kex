@@ -21,7 +21,7 @@ foul parser -> OptionConfig do
     .flag("lib", None, "Create a library package, without being asked")
     .flag("app", None, "Create an application package, without being asked")
     .flag("skip-agent", None, "Leave out the agentic files when running `tey new` and `tey init`")
-    .string("git", None, "Git URL for `tey add`", None, false)
+    .string("git", None, "Git URL for `tey add`, which takes the newest stable release", None, false)
     .string("tag", None, "Git tag or tag requirement", None, false)
     .string("branch", None, "Git branch", None, false)
     .string("ref", None, "Git ref or commit", None, false)

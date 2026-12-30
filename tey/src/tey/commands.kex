@@ -45,13 +45,25 @@ foul lock -> Integer do
   end
 end
 
+# +tey add <name> --git <url>+: adds a dependency to package.kex and locks it.
+# Without +--tag+, +--branch+ or +--ref+ it takes the newest stable release.
 foul add(name: String, options: ParsedOptions) -> Integer do
   let git = options.value("git", "")
   return Tey.Commands.fail("tey add requires --git URL") if git == ""
   let selected = ["tag", "branch", "ref"].filter { |key| options.value(key).present? }
   return Tey.Commands.fail("choose only one of --tag, --branch, or --ref") if selected.count > 1
-  let selector = selected.first.or("ref")
-  let requested = options.value(selector, "HEAD")
+  let (selector, requested) = match selected.first do
+    Just(selector) => (selector, options.value(selector, ""))
+    None           => do
+      match Tey.Git.tags(git) do
+        Error(error) => return Tey.Commands.fail(error)
+        Ok(tags)     => Tey.Git.defaultPin(tags)
+      end
+    end
+  end
+  if selector == "ref" && selected.empty?
+    IO.printError("${Console.YELLOW}warning:${Console.RESET} ${git} has no stable release; using its default branch")
+  end
   let text = match FS.File.read("package.kex") do
     Ok(value) => value.trim
     Error(_) => return Tey.Commands.fail("package.kex not found")
