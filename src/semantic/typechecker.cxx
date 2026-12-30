@@ -2940,19 +2940,14 @@ auto TypeChecker::siblingConstructorJoin(const TypePtr& a, const TypePtr& b) con
     const auto* leftNamed = std::get_if<NamedType>(&left->kind);
     const auto* rightNamed = std::get_if<NamedType>(&right->kind);
     if (!leftNamed || !rightNamed || !leftNamed->typeArgs.empty() ||
-        !rightNamed->typeArgs.empty()) {
+        !rightNamed->typeArgs.empty() || leftNamed->name != rightNamed->name ||
+        leftNamed->shadowsPrelude != rightNamed->shadowsPrelude ||
+        leftNamed->variant == rightNamed->variant) {
         return nullptr;
     }
-    const auto* leftOwner = constructorOwner(*leftNamed);
-    const auto* rightOwner = constructorOwner(*rightNamed);
-    if (!leftOwner || !rightOwner || *leftOwner != *rightOwner) {
-        return nullptr;
-    }
-    return Type::named(*leftOwner);
-}
-
-auto TypeChecker::constructorOwner(const NamedType& named) const -> const std::string* {
-    return named.typeArgs.empty() && !named.variant.empty() ? &named.name : nullptr;
+    auto whole = *leftNamed;
+    whole.variant.clear();
+    return std::make_shared<Type>(Type{std::move(whole)});
 }
 
 auto TypeChecker::constructorInfo(
@@ -11754,16 +11749,15 @@ auto TypeChecker::importedTypeOverPrelude(const std::string& name) const -> Type
 
 auto TypeChecker::nullaryConstructorType(const std::string& name) -> TypePtr {
     // Its value is that variant of the type declaring it (NamedType::variant),
-    // or that type itself where it has parameters (`None`).
+    // or the whole type where that has parameters (`None`) or is one of the
+    // file's own: `var g = Low` takes `High` next.
     if (const auto* found = resolveConstructor(name, 0).constructor) {
         if (found->arity != 0) {
             return nullptr;
         }
-        if (found->typeParamCount > 0) {
-            return constructorResultType(name, {});
-        }
-        const auto variant = Type::variantOf(found->adt, name);
-        return found->declaredHere && found->module.empty() ? ownType(variant) : variant;
+        const bool whole =
+            found->typeParamCount > 0 || (found->declaredHere && found->module.empty());
+        return whole ? constructorResultType(name, {}) : Type::variantOf(found->adt, name);
     }
     if (m_importedInterfaces) {
         for (const auto& [_, module] : m_importedInterfaces->modules) {

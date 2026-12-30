@@ -91,6 +91,12 @@ int main() {
             assertEqual(table.inModule("Alpha", "On")->adt, std::string("Alpha.Light"));
             assertTrue(table.ofType("Alpha.Light", "Done") == nullptr);
         });
+        it("takes this program's module before a library's of that name", []() {
+            ConstructorTable both;
+            declare(both, "Net", "NetErrorKind", "Connect", 0, false);
+            declare(both, "Net", "Grant", "Connect", 1);
+            assertEqual(both.inModule("Net", "Connect")->adt, std::string("Net.Grant"));
+        });
     });
 
     return runAll();

@@ -2207,10 +2207,6 @@ private:
     // of it, unless that is Void. A Void result discards the value, so the
     // conditional is a statement there and its branches may produce anything.
     auto branchCheckTarget(const TypePtr& expected) const -> TypePtr;
-    // The ADT owning the nullary constructor a NamedType spells, or nullptr.
-    // A name that is itself a declared type is that type, never a constructor
-    // singleton that happens to share its spelling.
-    auto constructorOwner(const NamedType& named) const -> const std::string*;
     // `scope`: a module the call names (`Model.RecordDecl(entry)`), looked in
     // first; otherwise the enclosing modules, innermost first.
     // The constructor `name` resolves to there, by the same rules.

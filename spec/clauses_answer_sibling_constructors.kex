@@ -31,13 +31,20 @@ main do
     Signals.Blue => IO.printLine("blue")
   end
 
-  # A `var` that starts as one constructor takes the others.
-  var gear = start()
+  # A `var` that starts as one constructor takes the others, inside a list, a
+  # tuple or an optional as well.
+  var gear = Low
   gear = High
   IO.inspect(gear)
-
-  var light = Signals.Green
-  light = light.next
-  IO.inspect(light)
-  IO.inspect([Low, start().up, High])
+  var gears = [Low]
+  gears = gears + [High]
+  IO.inspect(gears)
+  var pair = (1, Low)
+  pair = (2, start().up)
+  IO.inspect(pair)
+  var maybe = Just(Low)
+  maybe = Just(High)
+  IO.inspect(maybe)
+  let one = [Low]
+  IO.inspect(one.contains?(High))
 end

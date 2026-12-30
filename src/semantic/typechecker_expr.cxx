@@ -6735,9 +6735,6 @@ auto TypeChecker::widenForDisplay(const TypePtr& shown) const -> TypePtr {
             if (!named->variant.empty()) {
                 return Type::named(named->name);
             }
-            if (const auto* owner = constructorOwner(*named); owner && *owner != named->name) {
-                return Type::named(*owner);
-            }
             // Type ARGUMENTS are left alone: a phantom typestate parameter is
             // spelled with constructors too (`FileHandle<Write>`), and
             // widening those to their ADT (`FileHandle<WritePermission>`)
@@ -6791,12 +6788,6 @@ auto TypeChecker::satisfiesTrait(const TypePtr& type, const std::string& traitNa
     // A variant's conformance is its ADT's.
     if (!named->variant.empty()) {
         return m_traits.satisfies(Type::named(named->name), traitName);
-    }
-    auto ownerSatisfies = [&](const std::string& ownerName) {
-        return ownerName != named->name && m_traits.satisfies(Type::named(ownerName), traitName);
-    };
-    if (const auto* owner = constructorOwner(*named); owner && ownerSatisfies(*owner)) {
-        return true;
     }
     return false;
 }
@@ -10160,7 +10151,7 @@ auto TypeChecker::checkCallCore(
                 (optional && std::holds_alternative<UnknownType>(valueType->kind)) || structural ||
                 (named &&
                  !(isPrimitiveTypeName(named->name) || m_adtVariants.count(named->name) ||
-                   constructorOwner(*named) || (findRecordFields(*named) != m_recordFields.end()) ||
+                   !named->variant.empty() || (findRecordFields(*named) != m_recordFields.end()) ||
                    fieldless(named->name)));
             m_unresolvedFunctions.push_back(
                 {name, loc, typeToString(receiver), fieldMayExist, receiver,
@@ -14051,8 +14042,8 @@ auto TypeChecker::dictionaryTypeOf(const ast::Expr& value) const -> std::string 
         if (m_traits.get(named->name)) {
             return {};
         }
-        if (const auto* owner = constructorOwner(*named)) {
-            return *owner;
+        if (!named->variant.empty()) {
+            return named->name;
         }
         // A provider names the type it implements a function for without its
         // arguments (`FileHandle`), so `FileHandle<CanRead, CannotWrite>`

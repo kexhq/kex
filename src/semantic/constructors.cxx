@@ -40,9 +40,15 @@ auto ConstructorTable::ofType(const std::string& adt, const std::string& name) c
 
 auto ConstructorTable::inModule(const std::string& module, const std::string& name) const
     -> const Constructor* {
-    const auto& entries = named(name);
-    const auto found = std::ranges::find(entries, module, &Constructor::module);
-    return found == entries.end() ? nullptr : *found;
+    // This program may declare a module of a library module's name (a
+    // manifest's `Net`): its own is meant.
+    const Constructor* found = nullptr;
+    for (const auto* one : named(name)) {
+        if (one->module == module && (!found || (one->declaredHere && !found->declaredHere))) {
+            found = one;
+        }
+    }
+    return found;
 }
 
 auto ConstructorTable::resolve(

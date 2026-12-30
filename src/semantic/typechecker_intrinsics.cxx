@@ -140,8 +140,8 @@ auto TypeChecker::foldTypeOf(
     std::function<TypePtr(const TypePtr&)> widen = [&](const TypePtr& type) -> TypePtr {
         auto resolved = resolve(type);
         if (auto* named = std::get_if<NamedType>(&resolved->kind)) {
-            if (const auto* owner = constructorOwner(*named); owner && *owner != named->name) {
-                return Type::named(*owner);
+            if (!named->variant.empty()) {
+                return Type::named(named->name);
             }
             return resolved;
         }
