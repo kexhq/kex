@@ -27,6 +27,8 @@ enum class ValueTestKind {
     Tuple,
     // None, or a Just of what the one member takes.
     Optional,
+    // A record with each of `fields`, its value taken by the member beside it.
+    Record,
     // A function taking `arity` arguments; a block takes none.
     Function,
     // One of the members, or every one.
@@ -50,6 +52,7 @@ struct ValueTest {
     int bits = 0;
     bool isSigned = false;
     std::int64_t arity = 0;
+    std::vector<std::string> fields;
     std::vector<ValueTestPtr> members;
 };
 

@@ -124,6 +124,7 @@ const std::map<std::string, std::string> kBeamOnly = {
     {"time.nanos_ms", "runtime helper: a Duration's nanoseconds as whole milliseconds, rounded up"},
     {"time.timeout_ms", "runtime helper: a timeout, Duration or Integer, as milliseconds"},
     {"type.distinct_backing", "compiled code's distinct-type registry"},
+    {"type.recordField", "compiled code's test for an open record type"},
     {"type.register_distinct", "compiled code's distinct-type registry"},
     {"type.register_layouts", "compiled code's record-layout registry"},
     {"type.updateRecord", "compiled record update of a record of unknown layout"},

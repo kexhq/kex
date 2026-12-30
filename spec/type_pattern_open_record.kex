@@ -1,0 +1,41 @@
+# An open record type (`{ name: String }`) takes a record that has the fields, each
+# with a value of its type, as an overload and as a pattern: no map, no variant
+# and no tuple.
+record Contact do
+  name: String
+  age: Integer
+end
+record Pet do
+  name: String
+end
+type Point = At(Integer)
+
+make Pet do
+  let meet(other: { age: Integer }) -> String = "meets someone aged"
+  let meet(other: { name: String }) -> String = "meets someone named"
+end
+
+let show(value: { name: String, age: Integer }) -> String = "both"
+let show(value: { name: String }) -> String = "named"
+let show(value: { String: String }) -> String = "map"
+
+let kind(value: Any) -> String = match value do
+  p: { name: Integer } => "number name"
+  p: { age: Integer } => "aged"
+  p: { name: String } => "named"
+  _ => "other"
+end
+
+main do
+  IO.printLine(show(Contact { name: "a", age: 1 }))
+  IO.printLine(show(Pet { name: "a" }))
+  IO.printLine(show({ "name": "a" }))
+  IO.printLine(kind(Contact { name: "a", age: 1 }))
+  IO.printLine(kind(Pet { name: "a" }))
+  IO.printLine(kind({ "name": "a" }))
+  IO.printLine(kind(At(1)))
+  IO.printLine(kind(("Pet", 1)))
+  IO.printLine(kind("x"))
+  IO.printLine(Pet { name: "a" }.meet(Contact { name: "b", age: 1 }))
+  IO.printLine(Pet { name: "a" }.meet(Pet { name: "b" }))
+end
