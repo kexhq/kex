@@ -1366,6 +1366,11 @@ auto TypeChecker::inferExpr(const ast::Expr& expr) -> TypePtr {
                     if (auto own = ownFunctionOnThis(expr, node.name, {})) {
                         return own;
                     }
+                    // One that needs more than `this` cannot be that call.
+                    if (auto called =
+                            bareNameCall(expr, node.name, ownFunctionArguments(node.name))) {
+                        return called;
+                    }
                 }
                 // A function of a module compiled apart, brought in bare by a
                 // `using`: declared, so not undefined, and that function.
