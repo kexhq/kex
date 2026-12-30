@@ -206,12 +206,16 @@ auto encodeValueTest(const semantic::ValueTest& test) -> TermPtr {
     for (const auto& member : test.members) {
         members.push_back(encodeValueTest(*member));
     }
+    std::vector<TermPtr> fields;
+    for (const auto& field : test.fields) {
+        fields.push_back(Term::binary(field));
+    }
     return Term::tuple(
         {Term::integer(static_cast<int64_t>(test.kind)), Term::binary(test.name),
          Term::binary(test.label), Term::integer(static_cast<int64_t>(test.bits)),
          Term::integer(static_cast<int64_t>(test.isSigned)),
          Term::integer(static_cast<int64_t>(test.inModule)), Term::integer(test.arity),
-         Term::list(std::move(members))});
+         Term::list(std::move(fields)), Term::list(std::move(members))});
 }
 
 auto decodeValueTest(SaxReader& sax) -> semantic::ValueTestPtr {
@@ -224,6 +228,11 @@ auto decodeValueTest(SaxReader& sax) -> semantic::ValueTestPtr {
     test.isSigned = sax.readInt() != 0;
     test.inModule = sax.readInt() != 0;
     test.arity = sax.readInt();
+    const auto fields = sax.beginList();
+    for (size_t i = 0; i < fields; ++i) {
+        test.fields.push_back(sax.readBinary());
+    }
+    sax.endList();
     const auto members = sax.beginList();
     for (size_t i = 0; i < members; ++i) {
         test.members.push_back(decodeValueTest(sax));

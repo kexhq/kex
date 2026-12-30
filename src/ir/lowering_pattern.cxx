@@ -776,6 +776,29 @@ auto Lowering::valueTest(const semantic::ValueTest& test, const AtomicRef& v, bo
             return whole ? matchBool(std::move(none), litBool(true), std::move(just))
                          : intrin(Op::Or, two(std::move(none), std::move(just)));
         }
+        case Kind::Record: {
+            ExprPtr passed;
+            for (std::size_t i = 0; i < test.fields.size(); ++i) {
+                // `Just` the field's value, for a record that has one.
+                const auto found = fresh("Field");
+                const auto item = fresh("Element");
+                auto has =
+                    intrin(Op::IsTagged, three(var(found), lit(LitKind::Atom, "Just"), litInt(2)));
+                if (auto inner =
+                        valueTest(*test.members[i], AtomicRef{item, std::nullopt}, whole)) {
+                    has = both(
+                        std::move(has), makeLet(item, fieldGet(var(found), 2), std::move(inner)));
+                }
+                passed = both(
+                    std::move(passed), makeLet(
+                                           found,
+                                           callE(
+                                               "kex_intrinsic_type", "recordField", 2,
+                                               two(v.get(), lit(LitKind::Atom, test.fields[i]))),
+                                           std::move(has)));
+            }
+            return passed;
+        }
         case Kind::Function: return intrin(Op::TakesArguments, two(v.get(), litInt(test.arity)));
         case Kind::Union: {
             ExprPtr passed;

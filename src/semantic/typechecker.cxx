@@ -8853,6 +8853,13 @@ auto TypeChecker::valueTestFor(const TypePtr& type, std::map<std::string, bool>&
                 return all(ValueTestKind::Tuple, kind.elements);
             } else if constexpr (std::is_same_v<T, OptionalType>) {
                 return all(ValueTestKind::Optional, {kind.inner});
+            } else if constexpr (std::is_same_v<T, RecordType>) {
+                ValueTest test{.kind = ValueTestKind::Record};
+                for (const auto& [name, field] : kind.fields) {
+                    test.fields.push_back(name);
+                    test.members.push_back(valueTestFor(field, open));
+                }
+                return made(std::move(test));
             } else if constexpr (std::is_same_v<T, UnionType>) {
                 return all(ValueTestKind::Union, kind.members);
             } else if constexpr (std::is_same_v<T, IntersectionType>) {

@@ -7143,6 +7143,16 @@ auto Evaluator::passes(
             return !whole || !variant || variant->args.size() != 1 ||
                    takes(0, variant->args.front());
         }
+        case Kind::Record: {
+            const auto* record = std::get_if<RecordValue>(&value->data);
+            for (std::size_t i = 0; record && i < test.fields.size(); ++i) {
+                const auto field = record->fields.find(test.fields[i]);
+                if (field == record->fields.end() || !takes(i, field->second)) {
+                    return false;
+                }
+            }
+            return record != nullptr;
+        }
         case Kind::Function: {
             // Arity is what separates `Block<A>` from `A -> B`. An unknown one
             // (-1: builtins, function references) passes.
