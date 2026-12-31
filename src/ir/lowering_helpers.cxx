@@ -262,20 +262,26 @@ auto Lowering::traitFunctionEntries(
 auto Lowering::valueShapes(const std::string& moduleName, const std::vector<FunDef>& functions)
     const -> std::vector<ValueShape> {
     std::vector<ValueShape> shapes;
-    const auto add = [&](const std::string& type, ValueShape shape) {
-        if (const auto own = makeFunctionPaths.find({type, names::kShowValueFunction});
-            own != makeFunctionPaths.end()) {
-            shape.showFunction = mangleReceiverImplementation(names::kShowValueFunction, type);
-            // The only one of its name in a module has the name itself.
-            if (std::ranges::none_of(functions, [&](const FunDef& function) {
-                    return function.name == shape.showFunction;
-                })) {
-                shape.showFunction = names::kShowValueFunction;
-            }
-            for (const auto& path : own->second) {
-                shape.showModules.push_back(path.empty() ? moduleName : names::moduleAtom(path));
-            }
+    const auto own = [&](const std::string& type,
+                         const std::string& name) -> std::optional<ValueShape::Function> {
+        const auto found = makeFunctionPaths.find({type, name});
+        if (found == makeFunctionPaths.end()) {
+            return std::nullopt;
         }
+        ValueShape::Function function{mangleReceiverImplementation(name, type), {}};
+        // The only one of its name in a module has the name itself.
+        if (std::ranges::none_of(
+                functions, [&](const FunDef& each) { return each.name == function.name; })) {
+            function.name = name;
+        }
+        for (const auto& path : found->second) {
+            function.modules.push_back(path.empty() ? moduleName : names::moduleAtom(path));
+        }
+        return function;
+    };
+    const auto add = [&](const std::string& type, ValueShape shape) {
+        shape.showValue = own(type, names::kShowValueFunction);
+        shape.compare = own(type, names::kCompareFunction);
         shapes.push_back(std::move(shape));
     };
     for (const auto& [record, layout] : recordLayouts) {
@@ -284,11 +290,16 @@ auto Lowering::valueShapes(const std::string& moduleName, const std::vector<FunD
             fields.push_back(field.name);
         }
         const auto arity = static_cast<int>(fields.size());
-        add(record, {record, arity, record, std::move(fields), {}, {}});
+        add(record, {record, arity, record, record, std::move(fields), {}, {}});
     }
     for (const auto& constructor : declaredConstructors) {
-        add(constructor.type,
-            {constructor.tag, constructor.arity, constructor.name, std::nullopt, {}, {}});
+        add(constructor.type, {constructor.tag,
+                               constructor.arity,
+                               constructor.typeName,
+                               constructor.name,
+                               std::nullopt,
+                               {},
+                               {}});
     }
     return shapes;
 }

@@ -794,24 +794,14 @@ auto Lowering::makeDispatcher(
                     auto pat = atomPattern(tag);
                     mc.patterns.push_back(std::move(pat));
                 } else {
-                    // Payload variant: tuple pattern {Tag, _, ...}, one
-                    // wildcard per field. A fixed {Tag, _} matched only
+                    // As many fields as it has: a fixed {Tag, _} matched only
                     // one-field constructors, so `Node(v, l, r)` fell
                     // through to the next owner's clause.
-                    auto pat = std::make_unique<Pattern>();
-                    pat->kind = PatKind::Tuple;
-                    auto tagPat = atomPattern(tag);
-                    pat->args.push_back(std::move(tagPat));
                     const auto fields =
                         own != typeVariantArity.end()
                             ? std::max(1, own->second)
                             : (variantArity.count(tag) ? std::max(1, variantArity.at(tag)) : 1);
-                    for (int field = 0; field < fields; ++field) {
-                        auto wild = std::make_unique<Pattern>();
-                        wild->kind = PatKind::Wild;
-                        pat->args.push_back(std::move(wild));
-                    }
-                    mc.patterns.push_back(std::move(pat));
+                    mc.patterns.push_back(constructorPattern(tag, fields));
                 }
                 std::vector<ExprPtr> args;
                 for (int i = 0; i < arity; i++) {
@@ -842,14 +832,7 @@ auto Lowering::makeDispatcher(
             // structurally. (An element(1,_) guard would badarg, not
             // soft-fail, for a primitive receiver reaching this clause.)
             MatchClause mc;
-            auto pat = std::make_unique<Pattern>();
-            pat->kind = PatKind::Tuple;
-            auto tagPat = atomPattern("Char");
-            pat->args.push_back(std::move(tagPat));
-            auto wild = std::make_unique<Pattern>();
-            wild->kind = PatKind::Wild;
-            pat->args.push_back(std::move(wild));
-            mc.patterns.push_back(std::move(pat));
+            mc.patterns.push_back(constructorPattern("Char", 1));
             std::vector<ExprPtr> args;
             for (int i = 0; i < arity; i++) {
                 args.push_back(var("_a" + std::to_string(i)));

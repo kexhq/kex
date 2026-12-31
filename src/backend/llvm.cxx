@@ -91,6 +91,7 @@ public:
             emitFunction(function);
         }
         shapes(program);
+        applies();
         const auto main = symbol(program.main, 0);
         m_functions += "\ndefine i32 @main(i32 %argc, ptr %argv) {\n"
                        "  call void @kex_start()\n" +
@@ -135,29 +136,55 @@ private:
                          std::to_string(names.empty() ? 0 : arity) + " x %Text] " +
                          (names.empty() ? "zeroinitializer" : "[" + names + "]") + "\n";
             all += (all.empty() ? "" : ", ") + std::string("%Shape { ") + text(tag) + ", i64 " +
-                   std::to_string(arity) + ", " + text(made.shape->shown) + ", ptr " +
-                   (made.shape->fields ? fields : "null") + ", ptr " + show(made.show) + " }";
+                   std::to_string(arity) + ", " + text(made.shape->type) + ", " +
+                   text(made.shape->shown) + ", ptr " + (made.shape->fields ? fields : "null") +
+                   ", ptr " + own(made.show, 1) + ", ptr " + own(made.compare, 2) + " }";
         }
         const auto count = std::to_string(program.shapes.size());
         m_globals = "%Text = type { ptr, i64 }\n"
-                    "%Shape = type { %Text, i64, %Text, ptr, ptr }\n" +
+                    "%Shape = type { %Text, i64, %Text, %Text, ptr, ptr, ptr }\n" +
                     m_globals + "@kex_shapes = constant [" + count + " x %Shape] " +
                     (all.empty() ? "zeroinitializer" : "[" + all + "]") +
                     "\n@kex_shape_count = constant i64 " + count + "\n";
     }
 
-    // A type's own `showValue` as the runtime calls it, with C's convention.
-    auto show(const std::string& function) -> std::string {
+    // A function of the program's as the runtime calls it, with C's convention.
+    // One for each: values of one type have the same.
+    auto own(const std::string& function, int arity) -> std::string {
         if (function.empty()) {
             return "null";
         }
-        const auto name = symbol(function, 1);
-        const auto called = "@show." + std::to_string(m_count++);
-        m_functions += "\ndefine internal i64 " + called +
-                       "(i64 %value) {\n"
-                       "  %shown = call tailcc i64 " +
-                       name + "(i64 %value)\n  ret i64 %shown\n}\n";
-        return called;
+        const auto name = symbol(function, arity);
+        const auto [found, added] = m_own.emplace(name, "@own." + std::to_string(m_own.size()));
+        if (added) {
+            m_functions += forC(found->second, "", name, arity);
+        }
+        return found->second;
+    }
+
+    // How the runtime calls a function value with 1, 2 or 3 arguments.
+    auto applies() -> void {
+        for (int count = 1; count <= 3; count++) {
+            const auto number = std::to_string(count);
+            m_functions += forC(
+                "@kex_apply" + number,
+                "  %code = call ptr @kex_code(i64 %self, i64 " + number + ")\n", "%code", count);
+        }
+        m_declarations.insert("ptr @kex_code(i64, i64)");
+    }
+
+    // The function `name` that calls `code` after `before`, which finds the code
+    // of `%self` where there is one.
+    static auto
+    forC(const std::string& name, const std::string& before, const std::string& code, int arity)
+        -> std::string {
+        std::string args = before.empty() ? "" : "i64 %self";
+        for (int i = 0; i < arity; i++) {
+            args += (args.empty() ? "" : ", ") + std::string("i64 %a") + std::to_string(i);
+        }
+        return "\ndefine " + std::string(before.empty() ? "internal " : "") + "i64 " + name + "(" +
+               args + ") {\n" + before + "  %result = call tailcc i64 " + code + "(" + args +
+               ")\n  ret i64 %result\n}\n";
     }
 
     // ── Writing ─────────────────────────────────────────────────────────────
@@ -1042,6 +1069,7 @@ private:
     std::set<std::string> m_declarations;
     std::string m_functions;
     std::map<std::string, std::string> m_atoms;
+    std::map<std::string, std::string> m_own;
     // Which parameters and results of the program's functions are bare Floats.
     std::map<std::string, std::vector<bool>> m_bareParams;
     std::map<std::string, bool> m_bareResults;

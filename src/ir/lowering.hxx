@@ -114,6 +114,8 @@ struct Lowering {
         std::string name;
         std::string tag;
         int arity;
+        // What its type is written with: `Light`, whatever module declares it.
+        std::string typeName;
     };
     std::vector<DeclaredConstructor> declaredConstructors;
     auto valueShapes(const std::string& moduleName, const std::vector<FunDef>& functions) const

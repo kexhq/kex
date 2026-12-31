@@ -23,11 +23,12 @@ namespace kex::backend {
 // The `module` of a Call that names an intrinsic: `range.bounds`, `fail`.
 inline constexpr const char* kIntrinsic = "intrinsic";
 
-// A shape of the program's values, with the full name of its type's own
-// `showValue`, or an empty one.
+// A shape of the program's values, with the full names of its type's own
+// `showValue` and `compare`, or empty ones.
 struct ProgramShape {
     const ir::ValueShape* shape;
     std::string show;
+    std::string compare;
 };
 
 struct WholeProgram {

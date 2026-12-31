@@ -409,7 +409,8 @@ auto lowerProgram(
                 }
             }
             L.declaredConstructors.push_back(
-                {L.identityOf(scope, td.name), written, t, static_cast<int>(argTypes.size())});
+                {L.identityOf(scope, td.name), written, t, static_cast<int>(argTypes.size()),
+                 td.name});
             layout.push_back({written, std::move(argTypes), t});
             L.variantTagSet.insert(t);
             if (auto* g = std::get_if<ast::GenericType>(&v->kind)) {
