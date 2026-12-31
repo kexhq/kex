@@ -60,12 +60,13 @@ src/semantic/resolve_core.cxx 11
 src/semantic/resolve_core.hxx 2
 src/semantic/symbol_queries.cxx 9
 src/semantic/type_unions.cxx 3
-src/semantic/typechecker.cxx 106
+src/semantic/typechecker.cxx 101
 src/semantic/typechecker_call.cxx 2
 src/semantic/typechecker_call_candidates.cxx 23
 src/semantic/typechecker_call_chosen.cxx 3
 src/semantic/typechecker_call_match.cxx 4
 src/semantic/typechecker_call_mismatch.cxx 3
+src/semantic/typechecker_definition.cxx 4
 src/semantic/typechecker_expr.cxx 62
 src/semantic/typechecker_infer_collections.cxx 1
 src/semantic/typechecker_infer_dot_call.cxx 25
@@ -73,5 +74,6 @@ src/semantic/typechecker_infer_functions.cxx 4
 src/semantic/typechecker_infer_names.cxx 1
 src/semantic/typechecker_internal.hxx 2
 src/semantic/typechecker_intrinsics.cxx 7
+src/semantic/typechecker_program.cxx 1
 src/semantic/types.cxx 2
 src/validation/tag_validator.cxx 7
