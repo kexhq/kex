@@ -2,7 +2,7 @@
 // it is compiled and linked with (runtime/native/kex_runtime.cxx, which says how
 // each value is kept):
 //
-//   clang -O2 -std=c++20 -Wno-override-module fact.ll kex_runtime.cxx $(pkg-config --cflags --libs gmp) -lm -o fact
+//   clang -O2 -std=c++20 -fno-exceptions -Wno-override-module fact.ll kex_runtime.cxx $(pkg-config --cflags --libs gmp) -lm -o fact
 //
 // Every value is an `i64`, but a Float where the IR says that it is one: that is
 // a bare `double`. Functions have the `tailcc` convention, so a call in
@@ -115,7 +115,8 @@ public:
     }
 
     auto text() const -> std::string {
-        std::string out = "; Compile with: clang -O2 -std=c++20 -Wno-override-module <this file> " +
+        std::string out = "; Compile with: clang -O2 -std=c++20 -fno-exceptions "
+                          "-Wno-override-module <this file> " +
                           std::string(kFile) + " $(pkg-config --cflags --libs gmp) -lm\n\n" +
                           m_globals + "\n";
         for (const auto& declaration : m_declarations) {

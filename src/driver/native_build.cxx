@@ -167,7 +167,7 @@ auto buildExecutable(const std::vector<ir::EmitResult>& files, const std::string
         return false;
     }
     const auto gmp = gmpArguments();
-    process::Command compile{compiler, "-O2", "-std=c++20"};
+    process::Command compile{compiler, "-O2", "-std=c++20", "-fno-exceptions"};
     compile.insert(compile.end(), gmp.compile.begin(), gmp.compile.end());
     process::Command link{compiler, "-O2", "-Wno-override-module"};
     bool built = true;

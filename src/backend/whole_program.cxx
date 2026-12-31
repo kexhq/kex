@@ -38,6 +38,35 @@ auto expr(auto node) -> ExprPtr {
 // Where BEAM looks functions up by their names.
 constexpr std::string_view kRuntimeIo = "kex_io";
 
+// Tags of the library's types, with how many fields.
+using Tags = std::vector<std::pair<std::string, int>>;
+
+const Tags kFileReasons = {{"FS.NotFound", 0}, {"FS.PermissionDenied", 0}, {"FS.IsDirectory", 0},
+                           {"FS.Exists", 0},   {"FS.NotEmpty", 0},         {"FS.Other", 1}};
+
+auto withReasons(Tags tags) -> Tags {
+    tags.insert(tags.end(), kFileReasons.begin(), kFileReasons.end());
+    return tags;
+}
+
+// What an intrinsic makes of the library's, which no code of the program does.
+const std::map<std::string, Tags> kMadeBy = {
+    {"type.ofValue", {{"Type", 3}}},
+    {"binary.fromBytes", {{"Binary", 1}}},
+    {"binary.fromHex", {{"Binary", 1}}},
+    {"binary.fromBase64", {{"Binary", 1}}},
+    {"file.read", withReasons({{"FS.ReadFailed", 2}, {"FS.InvalidUtf8", 2}})},
+    {"file.readBytes", withReasons({{"Binary", 1}, {"FS.ReadFailed", 2}})},
+    {"file.write", withReasons({{"FS.WriteFailed", 2}})},
+    {"file.writeBytes", withReasons({{"FS.WriteFailed", 2}})},
+    {"file.append", kFileReasons},
+    {"file.size", kFileReasons},
+    {"file.delete", kFileReasons},
+    {"file.copy", kFileReasons},
+    {"file.rename", kFileReasons},
+    {"file.changeMode", kFileReasons},
+};
+
 // The tags of the values the runtimes make on their own, with how many fields.
 const std::set<std::pair<std::string, int>> kMadeAnyway = {
     {"true", 0},  {"false", 0},   {ir::litUnitName, 0}, {"None", 0}, {"Less", 0},
@@ -440,9 +469,10 @@ private:
             // Reported together, by `run`.
             m_missing.insert(spelled + (site.empty() ? "" : " (" + site + ")"));
         }
-        // The runtime makes a record of the library's itself.
-        if (name == "type.ofValue") {
-            made("Type", 3);
+        if (const auto makes = kMadeBy.find(name); makes != kMadeBy.end()) {
+            for (const auto& [tag, fields] : makes->second) {
+                made(tag, fields);
+            }
         }
         Call call;
         call.module = kIntrinsic;

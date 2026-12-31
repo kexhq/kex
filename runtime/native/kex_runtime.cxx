@@ -1,6 +1,6 @@
 // The runtime of the programs `kex --emit-llvm` writes. Compile it with them:
 //
-//   clang -O2 -std=c++20 -Wno-override-module fact.ll kex_runtime.cxx $(pkg-config --cflags --libs gmp) -o fact
+//   clang -O2 -std=c++20 -fno-exceptions -Wno-override-module fact.ll kex_runtime.cxx $(pkg-config --cflags --libs gmp) -o fact
 //
 // A Kex value is 64 bits. An odd one is an Integer of 63 bits, kept as twice
 // itself and one. An even one points to an Object:
@@ -28,12 +28,16 @@
 // A line `// intrinsic name/arity` says that the function below it implements
 // that intrinsic; the compiler reads them, and refuses a program that needs
 // another.
+#include <errno.h>
+#include <fcntl.h>
 #include <gmp.h>
 #include <math.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
+#include <time.h>
 #include <unistd.h>
 
 // Not declared by every system's headers.
@@ -1128,6 +1132,10 @@ static auto isChar(Value value) -> bool {
     return isKind(value, Kind::Tagged) && partsOf(value)[0] == known.character;
 }
 
+static auto isBinary(Value value) -> bool {
+    return isKind(value, Kind::Tagged, 2) && partsOf(value)[0] == atomNamed("Binary");
+}
+
 static auto codePointOf(Value character) -> int64_t {
     if (!isChar(character)) {
         fail("the code point of a value that is not a Char");
@@ -1275,7 +1283,7 @@ static auto ownOrder(Value a, Value b) -> OwnOrder {
 
 // The program ends where only the library knows how a value compares.
 static auto refuseForeign(Value value) -> void {
-    if (isKind(value, Kind::Tagged) && !isRange(value) && !isChar(value) &&
+    if (isKind(value, Kind::Tagged) && !isRange(value) && !isChar(value) && !isBinary(value) &&
         !isResult(partsOf(value)[0]) && !shapeOf(value)) {
         fail("values of these types cannot be compared yet");
     }
@@ -1703,6 +1711,8 @@ static auto addInspected(Writer& out, Value value, bool key = false) -> void;
 // Each of `values` as a program writes it, with its name before it if it has one.
 static auto addAll(Writer& out, Parts values, const Text* names) -> void;
 
+extern "C" auto kex_binary_render(Value binary) -> Value;
+
 // A record or a constructor with fields.
 static auto addTagged(Writer& out, Value value) -> void {
     const auto parts = partsOf(value);
@@ -1721,6 +1731,10 @@ static auto addTagged(Writer& out, Value value) -> void {
         return;
     }
     const auto* shape = shapeOf(value);
+    if (!shape && isBinary(value)) {
+        out.add(textOf(kex_binary_render(value)));
+        return;
+    }
     if (!shape && !isResult(parts[0])) {
         fail("a value of this type cannot be shown yet");
     }
@@ -1845,10 +1859,191 @@ extern "C" auto kex_prelude_inspectValue(Value value, Value) -> Value {
     return kex_io_inspect_plain(value);
 }
 
+static auto setting(const char* name) -> Text {
+    const auto* value = getenv(name);
+    return text(value ? value : "");
+}
+
+// Whether styles are written: as the environment says, else to a terminal.
+static auto isStyled() -> bool {
+    if (setting("NO_COLOR").count > 0) {
+        return false;
+    }
+    const auto colors = setting("KEX_COLORS");
+    if (sameText(colors, text("0")) || sameText(colors, text("1"))) {
+        return sameText(colors, text("1"));
+    }
+    const auto forced = setting("FORCE_COLOR");
+    return (forced.count > 0 && !sameText(forced, text("0"))) || isatty(STDOUT_FILENO) == 1;
+}
+
 // intrinsic console.enabled?/0
-// No colors are written yet.
 extern "C" auto kex_console_enabled_() -> Value {
-    return known.no;
+    return truth(isStyled());
+}
+
+static auto styled(const char* code) -> Value {
+    return stringOf(text(isStyled() ? code : ""));
+}
+
+// intrinsic console.Reset/0
+extern "C" auto kex_console_Reset() -> Value {
+    return styled(
+        "\x1b"
+        "[0m");
+}
+
+// intrinsic console.Bold/0
+extern "C" auto kex_console_Bold() -> Value {
+    return styled(
+        "\x1b"
+        "[1m");
+}
+
+// intrinsic console.Dim/0
+extern "C" auto kex_console_Dim() -> Value {
+    return styled(
+        "\x1b"
+        "[2m");
+}
+
+// intrinsic console.Italic/0
+extern "C" auto kex_console_Italic() -> Value {
+    return styled(
+        "\x1b"
+        "[3m");
+}
+
+// intrinsic console.Underline/0
+extern "C" auto kex_console_Underline() -> Value {
+    return styled(
+        "\x1b"
+        "[4m");
+}
+
+// intrinsic console.Blink/0
+extern "C" auto kex_console_Blink() -> Value {
+    return styled(
+        "\x1b"
+        "[5m");
+}
+
+// intrinsic console.Reverse/0
+extern "C" auto kex_console_Reverse() -> Value {
+    return styled(
+        "\x1b"
+        "[7m");
+}
+
+// intrinsic console.Hidden/0
+extern "C" auto kex_console_Hidden() -> Value {
+    return styled(
+        "\x1b"
+        "[8m");
+}
+
+// intrinsic console.Strikethrough/0
+extern "C" auto kex_console_Strikethrough() -> Value {
+    return styled(
+        "\x1b"
+        "[9m");
+}
+
+// intrinsic console.Red/0
+extern "C" auto kex_console_Red() -> Value {
+    return styled(
+        "\x1b"
+        "[31m");
+}
+
+// intrinsic console.Green/0
+extern "C" auto kex_console_Green() -> Value {
+    return styled(
+        "\x1b"
+        "[32m");
+}
+
+// intrinsic console.Yellow/0
+extern "C" auto kex_console_Yellow() -> Value {
+    return styled(
+        "\x1b"
+        "[33m");
+}
+
+// intrinsic console.Blue/0
+extern "C" auto kex_console_Blue() -> Value {
+    return styled(
+        "\x1b"
+        "[34m");
+}
+
+// intrinsic console.Magenta/0
+extern "C" auto kex_console_Magenta() -> Value {
+    return styled(
+        "\x1b"
+        "[35m");
+}
+
+// intrinsic console.Cyan/0
+extern "C" auto kex_console_Cyan() -> Value {
+    return styled(
+        "\x1b"
+        "[36m");
+}
+
+// intrinsic console.White/0
+extern "C" auto kex_console_White() -> Value {
+    return styled(
+        "\x1b"
+        "[37m");
+}
+
+// intrinsic console.Gray/0
+extern "C" auto kex_console_Gray() -> Value {
+    return styled(
+        "\x1b"
+        "[90m");
+}
+
+// intrinsic console.Purple/0
+extern "C" auto kex_console_Purple() -> Value {
+    return styled(
+        "\x1b"
+        "[95m");
+}
+
+// intrinsic console.Clear/0
+extern "C" auto kex_console_Clear() -> Value {
+    return styled(
+        "\x1b"
+        "[2J\x1b"
+        "[H");
+}
+
+// intrinsic console.Home/0
+extern "C" auto kex_console_Home() -> Value {
+    return styled(
+        "\x1b"
+        "[H");
+}
+
+// intrinsic console.ClearLine/0
+extern "C" auto kex_console_ClearLine() -> Value {
+    return styled(
+        "\x1b"
+        "[2K\r");
+}
+
+// intrinsic console.colorize/2
+extern "C" auto kex_console_colorize(Value string, Value color) -> Value {
+    if (!isStyled()) {
+        return string;
+    }
+    Writer out(Kind::String, textOf(string).count + 16);
+    out.add(textOf(color));
+    out.add(textOf(string));
+    out.add(textOf(kex_console_Reset()));
+    return out.value();
 }
 
 static auto addTypeName(Writer& out, Value value) -> void;
@@ -1921,6 +2116,7 @@ static auto addTypeName(Writer& out, Value value) -> void {
         : isRange(value)                          ? text("Range")
         : isChar(value)                           ? text("Char")
         : shape                                   ? shape->type
+        : isBinary(value)                         ? text("Binary")
         : isOrdering(value)                       ? text("Ordering")
         : isKind(value, Kind::Atom)               ? text("Atom")
                                                   : text("Any"));
@@ -2557,12 +2753,24 @@ extern "C" auto kex_list_get_3(Value list, Value index, Value otherwise) -> Valu
     return found == known.none ? otherwise : partsOf(found)[1];
 }
 
+static auto itself(Value value) -> Value {
+    return value;
+}
+
+static auto firstPart(Value pair) -> Value {
+    return partsOf(pair)[0];
+}
+
+// What an element is put in order by.
+using KeyOf = Value (*)(Value);
+
 // Two lists in order as one, with equal elements of `first` before those of
 // `second`.
-static auto merged(Value first, Value second) -> Value {
+static auto merged(Value first, Value second, KeyOf keyOf) -> Value {
     ListWriter out;
     while (isKind(first, Kind::Cell) && isKind(second, Kind::Cell)) {
-        auto& from = order(partsOf(second)[0], partsOf(first)[0]) < 0 ? second : first;
+        auto& from =
+            order(keyOf(partsOf(second)[0]), keyOf(partsOf(first)[0])) < 0 ? second : first;
         out.add(partsOf(from)[0]);
         from = partsOf(from)[1];
     }
@@ -2570,7 +2778,7 @@ static auto merged(Value first, Value second) -> Value {
 }
 
 // The first `count` elements of `list` in order.
-static auto sorted(Value list, int64_t count) -> Value {
+static auto sorted(Value list, int64_t count, KeyOf keyOf) -> Value {
     if (count == 0) {
         return known.nil;
     }
@@ -2578,13 +2786,39 @@ static auto sorted(Value list, int64_t count) -> Value {
         return kex_cons(partsOf(list)[0], known.nil);
     }
     const auto half = count / 2;
-    return merged(sorted(list, half), sorted(kex_list_drop(list, small(half)), count - half));
+    return merged(
+        sorted(list, half, keyOf), sorted(kex_list_drop(list, small(half)), count - half, keyOf),
+        keyOf);
+}
+
+static auto allSorted(Value list, KeyOf keyOf) -> Value {
+    const auto elements = elementsOf(list);
+    return sorted(elements, numberOf(kex_list_length(elements)), keyOf);
 }
 
 // intrinsic list.sort/1
 extern "C" auto kex_list_sort(Value list) -> Value {
-    const auto elements = elementsOf(list);
-    return sorted(elements, numberOf(kex_list_length(elements)));
+    return allSorted(list, itself);
+}
+
+// intrinsic list.sortKeyed/1
+// Pairs of a key and an element, in the order of the keys.
+extern "C" auto kex_list_sortKeyed(Value pairs) -> Value {
+    return allSorted(pairs, firstPart);
+}
+
+// intrinsic tuple.items/1
+extern "C" auto kex_tuple_items(Value value) -> Value {
+    if (isList(value)) {
+        return value;
+    }
+    ListWriter items;
+    if (isKind(value, Kind::Tuple)) {
+        for (const auto part : partsOf(value)) {
+            items.add(part);
+        }
+    }
+    return items.before(known.nil);
 }
 
 // intrinsic list.zip/2
@@ -3698,6 +3932,548 @@ extern "C" [[noreturn]] auto kex_fun_patternMismatch(Value where, Value value) -
     kex_value_error(kex_join(message));
 }
 
+// ── Bytes ───────────────────────────────────────────────────────────────────
+
+// How many bytes the UTF-8 character at `at` has, or 0 when none starts there.
+static auto characterBytes(Text string, int64_t at) -> int64_t {
+    const auto byteAt = [&](int64_t index) -> int {
+        return index < string.count ? static_cast<unsigned char>(string.bytes[index]) : 0;
+    };
+    const auto first = byteAt(at);
+    if (first < 0x80) {
+        return at < string.count ? 1 : 0;
+    }
+    const int64_t count = first >= 0xc2 && first < 0xe0   ? 2
+                          : first >= 0xe0 && first < 0xf0 ? 3
+                          : first >= 0xf0 && first < 0xf5 ? 4
+                                                          : 0;
+    for (int64_t i = 1; i < count; i++) {
+        if ((byteAt(at + i) & 0xc0) != 0x80) {
+            return 0;
+        }
+    }
+    const auto second = byteAt(at + 1);
+    // Longer than it has to be, half of a pair of UTF-16, or past the last one.
+    const bool isNone = (first == 0xe0 && second < 0xa0) || (first == 0xed && second >= 0xa0) ||
+                        (first == 0xf0 && second < 0x90) || (first == 0xf4 && second >= 0x90);
+    return isNone ? 0 : count;
+}
+
+// Where the bytes stop being UTF-8, or -1.
+static auto notUtf8(Text bytes) -> int64_t {
+    for (int64_t at = 0; at < bytes.count;) {
+        const auto count = characterBytes(bytes, at);
+        if (count == 0) {
+            return at;
+        }
+        at += count;
+    }
+    return -1;
+}
+
+// `count` of the bytes from `from` on, or as many as there are.
+static auto slice(Text bytes, int64_t from, int64_t count) -> Text {
+    const auto start = from < 0 ? 0 : from > bytes.count ? bytes.count : from;
+    const auto left = bytes.count - start;
+    return {bytes.bytes + start, count < 0 ? 0 : count > left ? left : count};
+}
+
+static auto byteList(Text bytes) -> Value {
+    ListWriter list;
+    for (int64_t i = 0; i < bytes.count; i++) {
+        list.add(small(static_cast<unsigned char>(bytes.bytes[i])));
+    }
+    return list.before(known.nil);
+}
+
+// intrinsic string.byteSize/1
+extern "C" auto kex_string_byteSize(Value string) -> Value {
+    return small(isKind(string, Kind::String) ? textOf(string).count : 0);
+}
+
+// intrinsic string.bytes/1
+extern "C" auto kex_string_bytes(Value string) -> Value {
+    return isKind(string, Kind::String) ? byteList(textOf(string)) : known.nil;
+}
+
+// intrinsic string.byteSlice/3
+extern "C" auto kex_string_byteSlice(Value string, Value from, Value count) -> Value {
+    if (!isKind(string, Kind::String) || !isInteger(from) || !isInteger(count)) {
+        return stringOf(text(""));
+    }
+    return stringOf(slice(textOf(string), howMany(from), howMany(count)));
+}
+
+// intrinsic string.charAtByte/2
+extern "C" auto kex_string_charAtByte(Value string, Value at) -> Value {
+    if (!isKind(string, Kind::String) || !isSmall(at) || numberOf(at) < 0) {
+        return known.none;
+    }
+    const auto whole = textOf(string);
+    const auto count = characterBytes(whole, numberOf(at));
+    if (count == 0) {
+        return known.none;
+    }
+    const auto characters = kex_string_chars(stringOf(slice(whole, numberOf(at), count)));
+    return justOf(partsOf(characters)[0]);
+}
+
+// A Binary: its bytes are kept as a String's are.
+static auto binaryOf(Text bytes) -> Value {
+    const auto binary = kex_tagged(2);
+    partsOf(binary)[0] = atomNamed("Binary");
+    partsOf(binary)[1] = stringOf(bytes);
+    return binary;
+}
+
+static auto contentOf(Value binary) -> Text {
+    return textOf(partsOf(binary)[1]);
+}
+
+// intrinsic binary.fromBytes/1
+extern "C" auto kex_binary_fromBytes(Value values) -> Value {
+    Writer bytes(Kind::String, 16);
+    for (auto rest = elementsOf(values); isKind(rest, Kind::Cell); rest = partsOf(rest)[1]) {
+        const auto value = partsOf(rest)[0];
+        if (!isSmall(value) || numberOf(value) < 0 || numberOf(value) > 255) {
+            failAbout(textOf(kex_kex_show(value)), text(" is not a byte"));
+        }
+        const auto byte = static_cast<char>(numberOf(value));
+        bytes.add({&byte, 1});
+    }
+    return binaryOf(textOf(bytes.value()));
+}
+
+// intrinsic binary.bytes/1
+extern "C" auto kex_binary_bytes(Value binary) -> Value {
+    return byteList(contentOf(binary));
+}
+
+// intrinsic binary.length/1
+extern "C" auto kex_binary_length(Value binary) -> Value {
+    return small(contentOf(binary).count);
+}
+
+// intrinsic binary.at/2
+extern "C" auto kex_binary_at(Value binary, Value index) -> Value {
+    const auto bytes = contentOf(binary);
+    if (!isSmall(index) || numberOf(index) < 0 || numberOf(index) >= bytes.count) {
+        return known.none;
+    }
+    return justOf(small(static_cast<unsigned char>(bytes.bytes[numberOf(index)])));
+}
+
+// intrinsic binary.take/2
+extern "C" auto kex_binary_take(Value binary, Value count) -> Value {
+    return binaryOf(slice(contentOf(binary), 0, howMany(count)));
+}
+
+// intrinsic binary.drop/2
+extern "C" auto kex_binary_drop(Value binary, Value count) -> Value {
+    return binaryOf(slice(contentOf(binary), howMany(count), INT64_MAX));
+}
+
+// intrinsic binary.concat/2
+extern "C" auto kex_binary_concat(Value a, Value b) -> Value {
+    Writer bytes(Kind::String, contentOf(a).count + contentOf(b).count);
+    bytes.add(contentOf(a));
+    bytes.add(contentOf(b));
+    return binaryOf(textOf(bytes.value()));
+}
+
+// Which of `digits` the byte is, or -1.
+static auto indexIn(const char* digits, char byte) -> int {
+    const auto* found = byte ? strchr(digits, byte) : nullptr;
+    return found ? static_cast<int>(found - digits) : -1;
+}
+
+static constexpr auto kHexDigits = "0123456789abcdef";
+static constexpr auto kBase64Digits =
+    "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+
+// intrinsic binary.hex/1
+extern "C" auto kex_binary_hex(Value binary) -> Value {
+    const auto bytes = contentOf(binary);
+    Writer out(Kind::String, bytes.count * 2);
+    for (int64_t i = 0; i < bytes.count; i++) {
+        const auto byte = static_cast<unsigned char>(bytes.bytes[i]);
+        out.add({&kHexDigits[byte >> 4], 1});
+        out.add({&kHexDigits[byte & 15], 1});
+    }
+    return out.value();
+}
+
+// intrinsic binary.fromHex/1
+extern "C" auto kex_binary_fromHex(Value string) -> Value {
+    if (!isKind(string, Kind::String) || textOf(string).count % 2 != 0) {
+        return known.none;
+    }
+    const auto digits = textOf(string);
+    Writer out(Kind::String, digits.count / 2);
+    for (int64_t i = 0; i < digits.count; i += 2) {
+        const auto high = indexIn(kHexDigits, digits.bytes[i]);
+        const auto low = indexIn(kHexDigits, digits.bytes[i + 1]);
+        if (high < 0 || low < 0) {
+            return known.none;
+        }
+        const auto byte = static_cast<char>(high * 16 + low);
+        out.add({&byte, 1});
+    }
+    return justOf(binaryOf(textOf(out.value())));
+}
+
+// intrinsic binary.base64/1
+extern "C" auto kex_binary_base64(Value binary) -> Value {
+    const auto bytes = contentOf(binary);
+    Writer out(Kind::String, bytes.count * 4 / 3 + 4);
+    for (int64_t i = 0; i < bytes.count; i += 3) {
+        // Three bytes are four digits of six bits; what is missing is `=`.
+        const auto left = bytes.count - i;
+        int group = 0;
+        for (int64_t j = 0; j < 3; j++) {
+            group = group * 256 + (j < left ? static_cast<unsigned char>(bytes.bytes[i + j]) : 0);
+        }
+        for (int64_t j = 0; j < 4; j++) {
+            out.add(j <= left ? Text{&kBase64Digits[(group >> (18 - 6 * j)) & 63], 1} : text("="));
+        }
+    }
+    return out.value();
+}
+
+// intrinsic binary.fromBase64/1
+extern "C" auto kex_binary_fromBase64(Value string) -> Value {
+    if (!isKind(string, Kind::String) || textOf(string).count % 4 != 0) {
+        return known.none;
+    }
+    auto digits = textOf(string);
+    for (int i = 0; i < 2 && digits.count > 0 && digits.bytes[digits.count - 1] == '='; i++) {
+        digits.count--;
+    }
+    Writer out(Kind::String, digits.count);
+    int bits = 0;
+    int held = 0;
+    for (int64_t i = 0; i < digits.count; i++) {
+        const auto digit = indexIn(kBase64Digits, digits.bytes[i]);
+        if (digit < 0) {
+            return known.none;
+        }
+        held = (held << 6 | digit) & 0xffff;
+        bits += 6;
+        if (bits >= 8) {
+            bits -= 8;
+            const auto byte = static_cast<char>(held >> bits);
+            out.add({&byte, 1});
+        }
+    }
+    const auto binary = binaryOf(textOf(out.value()));
+    // Bits left over at its end are to be zero.
+    return sameText(textOf(kex_binary_base64(binary)), textOf(string)) ? justOf(binary)
+                                                                       : known.none;
+}
+
+// intrinsic binary.render/1
+extern "C" auto kex_binary_render(Value binary) -> Value {
+    char shown[48];
+    snprintf(
+        shown, sizeof shown, "#Binary<%lld bytes>",
+        static_cast<long long>(contentOf(binary).count));
+    return stringOf(text(shown));
+}
+
+// ── Time ────────────────────────────────────────────────────────────────────
+
+static auto nanosecondsOf(clockid_t clock) -> Value {
+    timespec now{};
+    clock_gettime(clock, &now);
+    return add(
+        multiply(small(now.tv_sec), small(1000000000), text("")), small(now.tv_nsec), text(""));
+}
+
+// intrinsic time.nowNanos/0
+extern "C" auto kex_time_nowNanos() -> Value {
+    return nanosecondsOf(CLOCK_REALTIME);
+}
+
+// intrinsic time.monotonicNanos/0
+extern "C" auto kex_time_monotonicNanos() -> Value {
+    return nanosecondsOf(CLOCK_MONOTONIC);
+}
+
+// intrinsic time.localOffset/1
+// Seconds east of UTC at that second; UTC before 1902, as on BEAM.
+extern "C" auto kex_time_localOffset(Value seconds) -> Value {
+    if (!isSmall(seconds) || numberOf(seconds) < -2145916800) {
+        return small(0);
+    }
+    const time_t instant = numberOf(seconds);
+    tm local{};
+    return small(localtime_r(&instant, &local) ? local.tm_gmtoff : 0);
+}
+
+// ── Files ───────────────────────────────────────────────────────────────────
+
+static auto taggedOf(Value tag, Value a) -> Value {
+    const auto made = kex_tagged(2);
+    partsOf(made)[0] = tag;
+    partsOf(made)[1] = a;
+    return made;
+}
+
+static auto taggedOf(Value tag, Value a, Value b) -> Value {
+    const auto made = kex_tagged(3);
+    partsOf(made)[0] = tag;
+    partsOf(made)[1] = a;
+    partsOf(made)[2] = b;
+    return made;
+}
+
+// Why the system refused something, as a FileErrorReason.
+static auto reasonOf(int code) -> Value {
+    const char* other = "eio";
+    switch (code) {
+        case ENOENT: return atomNamed("FS.NotFound");
+        case EACCES:
+        case EPERM: return atomNamed("FS.PermissionDenied");
+        case EISDIR: return atomNamed("FS.IsDirectory");
+        case EEXIST: return atomNamed("FS.Exists");
+        case ENOTEMPTY: return atomNamed("FS.NotEmpty");
+        case EINVAL: other = "einval"; break;
+        case ENOTDIR: other = "enotdir"; break;
+        case ENAMETOOLONG: other = "enametoolong"; break;
+        case ENOSPC: other = "enospc"; break;
+        case EROFS: other = "erofs"; break;
+        case EBUSY: other = "ebusy"; break;
+        case ELOOP: other = "eloop"; break;
+        case EMFILE: other = "emfile"; break;
+        case ENXIO: other = "enxio"; break;
+        case EXDEV: other = "exdev"; break;
+        case ETXTBSY: other = "etxtbsy"; break;
+        default: break;
+    }
+    return taggedOf(atomNamed("FS.Other"), stringOf(text(other)));
+}
+
+// `Ok(())`, or `Error` with why not.
+static auto done(bool worked) -> Value {
+    return worked ? taggedOf(known.ok, known.voidValue) : taggedOf(known.error, reasonOf(errno));
+}
+
+// A path as the system takes it, ended by a zero, for as long as this is there.
+class PathOf {
+public:
+    explicit PathOf(Value path) {
+        const auto name = textOf(path);
+        if (memchr(name.bytes, 0, static_cast<size_t>(name.count))) {
+            errno = EINVAL;
+            return;
+        }
+        m_text = strndup(name.bytes, static_cast<size_t>(name.count));
+    }
+    PathOf(const PathOf&) = delete;
+    auto operator=(const PathOf&) -> PathOf& = delete;
+    ~PathOf() {
+        free(m_text);
+    }
+    // False with `errno` when no path can be so named.
+    explicit operator bool() const {
+        return m_text != nullptr;
+    }
+    auto text() const -> const char* {
+        return m_text;
+    }
+
+private:
+    char* m_text = nullptr;
+};
+
+// A file open for as long as this is there.
+class File {
+public:
+    File(Value path, int flags) {
+        const PathOf name(path);
+        m_file = name ? open(name.text(), flags | O_CLOEXEC, 0666) : -1;
+    }
+    File(const File&) = delete;
+    auto operator=(const File&) -> File& = delete;
+    ~File() {
+        if (m_file >= 0) {
+            close(m_file);
+        }
+    }
+    explicit operator bool() const {
+        return m_file >= 0;
+    }
+
+    // Its bytes to the end, added to `out`. False with `errno` when that failed.
+    auto readAll(Writer& out) const -> bool {
+        char part[65536];
+        for (;;) {
+            const auto count = read(m_file, part, sizeof part);
+            if (count == 0) {
+                return true;
+            }
+            if (count > 0) {
+                out.add({part, count});
+            } else if (errno != EINTR) {
+                return false;
+            }
+        }
+    }
+
+    auto writeAll(Text bytes) const -> bool {
+        while (bytes.count > 0) {
+            const auto count = ::write(m_file, bytes.bytes, static_cast<size_t>(bytes.count));
+            if (count >= 0) {
+                bytes = {bytes.bytes + count, bytes.count - count};
+            } else if (errno != EINTR) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+private:
+    int m_file;
+};
+
+// The bytes of the file at `path` as a String, or none with `errno`.
+static auto bytesIn(Value path) -> Value {
+    Writer bytes(Kind::String, 4096);
+    const File file(path, O_RDONLY);
+    return file && file.readAll(bytes) ? bytes.value() : known.none;
+}
+
+static auto readFailed(Value path) -> Value {
+    return taggedOf(known.error, taggedOf(atomNamed("FS.ReadFailed"), path, reasonOf(errno)));
+}
+
+// intrinsic file.read/1
+extern "C" auto kex_file_read(Value path) -> Value {
+    const auto bytes = bytesIn(path);
+    if (bytes == known.none) {
+        return readFailed(path);
+    }
+    const auto wrong = notUtf8(textOf(bytes));
+    return wrong < 0
+               ? taggedOf(known.ok, bytes)
+               : taggedOf(known.error, taggedOf(atomNamed("FS.InvalidUtf8"), path, small(wrong)));
+}
+
+// intrinsic file.readBytes/1
+extern "C" auto kex_file_readBytes(Value path) -> Value {
+    const auto bytes = bytesIn(path);
+    return bytes == known.none ? readFailed(path) : taggedOf(known.ok, binaryOf(textOf(bytes)));
+}
+
+static auto writeTo(Value path, Text bytes) -> Value {
+    const File file(path, O_WRONLY | O_CREAT | O_TRUNC);
+    if (file && file.writeAll(bytes)) {
+        return done(true);
+    }
+    return taggedOf(known.error, taggedOf(atomNamed("FS.WriteFailed"), path, reasonOf(errno)));
+}
+
+// intrinsic file.write/2
+extern "C" auto kex_file_write(Value path, Value content) -> Value {
+    return writeTo(path, textOf(kex_kex_show(content)));
+}
+
+// intrinsic file.writeBytes/2
+extern "C" auto kex_file_writeBytes(Value path, Value content) -> Value {
+    return writeTo(path, contentOf(content));
+}
+
+// intrinsic file.append/2
+extern "C" auto kex_file_append(Value path, Value content) -> Value {
+    const File file(path, O_WRONLY | O_CREAT | O_APPEND);
+    return done(file && file.writeAll(textOf(kex_kex_show(content))));
+}
+
+// What the system knows of a path; `isThere` is false with `errno`.
+struct PathInfo {
+    bool isThere = false;
+    struct stat info{};
+
+    explicit PathInfo(Value path, bool follow = true) {
+        const PathOf name(path);
+        isThere = name && (follow ? stat(name.text(), &info) : lstat(name.text(), &info)) == 0;
+    }
+    auto isDirectory() const -> bool {
+        return isThere && S_ISDIR(info.st_mode);
+    }
+    auto isFile() const -> bool {
+        return isThere && S_ISREG(info.st_mode);
+    }
+};
+
+// intrinsic file.exists?/1
+extern "C" auto kex_file_exists_(Value path) -> Value {
+    return truth(PathInfo(path).isFile());
+}
+
+// intrinsic file.file?/1
+extern "C" auto kex_file_file_(Value path) -> Value {
+    return kex_file_exists_(path);
+}
+
+// intrinsic file.directory?/1
+extern "C" auto kex_file_directory_(Value path) -> Value {
+    return truth(PathInfo(path).isDirectory());
+}
+
+// intrinsic file.size/1
+extern "C" auto kex_file_size(Value path) -> Value {
+    const PathInfo entry(path);
+    if (entry.isDirectory()) {
+        errno = EISDIR;
+    }
+    return entry.isThere && !entry.isDirectory() ? taggedOf(known.ok, small(entry.info.st_size))
+                                                 : done(false);
+}
+
+// intrinsic file.delete/1
+extern "C" auto kex_file_delete(Value path) -> Value {
+    if (PathInfo(path, false).isDirectory()) {
+        errno = EISDIR;
+        return done(false);
+    }
+    const PathOf name(path);
+    return done(name && unlink(name.text()) == 0);
+}
+
+// intrinsic file.copy/2
+extern "C" auto kex_file_copy(Value from, Value to) -> Value {
+    const auto bytes = bytesIn(from);
+    if (bytes == known.none) {
+        return done(false);
+    }
+    const File file(to, O_WRONLY | O_CREAT | O_TRUNC);
+    return done(file && file.writeAll(textOf(bytes)));
+}
+
+// intrinsic file.rename/2
+extern "C" auto kex_file_rename(Value from, Value to) -> Value {
+    const PathOf source(from);
+    const PathOf target(to);
+    return done(source && target && rename(source.text(), target.text()) == 0);
+}
+
+// intrinsic file.changeMode/2
+extern "C" auto kex_file_changeMode(Value path, Value mode) -> Value {
+    const PathOf name(path);
+    if (!isSmall(mode) || numberOf(mode) < 0 || numberOf(mode) > 07777) {
+        errno = EINVAL;
+        return done(false);
+    }
+    return done(name && chmod(name.text(), static_cast<mode_t>(numberOf(mode))) == 0);
+}
+
+// intrinsic file.symlink?/1
+extern "C" auto kex_file_symlink_(Value path) -> Value {
+    const PathInfo entry(path, false);
+    return truth(entry.isThere && S_ISLNK(entry.info.st_mode));
+}
+
 // ── Output ──────────────────────────────────────────────────────────────────
 
 // intrinsic io.print/1
@@ -3800,6 +4576,15 @@ extern "C" auto kex_io_printError(Value value) -> Value {
     write(textOf(kex_kex_show(value)), stderr);
     write(text("\n"), stderr);
     return known.voidValue;
+}
+
+// intrinsic system.die/1
+extern "C" [[noreturn]] auto kex_system_die(Value message) -> Value {
+    fflush(stdout);
+    write(text("fatal: "), stderr);
+    write(textOf(kex_kex_show(message)), stderr);
+    write(text("\n"), stderr);
+    exit(1);
 }
 
 // intrinsic system.exit/1

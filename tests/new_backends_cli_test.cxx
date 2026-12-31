@@ -81,7 +81,8 @@ auto throughJavaScript(const std::string& file) -> Ran {
     return run("node " + (out.path / (stem(file) + ".mjs")).string());
 }
 
-const std::string kClang = "clang -O1 -std=c++20 -Wall -Wextra -Werror -Wno-override-module ";
+const std::string kClang =
+    "clang -O1 -std=c++20 -fno-exceptions -Wall -Wextra -Werror -Wno-override-module ";
 
 struct Runtime {
     Ran ran;
@@ -241,7 +242,8 @@ int main() {
             assertEqual(
                 firstLine,
                 std::string(
-                    "; Compile with: clang -O2 -std=c++20 -Wno-override-module <this file> "
+                    "; Compile with: clang -O2 -std=c++20 -fno-exceptions -Wno-override-module "
+                    "<this file> "
                     "kex_runtime.cxx $(pkg-config --cflags --libs gmp) -lm"),
                 "the first line of fact.ll");
         });
@@ -1522,6 +1524,66 @@ end
                 "[Just(\"0.00\"), Just(\"0\"), Just(\"0.0\"), Just(\"0\")]\n");
         });
 
+        it("take bytes apart and put them together", []() {
+            programPrints(
+                R"KEX(main do
+  let data = Binary.fromBytes([104, 195, 169, 0, 255])
+  IO.printLine(data)
+  IO.printLine([data.length, data.count])
+  IO.printLine(data.bytes)
+  IO.printLine(data.hex)
+  IO.printLine(data.base64)
+  IO.printLine([data.at(0), data.at(-1), data.at(9)])
+  IO.printLine((data + data).take(6).hex)
+  IO.printLine(data.drop(3).hex)
+  IO.printLine([data.take(-1).length, data.drop(-1).length, data.take(99).length])
+  IO.printLine([Binary.fromHex("00ff10"), Binary.fromHex("0"), Binary.fromHex("0G"), Binary.fromHex("AB")])
+  ["", "aA==", "aGk=", "aGkh", "aGl=", "a", "aG k", "/+8="].each do |text|
+    IO.printLine(Binary.fromBase64(text).map { |found| found.hex })
+  end
+  IO.printLine(data == Binary.fromBytes([104, 195, 169, 0, 255]))
+  IO.printLine("héllo €😀".byteSize)
+  IO.printLine("héllo €😀".bytes)
+  IO.printLine("héllo".removePrefix("hé"))
+  IO.printLine("banana😀".removeSuffix("😀"))
+  IO.printLine(["bb", "a", "ccc", "d"].sortBy { |text| text.count })
+  IO.printLine([3, 1, 2].sortBy { |n| -n })
+  IO.printLine(Console.RED.count + Console.colorize("x", Console.BOLD).count)
+  let before = Time.monotonicNanos
+  IO.printLine(Time.monotonicNanos >= before)
+  IO.printLine(Date.today.year > 2024)
+end
+)KEX",
+                "#Binary<5 bytes>\n"
+                "[5, 5]\n"
+                "[104, 195, 169, 0, 255]\n"
+                "68c3a900ff\n"
+                "aMOpAP8=\n"
+                "[Just(104), Just(255), None]\n"
+                "68c3a900ff68\n"
+                "00ff\n"
+                "[0, 5, 5]\n"
+                "[Just(#Binary<3 bytes>), None, None, None]\n"
+                "\n"
+                "68\n"
+                "6869\n"
+                "686921\n"
+                "\n"
+                "\n"
+                "\n"
+                "ffef\n"
+                "true\n"
+                "14\n"
+                "[104, 195, 169, 108, 108, 111, 32, 226, 130, 172, 240, 159, 152, 128]\n"
+                "llo\n"
+                "banana\n"
+                "[\"a\", \"d\", \"bb\", \"ccc\"]\n"
+                "[3, 2, 1]\n"
+                "1\n"
+                "true\n"
+                "true\n");
+        });
+
         it("write a Float with the fewest digits that say it", []() {
             programPrints(
                 R"KEX(let twice(x: Float) -> Float = x * 2.0
@@ -1759,6 +1821,18 @@ end
         it("have the intrinsics listed here", []() {
             const std::set<std::string> both{
                 "atom.name/1",
+                "binary.at/2",
+                "binary.base64/1",
+                "binary.bytes/1",
+                "binary.concat/2",
+                "binary.drop/2",
+                "binary.fromBase64/1",
+                "binary.fromBytes/1",
+                "binary.fromHex/1",
+                "binary.hex/1",
+                "binary.length/1",
+                "binary.render/1",
+                "binary.take/2",
                 "char.codepoint/1",
                 "char.is_alpha/1",
                 "char.is_digit/1",
@@ -1766,6 +1840,28 @@ end
                 "char.is_lower/1",
                 "char.is_space/1",
                 "char.is_upper/1",
+                "console.Blink/0",
+                "console.Blue/0",
+                "console.Bold/0",
+                "console.Clear/0",
+                "console.ClearLine/0",
+                "console.Cyan/0",
+                "console.Dim/0",
+                "console.Gray/0",
+                "console.Green/0",
+                "console.Hidden/0",
+                "console.Home/0",
+                "console.Italic/0",
+                "console.Magenta/0",
+                "console.Purple/0",
+                "console.Red/0",
+                "console.Reset/0",
+                "console.Reverse/0",
+                "console.Strikethrough/0",
+                "console.Underline/0",
+                "console.White/0",
+                "console.Yellow/0",
+                "console.colorize/2",
                 "console.enabled?/0",
                 "env.count/0",
                 "env.each/1",
@@ -1827,6 +1923,7 @@ end
                 "list.reject/2",
                 "list.reverse/1",
                 "list.sort/1",
+                "list.sortKeyed/1",
                 "list.sum/1",
                 "list.take/2",
                 "list.uniq/1",
@@ -1897,6 +1994,10 @@ end
                 "range.reverse/1",
                 "range.step/1",
                 "string.at/2",
+                "string.byteSize/1",
+                "string.byteSlice/3",
+                "string.bytes/1",
+                "string.charAtByte/2",
                 "string.chars/1",
                 "string.contains?/2",
                 "string.count/1",
@@ -1916,13 +2017,24 @@ end
                 "string.trimEnd/1",
                 "string.trimStart/1",
                 "string.upperCase/1",
+                "system.die/1",
                 "system.exit/1",
+                "time.localOffset/1",
+                "time.monotonicNanos/0",
+                "time.nowNanos/0",
+                "tuple.items/1",
                 "type.ofValue/1",
                 "type.updateRecord/3",
                 "value.error/1",
             };
             const std::set<std::string> onlyJavaScript{};
-            const std::set<std::string> onlyNative{};
+            // A page has no files.
+            const std::set<std::string> onlyNative{
+                "file.append/2",     "file.changeMode/2", "file.copy/2",  "file.delete/1",
+                "file.directory?/1", "file.exists?/1",    "file.file?/1", "file.read/1",
+                "file.readBytes/1",  "file.rename/2",     "file.size/1",  "file.symlink?/1",
+                "file.write/2",      "file.writeBytes/2",
+            };
             defines(kex::backend::Kind::JavaScript, both, onlyJavaScript);
             defines(kex::backend::Kind::Native, both, onlyNative);
         });
@@ -1985,6 +2097,102 @@ end
             builds("third", "off");
         });
 
+        it("read and write files, natively", []() {
+            if (!has("clang")) {
+                return;
+            }
+            const Folder out;
+            const auto folder = out.path.string();
+            const auto file = out.write("files.kex", R"KEX(using FS
+
+main(args) do
+  let place = args.first.or("")
+  let path = place + "/file.txt"
+  IO.printLine(File.write(path, "héllo\nworld\n"))
+  IO.printLine(File.append(path, "end"))
+  IO.printLine(File.read(path))
+  IO.printLine(File.readLines(path))
+  IO.printLine(File.size(path))
+  IO.printLine([File.exists?(path), File.file?(place), File.directory?(place)])
+  IO.printLine(File.copy(path, path + ".2"))
+  IO.printLine(File.rename(path + ".2", path + ".3"))
+  IO.printLine(File.delete(path + ".3"))
+  IO.printLine(File.delete(path + ".3"))
+  IO.printLine(File.delete(place))
+  IO.printLine(File.read("/nowhere/at/all"))
+  IO.printLine(File.read(place))
+  IO.printLine(File.write("/nowhere/at/all", "x"))
+  IO.printLine(File.writeBytes(path, Binary.fromBytes([97, 255, 98])))
+  IO.printLine(File.read(path))
+  IO.printLine(File.readBytes(path).map { |bytes| bytes.hex })
+  match File.read("/nowhere") do
+    Error(ReadFailed(where, NotFound)) => IO.printLine("no " + where)
+    other => IO.printLine(other)
+  end
+  IO.printLine(File.delete(path))
+end
+)KEX");
+            const auto ran = run(kKex + "-P native " + file + " " + folder);
+            const std::string expected =
+                std::string() + "()\n" + "()\n" + "héllo\n" + "world\n" + "end\n" +
+                "[\"héllo\", \"world\", \"end\"]\n" + "16\n" + "[true, false, true]\n" + "()\n" +
+                "()\n" + "()\n" + "Error(DeleteFailed(\"" + folder + "/file.txt.3\", NotFound))\n" +
+                "Error(DeleteFailed(\"" + folder + "\", IsDirectory))\n" +
+                "Error(ReadFailed(\"/nowhere/at/all\", NotFound))\n" + "Error(ReadFailed(\"" +
+                folder + "\", IsDirectory))\n" +
+                "Error(WriteFailed(\"/nowhere/at/all\", NotFound))\n" + "()\n" +
+                "Error(InvalidUtf8(\"" + folder + "/file.txt\", 1))\n" + "61ff62\n" +
+                "no /nowhere\n" + "()\n";
+            assertEqual(ran.output, expected, "native");
+            const auto browser = run(kKex + "--emit-js -o " + folder + " " + file);
+            assertTrue(browser.status != 0, "--emit-js accepted it");
+            assertTrue(browser.output.find("file.read/1") != std::string::npos, browser.output);
+        });
+
+        it("write styles and find the time zone as the environment says", []() {
+            const Folder out;
+            const auto folder = out.path.string();
+            const auto file = out.write("styled.kex", R"KEX(main do
+  IO.printLine(Console.colorize("red", Console.RED))
+  # A zone without a summer time.
+  IO.printLine(Time.Clock.now().iso.endsWith?("+05:30"))
+end
+)KEX");
+            const std::string setting = "NO_COLOR= FORCE_COLOR= TZ=Asia/Kolkata ";
+            const auto writes = [&](const std::string& command, const std::string& backend) {
+                const std::string zone = "true\n";
+                assertEqual(
+                    run(setting + "KEX_COLORS=1 " + command).output, "\x1b[31mred\x1b[0m\n" + zone,
+                    backend);
+                assertEqual(
+                    run(setting + "KEX_COLORS=0 " + command).output, "red\n" + zone, backend);
+                assertEqual(
+                    run(setting + "KEX_COLORS= " + command).output, "red\n" + zone, backend);
+            };
+            if (has("node")) {
+                assertEqual(run(kKex + "-c -P browser -o " + folder + " " + file).status, 0, "");
+                writes("node " + folder + "/styled.mjs", "JavaScript");
+            }
+            if (has("clang")) {
+                assertEqual(run(kKex + "-c -P native -o " + folder + " " + file).status, 0, "");
+                writes(folder + "/styled", "native");
+            }
+        });
+
+        it("say why they die on standard error", []() {
+            const Folder folder;
+            const auto file = folder.write(
+                "program.kex", "main do\n  IO.printLine(1)\n  die(\"no more\")\nend\n");
+            for (const auto& [tool, through] :
+                 {std::pair{"node", &throughJavaScript}, std::pair{"clang", &throughLlvm}}) {
+                if (has(tool)) {
+                    const auto ran = through(file);
+                    assertEqual(ran.status, 1, tool);
+                    assertEqual(ran.output, std::string("1\nfatal: no more\n"), tool);
+                }
+            }
+        });
+
         it("give main its arguments and the environment", []() {
             const Folder out;
             const auto folder = out.path.string();
@@ -2038,7 +2246,7 @@ end
         it("refuse what they cannot compile, and write nothing", []() {
             refuses("main do\n  IO.printLine(\"a\".graphemeCount)\nend\n", "", "KEXEB-0041");
             refuses("main do\n  IO.printLine(\"a b\".graphemes)\nend\n", "", "graphemes");
-            refuses("main do\n  IO.printLine(\"a\".bytes)\nend\n", "", "bytes");
+            refuses("main do\n  IO.printLine(IO.readLine)\nend\n", "", "io.stdin/0");
             refuses("main do\n  IO.printLine(1 + \"a\")\nend\n", "", "KEXET-");
             refuses("main do\n  IO.printLine(1)\nend\n", "--no-check", "--no-check cannot be used");
         });

@@ -567,7 +567,8 @@ const noOrder = () => fail("values of these types cannot be compared yet");
 
 /** Whether only the runtime of the library knows how to compare it. */
 const isForeign = (value) =>
-  value instanceof Tagged && value.tag !== "Range" && !isChar(value) && !results.has(value.tag) && !shapeOf(value);
+  value instanceof Tagged && value.tag !== "Range" && !isChar(value) && !isTagged(value, "Binary", 1) &&
+  !results.has(value.tag) && !shapeOf(value);
 
 /** An atom is before a value with fields, as Empty is before Node(1). */
 const kindOrder = (value) => (isAtom(value) ? 1 : isAnyTuple(value) ? 2 : fail("values of these types have no order"));
@@ -748,7 +749,7 @@ export function inspect(value) {
     return value.fields.length === 3 ? `(${range}).by(${show(value.fields[2])})` : range;
   }
   if (results.has(value.tag)) return `${value.tag}(${inspectAll(value.fields)})`;
-  if (!shape) return unknown();
+  if (!shape) return isTagged(value, "Binary", 1) ? binary_render(value) : unknown();
   if (shape.fields === null) return `${shape.name}(${inspectAll(value.fields)})`;
   const fields = shape.fields.map((name, i) => `${name}: ${inspect(value.fields[i])}`);
   return `${shape.name} { ${fields.join(", ")} }`;
@@ -1041,6 +1042,13 @@ export function list_get_3(list, index, otherwise) {
 
 // intrinsic list.sort/1
 export const list_sort = (list) => listOf(elementsOf(list).sort(order));
+
+// intrinsic list.sortKeyed/1
+/** Pairs of a key and an element, in the order of the keys. */
+export const list_sortKeyed = (pairs) => listOf(elementsOf(pairs).sort((a, b) => order(a[0], b[0])));
+
+// intrinsic tuple.items/1
+export const tuple_items = (value) => (Array.isArray(value) ? listOf(value) : isList(value) ? value : nil);
 
 // intrinsic list.uniq/1
 export function list_uniq(list) {
@@ -1503,6 +1511,120 @@ export const number_lte = (a, b, _site) => atMost(a, b);
 // intrinsic number.gte/3
 export const number_gte = (a, b, _site) => atLeast(a, b);
 
+// ── Bytes ───────────────────────────────────────────────────────────────────
+
+/** A text's UTF-8, kept for the last one: a parser asks for one text again and again. */
+let encoded = { text: "", bytes: new Uint8Array() };
+
+function bytesOf(text) {
+  if (encoded.text !== text) encoded = { text, bytes: new TextEncoder().encode(text) };
+  return encoded.bytes;
+}
+
+/** Whether each character of the text is one byte. */
+const isOneByteEach = (text) => bytesOf(text).length === text.length;
+
+// intrinsic string.byteSize/1
+export const string_byteSize = (string) => (typeof string === "string" ? bytesOf(string).length : 0);
+
+// intrinsic string.bytes/1
+export const string_bytes = (string) => (typeof string === "string" ? listOf([...bytesOf(string)]) : nil);
+
+/** The text of `count` bytes from the one at `from`. */
+function textAt(string, from, count) {
+  return isOneByteEach(string)
+    ? string.slice(from, from + count)
+    : new TextDecoder("utf-8", { ignoreBOM: true }).decode(bytesOf(string).subarray(from, from + count));
+}
+
+// intrinsic string.byteSlice/3
+export function string_byteSlice(string, from, count) {
+  if (typeof string !== "string" || !isInteger(from) || !isInteger(count)) return "";
+  const start = Math.min(Math.max(Number(from), 0), bytesOf(string).length);
+  return textAt(string, start, Math.max(Number(count), 0));
+}
+
+// intrinsic string.charAtByte/2
+export function string_charAtByte(string, at) {
+  if (typeof string !== "string" || typeof at !== "number") return atom("None");
+  const first = bytesOf(string)[at];
+  // None past the end, and none in the middle of a character.
+  if (first === undefined || (first & 0xc0) === 0x80) return atom("None");
+  return just(charOf(textAt(string, at, first < 0x80 ? 1 : first < 0xe0 ? 2 : first < 0xf0 ? 3 : 4)));
+}
+
+/** A Binary: a Tagged of a string with one character, below 256, for each byte. */
+const binary = (bytes) => new Tagged("Binary", [bytes]);
+const contentOf = (value) => value.fields[0];
+
+// intrinsic binary.fromBytes/1
+export const binary_fromBytes = (values) =>
+  binary(elementsOf(values).map((byte) => {
+    if (!(typeof byte === "number" && byte >= 0 && byte < 256)) return fail(`${show(byte)} is not a byte`);
+    return String.fromCharCode(byte);
+  }).join(""));
+
+// intrinsic binary.bytes/1
+export const binary_bytes = (value) => listOf(Array.from(contentOf(value), (each) => each.charCodeAt(0)));
+
+// intrinsic binary.length/1
+export const binary_length = (value) => contentOf(value).length;
+
+// intrinsic binary.at/2
+export function binary_at(value, index) {
+  const byte = contentOf(value).charCodeAt(Number(index));
+  return index < 0 || Number.isNaN(byte) ? atom("None") : just(byte);
+}
+
+// intrinsic binary.take/2
+export const binary_take = (value, count) => binary(contentOf(value).slice(0, Math.max(Number(count), 0)));
+
+// intrinsic binary.drop/2
+export const binary_drop = (value, count) => binary(contentOf(value).slice(Math.max(Number(count), 0)));
+
+// intrinsic binary.concat/2
+export const binary_concat = (a, b) => binary(contentOf(a) + contentOf(b));
+
+// intrinsic binary.hex/1
+export const binary_hex = (value) =>
+  Array.from(contentOf(value), (each) => each.charCodeAt(0).toString(16).padStart(2, "0")).join("");
+
+// intrinsic binary.fromHex/1
+export function binary_fromHex(text) {
+  if (typeof text !== "string" || !/^([0-9a-f]{2})*$/.test(text)) return atom("None");
+  return just(binary(text.replace(/../g, (pair) => String.fromCharCode(parseInt(pair, 16)))));
+}
+
+// intrinsic binary.base64/1
+export const binary_base64 = (value) => btoa(contentOf(value));
+
+// intrinsic binary.fromBase64/1
+export function binary_fromBase64(text) {
+  if (typeof text !== "string" || !/^[A-Za-z0-9+/]*={0,2}$/.test(text) || text.length % 4 !== 0) return atom("None");
+  const bytes = atob(text);
+  // Bits left over at its end are to be zero.
+  return btoa(bytes) === text ? just(binary(bytes)) : atom("None");
+}
+
+// intrinsic binary.render/1
+export const binary_render = (value) => `#Binary<${contentOf(value).length} bytes>`;
+
+// ── Time ────────────────────────────────────────────────────────────────────
+
+// intrinsic time.nowNanos/0
+export const time_nowNanos = () => normal(BigInt(Date.now()) * 1000000n);
+
+// intrinsic time.monotonicNanos/0
+export const time_monotonicNanos = () => normal(BigInt(Math.round(performance.now() * 1000)) * 1000n);
+
+// intrinsic time.localOffset/1
+/** Seconds east of UTC at that second; UTC before 1902, as on BEAM. */
+export function time_localOffset(seconds) {
+  if (seconds < -2145916800) return 0;
+  const minutes = new Date(Number(seconds) * 1000).getTimezoneOffset();
+  return Number.isNaN(minutes) ? 0 : Math.round(minutes * -60) + 0;
+}
+
 // ── Conversions ─────────────────────────────────────────────────────────────
 
 /** The digit a character stands for, 99 for one that is none. */
@@ -1608,8 +1730,81 @@ export const kex_inspect = (value, _colors) => inspect(value);
 export const prelude_inspectValue = kex_inspect;
 
 // intrinsic console.enabled?/0
-/** No colors are written yet. */
-export const console_enabled_ = () => false;
+/** Whether styles are written: as the environment says, else to a terminal. A page has neither. */
+export function console_enabled_() {
+  const env = globalThis.process?.env ?? {};
+  if (env.NO_COLOR) return false;
+  if (env.KEX_COLORS === "0" || env.KEX_COLORS === "1") return env.KEX_COLORS === "1";
+  return (env.FORCE_COLOR && env.FORCE_COLOR !== "0") || globalThis.process?.stdout?.isTTY === true;
+}
+
+const styled = (code) => (console_enabled_() ? code : "");
+
+// intrinsic console.Reset/0
+export const console_Reset = () => styled("\x1b[0m");
+
+// intrinsic console.Bold/0
+export const console_Bold = () => styled("\x1b[1m");
+
+// intrinsic console.Dim/0
+export const console_Dim = () => styled("\x1b[2m");
+
+// intrinsic console.Italic/0
+export const console_Italic = () => styled("\x1b[3m");
+
+// intrinsic console.Underline/0
+export const console_Underline = () => styled("\x1b[4m");
+
+// intrinsic console.Blink/0
+export const console_Blink = () => styled("\x1b[5m");
+
+// intrinsic console.Reverse/0
+export const console_Reverse = () => styled("\x1b[7m");
+
+// intrinsic console.Hidden/0
+export const console_Hidden = () => styled("\x1b[8m");
+
+// intrinsic console.Strikethrough/0
+export const console_Strikethrough = () => styled("\x1b[9m");
+
+// intrinsic console.Red/0
+export const console_Red = () => styled("\x1b[31m");
+
+// intrinsic console.Green/0
+export const console_Green = () => styled("\x1b[32m");
+
+// intrinsic console.Yellow/0
+export const console_Yellow = () => styled("\x1b[33m");
+
+// intrinsic console.Blue/0
+export const console_Blue = () => styled("\x1b[34m");
+
+// intrinsic console.Magenta/0
+export const console_Magenta = () => styled("\x1b[35m");
+
+// intrinsic console.Cyan/0
+export const console_Cyan = () => styled("\x1b[36m");
+
+// intrinsic console.White/0
+export const console_White = () => styled("\x1b[37m");
+
+// intrinsic console.Gray/0
+export const console_Gray = () => styled("\x1b[90m");
+
+// intrinsic console.Purple/0
+export const console_Purple = () => styled("\x1b[95m");
+
+// intrinsic console.Clear/0
+export const console_Clear = () => styled("\x1b[2J\x1b[H");
+
+// intrinsic console.Home/0
+export const console_Home = () => styled("\x1b[H");
+
+// intrinsic console.ClearLine/0
+export const console_ClearLine = () => styled("\x1b[2K\r");
+
+// intrinsic console.colorize/2
+export const console_colorize = (text, color) => (console_enabled_() ? color + text + console_Reset() : text);
 
 /** The types of a list's elements, each once: `String | Integer`. */
 function elementTypes(list) {
@@ -1641,6 +1836,7 @@ function typeName(value) {
   switch (value.tag) {
     case "Range": return "Range";
     case "Char": return "Char";
+    case "Binary": return "Binary";
     case "Just": return `Optional<${typeName(value.fields[0])}>`;
     case "Ok": return `Result<${typeName(value.fields[0])}, ?>`;
     case "Error": return `Result<?, ${typeName(value.fields[0])}>`;
@@ -1754,17 +1950,23 @@ export function io_printError(text) {
   return voidValue;
 }
 
-/** What `System.exit` ends a program with: the host is told by `start`. */
+/** What `System.exit` and `die` end a program with: the host is told by `start`. */
 class Exit {
-  /** @param {number} status */
-  constructor(status) {
+  /** @param {number} status @param {string} message */
+  constructor(status, message) {
     this.status = status;
+    this.message = message;
   }
 }
 
 // intrinsic system.exit/1
 export function system_exit(status) {
-  throw new Exit(Number(status));
+  throw new Exit(Number(status), `the program ended with the status ${status}`);
+}
+
+// intrinsic system.die/1
+export function system_die(message) {
+  throw new Exit(1, `fatal: ${show(message)}`);
 }
 
 /** Runs a program's `main`, with its arguments if it takes them; a page gives none. */
@@ -1773,8 +1975,10 @@ export function start(main) {
     main(...(main.length === 1 ? [listOf(globalThis.process?.argv.slice(2) ?? [])] : []));
   } catch (ended) {
     if (!(ended instanceof Exit)) throw ended;
-    if (globalThis.process) process.exitCode = ended.status;
-    else if (ended.status !== 0) fail(`the program ended with the status ${ended.status}`);
+    if (globalThis.process) {
+      if (ended.message.startsWith("fatal: ")) console.error(ended.message);
+      process.exitCode = ended.status;
+    } else if (ended.status !== 0) fail(ended.message);
   } finally {
     if (pending !== "") {
       writeLine(pending);
