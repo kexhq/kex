@@ -1203,6 +1203,119 @@ end
                 "3\n");
         });
 
+        it("call the functions of a stand-in for a capability", []() {
+            programPrints(
+                R"KEX(capability Lamp do
+  foul shine(level: Integer) -> String = "real ${level}"
+  foul name -> String = "the lamp"
+end
+
+record Fake do end
+
+record Counting do
+  prefix: String
+  step: Integer
+end
+
+make Fake, implement: Lamp do
+  foul shine(level: Integer) -> String = "fake ${level}"
+  foul name -> String = "a fake"
+end
+
+make Counting, implement: Lamp do
+  foul shine(level: Integer) -> String = "${@prefix} ${level + @step}"
+  foul name -> String = @prefix
+end
+
+record Canned do
+  prefix: String
+end
+
+make Canned, implement: IO do
+  foul printLine(msg) = ()
+  foul printLine = ()
+  foul print(msg) = ()
+  foul print = ()
+  foul printError(msg) = ()
+  foul printError = ()
+  foul readLine = Ok(Just(@prefix))
+  foul prompt(text, completions) = Ok(Just(@prefix))
+  foul readChar = Ok(Just("c"))
+end
+
+foul describe(level: Integer) -> String = "${Lamp.name}: ${Lamp.shine(level)}"
+
+foul chatty -> Void do
+  IO.printLine("suppressed")
+  IO.printError("suppressed too")
+end
+
+main do
+  IO.printLine(describe(1))
+  with Lamp = Fake {} do
+    IO.printLine(describe(2))
+    with Lamp = Counting { prefix: "counted", step: 10 } do
+      IO.printLine(describe(3))
+    end
+    IO.printLine(describe(4))
+  end
+  IO.printLine(describe(5))
+  with IO = Canned { prefix: "line" } do
+    chatty
+    IO.printLine("nor this")
+  end
+  IO.printLine("after")
+end
+)KEX",
+                "the lamp: real 1\n"
+                "a fake: fake 2\n"
+                "counted: counted 13\n"
+                "a fake: fake 4\n"
+                "the lamp: real 5\n"
+                "after\n");
+        });
+
+        it("find the function of a type that a trait asks for", []() {
+            programPrints(
+                R"KEX(trait Titled do
+  title : String
+end
+
+record Book do
+  name: String
+end
+
+record Hook do
+  title: String -> String
+end
+
+make Book, implement: Titled do
+  let title = "book ${@name}"
+end
+
+make Integer, implement: Titled do
+  let title = "number ${this}"
+end
+
+let shown(items: [Titled]) -> [String] = items.map(&.title)
+let one(item: Titled) -> String = item.title
+
+main do
+  IO.printLine(shown([Book { name: "a" }, Book { name: "b" }]))
+  IO.printLine(one(Book { name: "c" }))
+  IO.printLine(one(4))
+  IO.printLine([1, 2].map(&.title))
+  let hook = Hook { title: { |x| "hooked ${x}" } }
+  IO.printLine(hook.title("d"))
+end
+)KEX",
+                "[\"book a\", \"book b\"]\n"
+                "book c\n"
+                "number 4\n"
+                "[\"number 1\", \"number 2\"]\n"
+                "hooked d\n");
+        });
+
         it("write a Float with the fewest digits that say it", []() {
             programPrints(
                 R"KEX(let twice(x: Float) -> Float = x * 2.0

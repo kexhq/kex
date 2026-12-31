@@ -663,16 +663,17 @@ struct ValueShape {
     // `Light` and `On`, whatever module declares them.
     std::string type;
     std::string shown;
+    // The type's name with its module's, as the names of its functions have it.
+    std::string owner;
     // A record's, in order; a constructor's have no names.
     std::optional<std::vector<std::string>> fields;
-    // A function of the type's own that the runtime calls, and the modules it
-    // may be in.
+    // A function of the type's own, and the modules it may be in.
     struct Function {
         std::string name;
         std::vector<std::string> modules;
     };
-    std::optional<Function> showValue;
-    std::optional<Function> compare;
+    // By the name they are written with.
+    std::map<std::string, Function> functions;
 };
 
 struct Module {
