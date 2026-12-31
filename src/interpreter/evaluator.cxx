@@ -7081,12 +7081,10 @@ auto Evaluator::passes(
     switch (test.kind) {
         case Kind::Any: return true;
         case Kind::Named: {
-            // A record is of the type the name means, not of any whose name
-            // ends alike (`Alpha.Conn`, `Beta.Conn`).
-            if (const auto* record = std::get_if<RecordValue>(&value->data)) {
-                return record->typeName == test.name;
-            }
-            if (const auto declared = declaredTypeName(value); !declared.empty()) {
+            // A value is of the type the name means, not of any whose name
+            // ends alike (`Alpha.Conn`, `Beta.Conn`). A name that is only as
+            // written, `Conn`, is matched as one below.
+            if (const auto declared = declaredTypeName(value); !declared.empty() && test.settled) {
                 return declared == test.name;
             }
             ast::TypeName name;

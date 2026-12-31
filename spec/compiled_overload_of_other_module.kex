@@ -1,0 +1,14 @@
+# A module that compile-time code loads picks an overload by a type of a module
+# it uses in turn, as it does when the program runs. The type was known to the
+# compile-time run by its written name only, which is no value's own: "no
+# matching clause".
+using Gears.Shop
+
+compiled do
+  let FOLDED = everything
+end
+
+main do
+  IO.printLine(FOLDED)
+  IO.printLine(FOLDED == everything)
+end

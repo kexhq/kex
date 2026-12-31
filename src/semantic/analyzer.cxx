@@ -123,9 +123,7 @@ auto Analyzer::analyze(const ast::Program& program) -> bool {
     enrichEffectsFromResolvedCalls(program);
     recordPureBlocks(program);
 
-    return std::none_of(m_diagnostics.begin(), m_diagnostics.end(), [](const Diagnostic& d) {
-        return d.level == Diagnostic::Level::Error;
-    });
+    return !hasErrors(m_diagnostics);
 }
 
 auto Analyzer::diagnostics() const -> const std::vector<Diagnostic>& {

@@ -15,6 +15,8 @@ struct ValueTestQuestions {
     std::function<bool(const TypePtr&)> isTrait;
     // Whether the type of this identity is a module's.
     std::function<bool(const std::string&)> inModule;
+    // Whether a type's name is surely its identity.
+    std::function<bool(const std::string&)> settled;
 };
 
 // The test a value of `type` passes.
