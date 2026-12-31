@@ -2,21 +2,6 @@
 
 namespace kex::semantic {
 
-auto TypeChecker::deferIfPending(const TypePtr& actual, const TypePtr& expected, SourceLocation loc)
-    -> bool {
-    const auto* pending = std::get_if<TypeVar>(&resolve(actual)->kind);
-    if (!pending || !m_pendingResultVars.count(pending->id)) {
-        return false;
-    }
-    m_pendingChecks[pending->id].push_back([this, expected, loc](const TypePtr& answered) {
-        const auto resolved = resolve(answered);
-        if (!isUndetermined(resolved) && !argMatchesParam(resolved, resolve(expected))) {
-            typeMismatch(loc, resolve(expected), resolved);
-        }
-    });
-    return true;
-}
-
 auto TypeChecker::answerPending(int id, const TypePtr& answer) -> void {
     m_pendingResultVars.erase(id);
     unifyVar(id, answer);
