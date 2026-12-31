@@ -168,11 +168,15 @@ auto usageText(const char* progName) -> std::string {
          << "                    each input is compiled\n"
          << "  -U, --using <M>   Enter `using M` first, in the REPL or for -e\n"
          << "                    (repeatable): `kex -U FS -e '...'`\n"
+         << "  -P, --platform <name>\n"
+            "                    Where the program is to run, for -c and -r: `beam`, the\n"
+            "                    default, or, experimental, `native` (an executable, made\n"
+            "                    with clang) or `browser` (JavaScript, for -c only)\n"
          << "  -E, --emit-core   Emit Core Erlang (.core) — does not invoke erlc\n"
          << "      --emit-js     Experimental: emit the whole program as JavaScript\n"
             "                    (.mjs), with its runtime beside it\n"
          << "      --emit-llvm   Experimental: emit the whole program as LLVM IR (.ll),\n"
-            "                    with its runtime (.c) beside it, for clang\n"
+            "                    with its runtime (.cxx) beside it, for clang\n"
          << "      --emit-ast    Emit the parsed Kex AST as ETF\n"
          << "      --ast-locations With --emit-ast: wrap every expression in its\n"
             "                    location (Kex.AST.parseLocated)\n"
@@ -453,7 +457,7 @@ auto printCompletions(const std::string& prefix, const char* file) -> int {
 
 // kex's short options, those followed by `:` taking a value. The leading `+`:
 // see parseCommandLine.
-constexpr const char* kShortOptions = "+rnlcCiRjspqEe:U:thvK:o:D:";
+constexpr const char* kShortOptions = "+rnlcCiRjspqEe:U:thvK:o:D:P:";
 
 // The command line a crash report shows (kexhq/kex#1246): its link opens a
 // public issue form, and the URL lands in browser history before anyone reads
@@ -495,6 +499,43 @@ auto reportedCommandLine(int argc, char* argv[], int firstOperand) -> std::strin
     return line;
 }
 
+// Turns `--platform` into the mode that builds for it, once every option is
+// read: `-P native -c` and `-c -P native` are the same. What is wrong with it,
+// if anything.
+auto choosePlatform(Options& options, bool hasFile) -> std::optional<std::string> {
+    const auto& platform = options.platform;
+    if (platform.empty()) {
+        return std::nullopt;
+    }
+    if (platform != "beam" && platform != "browser" && platform != "native") {
+        return "no platform is called `" + platform + "`: it is `beam`, `browser` or `native`";
+    }
+    if (options.walkerRequested) {
+        return "-R runs on the interpreter, which is no --platform";
+    }
+    if (platform == "beam") {
+        return std::nullopt;
+    }
+    if (options.mode == Mode::Unset && hasFile) {
+        options.mode = Mode::Compile;
+        options.compileRun = true;
+    }
+    if (options.mode != Mode::Compile || !hasFile) {
+        return "--platform " + platform + " compiles a file: use it with -c" +
+               (platform == "native" ? " or -r" : "");
+    }
+    const bool native = platform == "native";
+    if (!native && options.compileRun) {
+        return "kex cannot run a program for the browser: compile it with -c, and load it in a "
+               "page";
+    }
+    options.mode = Mode::EmitProgram;
+    options.backend = &kex::backend::backendFor(
+        native ? kex::backend::Kind::Native : kex::backend::Kind::JavaScript);
+    options.buildsExecutable = native;
+    return std::nullopt;
+}
+
 auto parseCommandLine(int argc, char* argv[]) -> Options {
     Options options;
     static struct option longOptions[] = {
@@ -521,6 +562,7 @@ auto parseCommandLine(int argc, char* argv[]) -> Options {
         {"print-after-all", no_argument, nullptr, Option::PrintAfterAll},
         {"time-passes", no_argument, nullptr, Option::TimePasses},
         {"print-pipeline-passes", no_argument, nullptr, Option::PrintPipelinePasses},
+        {"platform", required_argument, nullptr, 'P'},
         {"emit-core", no_argument, nullptr, 'E'},
         {"emit-js", no_argument, nullptr, Option::EmitJs},
         {"emit-llvm", no_argument, nullptr, Option::EmitLlvm},
@@ -775,6 +817,7 @@ auto parseCommandLine(int argc, char* argv[]) -> Options {
                 options.mode = Mode::Check;
                 break;
             case 't': options.dumpTypes = true; break;
+            case 'P': options.platform = optarg; break;
             case 'E': options.mode = Mode::EmitCore; break;
             case 'e': options.evalCode.emplace_back(optarg); break;
             case 'U': options.usingModules.emplace_back(optarg); break;
@@ -849,6 +892,12 @@ auto parseCommandLine(int argc, char* argv[]) -> Options {
     // `--features` checks only; -R just names the backend it reports.
     if (options.featuresMode) {
         options.mode = Mode::Check;
+    }
+
+    if (const auto problem = choosePlatform(options, optind < argc)) {
+        std::cerr << "error: " << *problem << "\n";
+        options.exitNow = 2;
+        return options;
     }
 
     // No mode flag: BEAM. A file runs on the BEAM, and no file opens the BEAM
@@ -1274,7 +1323,8 @@ int main(int argc, char* argv[]) {
     }
     if (emitsOtherBackend(options.mode) && options.skipCheck) {
         // They store a value by the type the checker gave it.
-        std::cerr << "error: --no-check cannot be used with --emit-js or --emit-llvm\n";
+        std::cerr << "error: --no-check cannot be used with --emit-js, --emit-llvm, or a"
+                     " --platform other than beam\n";
         return 2;
     }
     if (options.printPipelinePasses) {
@@ -1335,7 +1385,8 @@ int main(int argc, char* argv[]) {
     // A persistent `kex -c` build shows its steps; a run shows them on request,
     // since its stderr is the program's own.
     buildProgress.enabled =
-        !quietBuild && (progressRequested || (mode == Mode::Compile && !compileRun));
+        !quietBuild &&
+        (progressRequested || ((mode == Mode::Compile || options.buildsExecutable) && !compileRun));
 
 #ifndef __EMSCRIPTEN__
     // The BEAM runtime is a child process, so carry the CLI color choice over

@@ -50,6 +50,10 @@ struct Options {
     Mode mode = Mode::Unset;
     // Of Mode::EmitProgram.
     const kex::backend::Backend* backend = nullptr;
+    // `--platform`, as given: where the program is to run.
+    std::string platform;
+    // `-P native`: what the backend writes is compiled to an executable.
+    bool buildsExecutable = false;
     bool skipCheck = false;
     bool dumpTypes = false;
     bool jsonOutput = false;

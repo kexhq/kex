@@ -19,6 +19,7 @@
 #include "dependencies.hxx"
 #include "build_support.hxx"
 #include "compile.hxx"
+#include "native_build.hxx"
 #include <memory>
 #include <set>
 #include <future>
@@ -859,6 +860,25 @@ auto compileToBeam(
         std::stable_partition(modules.begin(), modules.end(), [&](const auto& module) {
             return module.moduleName == "kex_" + stem;
         });
+    }
+
+    if (options.buildsExecutable) {
+        const auto executable = (std::filesystem::path(options.outputDir) / stem).string();
+        buildProgress.step("Compiling", kex::color::blue, shownPath(executable));
+        if (!kex::driver::buildExecutable(modules, executable)) {
+            return abandon();
+        }
+        if (!compileRun) {
+            buildProgress.finished(shownPath(executable));
+            return 0;
+        }
+        kex::process::Command command{executable};
+        command.insert(command.end(), scriptArgs.begin(), scriptArgs.end());
+        const int status = kex::process::exitStatusOf(kex::process::runCommand(command));
+        if (!output.temporary.empty()) {
+            std::filesystem::remove_all(output.temporary);
+        }
+        return status;
     }
 
     std::vector<std::string> corePaths;
