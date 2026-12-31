@@ -116,12 +116,12 @@ private:
             const auto own = [&](const std::string& name, int arity) {
                 return name.empty() ? "null" : m_functions.at(this->key(name, arity));
             };
-            out +=
-                "  [" +
-                joined(
-                    {quoted(key.first), std::to_string(key.second), quoted(made.shape->type),
-                     quoted(made.shape->shown), fields, own(made.show, 1), own(made.compare, 2)}) +
-                "],\n";
+            out += "  [" +
+                   joined(
+                       {quoted(key.first), std::to_string(key.second), quoted(made.shape->type),
+                        quoted(made.shape->owner), quoted(made.shape->shown), fields,
+                        own(made.show, 1), own(made.compare, 2)}) +
+                   "],\n";
         }
         return out + "]);\n";
     }

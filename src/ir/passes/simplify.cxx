@@ -2455,6 +2455,15 @@ auto inlinableFunctions(const Module& mod) -> std::vector<FunDef> {
     return out;
 }
 
+auto everyFunction(const Module& mod) -> std::vector<FunDef> {
+    std::vector<FunDef> out;
+    out.reserve(mod.functions.size());
+    for (const auto& fn : mod.functions) {
+        out.push_back(tableCopy(fn));
+    }
+    return out;
+}
+
 auto copyableFunctions(const Module& mod) -> std::vector<FunDef> {
     std::vector<FunDef> out;
     for (const auto& [_, fn] : inlinableIndex(mod)) {
