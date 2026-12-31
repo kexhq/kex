@@ -12,13 +12,14 @@
 //   a record, a constructor with fields                a Tagged
 //   a tuple            an array
 //   a list             Cons cells, ended by `nil`
+//   a map              a tree of MapNodes, ended by `emptyMap`
 //   a function         a function
 //
 // A line `// intrinsic name/arity` says that the function below it implements
 // that intrinsic; the compiler reads them, and refuses a program that needs
 // another.
 
-/** @typedef {number | bigint | Float | string | boolean | Atom | Tagged | Cons | Value[] | Function} Value */
+/** @typedef {number | bigint | Float | string | boolean | Atom | Tagged | Cons | MapNode | Value[] | Function} Value */
 
 export class Atom {
   /** @param {string} name */
@@ -47,6 +48,18 @@ export class Cons {
   constructor(head, tail) {
     this.head = head;
     this.tail = tail;
+  }
+}
+
+/** An entry of a map, with those before it on its left and those after on its right. */
+class MapNode {
+  /** @param {Value} key @param {Value} value @param {MapNode | Atom} left @param {MapNode | Atom} right */
+  constructor(key, value, left, right) {
+    this.key = key;
+    this.value = value;
+    this.left = left;
+    this.right = right;
+    this.size = sizeOf(left) + sizeOf(right) + 1;
   }
 }
 
@@ -121,6 +134,9 @@ export const isTuple = (value, count) => Array.isArray(value) && value.length ==
 export const isCons = (value) => value instanceof Cons;
 
 /** @param {Value} value */
+export const isMap = (value) => value instanceof MapNode || value === emptyMap;
+
+/** @param {Value} value */
 export const isInteger = (value) => typeof value === "number" || typeof value === "bigint";
 
 /** @param {Value} value */
@@ -160,11 +176,23 @@ export function field(value, position) {
   return fail("not a record");
 }
 
-/** @param {Value} callee @param {Value[]} args */
+/**
+ * Calls a function value, which need not take as many arguments as it is given:
+ * one of several parameters takes a tuple of as many apart, or waits for the
+ * rest; one of none ignores them; and what it gives takes those too many.
+ * @param {Value} callee @param {Value[]} args
+ */
 export function apply(callee, ...args) {
   if (typeof callee !== "function") return fail("not a function");
-  if (callee.length !== args.length) return fail("a function called with another number of arguments");
-  return callee(...args);
+  const takes = callee.length;
+  if (takes === args.length) return callee(...args);
+  if (args.length === 1 && isTuple(args[0], takes)) return callee(...args[0]);
+  if (args.length < takes) {
+    const rest = (...more) => callee(...args, ...more);
+    return Object.defineProperty(rest, "length", { value: takes - args.length });
+  }
+  const result = callee(...args.slice(0, takes));
+  return takes === 0 && typeof result !== "function" ? result : apply(result, ...args.slice(takes));
 }
 
 // ── Integers ────────────────────────────────────────────────────────────────
@@ -370,6 +398,9 @@ export function equal(a, b, byValue = false) {
       b = b.tail;
       continue;
     }
+    if (a instanceof MapNode && b instanceof MapNode) {
+      return equal(map_entries(a), map_entries(b), byValue);
+    }
     if (a instanceof Tagged && b instanceof Tagged) {
       return a.tag === b.tag && equal(a.fields, b.fields, byValue);
     }
@@ -481,6 +512,11 @@ function same(a, b) {
       b = b.tail;
       continue;
     }
+    if (a instanceof MapNode && b instanceof MapNode) {
+      if (a.size !== b.size) return false;
+      const others = entriesOf(b);
+      return entriesOf(a).every(({ key, value }, i) => keyOrder(key, others[i].key) === 0 && same(value, others[i].value));
+    }
     const left = a instanceof Tagged ? a.fields : a;
     const right = b instanceof Tagged ? b.fields : b;
     if (!Array.isArray(left) || !Array.isArray(right)) return false;
@@ -553,6 +589,12 @@ const isAtomName = (name) => /^(?!\p{Lu})\p{L}/u.test(name);
 
 const unknown = () => fail("a value of this type cannot be shown yet");
 
+/** A map's key as a program writes it: an atom without the colon. @param {Value} key */
+function inspectKey(key) {
+  const shown = inspect(key);
+  return shown.startsWith(":") ? shown.slice(1) : shown;
+}
+
 /** @param {Value[]} values */
 const inspectAll = (values) => values.map(inspect).join(", ");
 
@@ -574,6 +616,9 @@ export function inspect(value) {
     return `[${inspectAll(elements)}]`;
   }
   if (Array.isArray(value)) return `(${inspectAll(value)})`;
+  if (value instanceof MapNode) {
+    return `{ ${entriesOf(value).map((entry) => `${inspectKey(entry.key)}: ${inspect(entry.value)}`).join(", ")} }`;
+  }
   if (typeof value === "function") return "<function>";
   const shape = shapeOf(value);
   if (value instanceof Atom) {
@@ -626,7 +671,7 @@ export function kex_kind(value) {
   if (isCons(value) || value === nil) return atom("list");
   if (value === atom("None")) return atom("none");
   if (value === voidValue) return atom("other");
-  if (value === emptyMap) return atom("map");
+  if (isMap(value)) return atom("map");
   if (value instanceof Atom) return atom("atom");
   if (isChar(value)) return atom("char");
   if (value instanceof Tagged) return atom(value.tag === "Range" ? "other" : "tuple");
@@ -671,6 +716,19 @@ export function range_items(range) {
     items.push(isChar(first) ? char(at) : at);
   }
   return listOf(items);
+}
+
+// intrinsic range.reverse/1
+/** From the last element there is, which the end need not be. */
+export function range_reverse(range) {
+  const [first, last] = range_bounds(range);
+  if (!isStepped(first, last)) return fail("Float ranges cannot be enumerated");
+  const step = range_step(range);
+  const start = placeOf(first);
+  const steps = div(sub(placeOf(last), start, ""), step, "");
+  if (step > 0 ? placeOf(last) < start : placeOf(last) > start) return range;
+  const end = add(start, mul(steps, step, ""), "");
+  return range_by(range_make(isChar(first) ? char(end) : end, first), neg(step));
 }
 
 // intrinsic range.member/2
@@ -719,20 +777,13 @@ export function list_at(list, index) {
   return rest instanceof Cons ? just(rest.head) : atom("None");
 }
 
-/** A block's result for `item`: one of several parameters takes a tuple apart. */
-function applyItem(block, item) {
-  return Array.isArray(item) && item.length > 1 && block.length === item.length
-    ? block(...item)
-    : apply(block, item);
-}
-
 /** Whether it counts as true. */
 const isTruthy = (value) => value !== false && value !== atom("None") && value !== voidValue;
 
 // intrinsic list.find/2
 export function list_find(list, block) {
   for (let rest = asList(list); rest instanceof Cons; rest = rest.tail) {
-    if (isTruthy(applyItem(block, rest.head))) return just(rest.head);
+    if (isTruthy(apply(block, rest.head))) return just(rest.head);
   }
   return atom("None");
 }
@@ -761,10 +812,10 @@ export const list_max = (list) => best(list, itself, isGreater);
 export const list_min = (list) => best(list, itself, isLess);
 
 // intrinsic list.maxBy/2
-export const list_maxBy = (list, block) => best(list, (item) => applyItem(block, item), isGreater);
+export const list_maxBy = (list, block) => best(list, (item) => apply(block, item), isGreater);
 
 // intrinsic list.minBy/2
-export const list_minBy = (list, block) => best(list, (item) => applyItem(block, item), isLess);
+export const list_minBy = (list, block) => best(list, (item) => apply(block, item), isLess);
 
 // intrinsic list.first/1
 export const list_first = (list) => (list instanceof Cons ? just(list.head) : atom("None"));
@@ -804,18 +855,18 @@ export function list_drop(list, count) {
 export const list_sum = (list) => elementsOf(list).reduce((sum, element) => add(sum, element, ""), 0);
 
 // intrinsic list.map/2
-export const list_map = (list, block) => listOf(elementsOf(list).map((item) => applyItem(block, item)));
+export const list_map = (list, block) => listOf(elementsOf(list).map((item) => apply(block, item)));
 
 // intrinsic list.flatMap/2
 export const list_flatMap = (list, block) =>
-  listOf(elementsOf(list).flatMap((item) => elementsOf(applyItem(block, item))));
+  listOf(elementsOf(list).flatMap((item) => elementsOf(apply(block, item))));
 
 // intrinsic list.foldLeft/3
 export const list_foldLeft = (list, first, block) =>
   elementsOf(list).reduce((value, item) => apply(block, value, item), first);
 
 /** Whether a block holds for an item. */
-const holds = (block) => (item) => isTruthy(applyItem(block, item));
+const holds = (block) => (item) => isTruthy(apply(block, item));
 
 // intrinsic list.filter/2
 export const list_filter = (list, block) => listOf(elementsOf(list).filter(holds(block)));
@@ -851,6 +902,244 @@ export const list_join_1 = (list) => list_join_2(list, "");
 
 // intrinsic list.join/2
 export const list_join_2 = (list, between) => elementsOf(list).map(show).join(show(between));
+
+// intrinsic list.count/2
+export const list_count = (list, block) => elementsOf(list).filter(holds(block)).length;
+
+// intrinsic list.each/2
+export function list_each(list, block) {
+  for (let rest = asList(list); rest instanceof Cons; rest = rest.tail) apply(block, rest.head);
+  return voidValue;
+}
+
+// intrinsic list.flatten/1
+export const list_flatten = (list) => listOf(elementsOf(list).flatMap(elementsOf));
+
+// intrinsic list.get/2
+export const list_get_2 = list_at;
+
+// intrinsic list.get/3
+export function list_get_3(list, index, otherwise) {
+  const found = list_at(list, index);
+  return found instanceof Tagged ? found.fields[0] : otherwise;
+}
+
+// intrinsic list.sort/1
+export const list_sort = (list) => listOf(elementsOf(list).sort(order));
+
+// intrinsic list.uniq/1
+export function list_uniq(list) {
+  const elements = elementsOf(list);
+  if (elements.some(ordersItself)) {
+    return listOf(elements.filter((item, i) => !elements.slice(0, i).some((kept) => same(kept, item))));
+  }
+  let seen = emptyMap;
+  return listOf(elements.filter((item) => {
+    if (find(seen, item)) return false;
+    seen = map_put(seen, item, true);
+    return true;
+  }));
+}
+
+/** Whether its type, or that of something in it, says how it compares. */
+function ordersItself(value) {
+  if (shapeOf(value)?.compare) return true;
+  if (value instanceof Cons) return elementsOf(value).some(ordersItself);
+  if (value instanceof MapNode) return entriesOf(value).some((each) => ordersItself(each.key) || ordersItself(each.value));
+  return isAnyTuple(value) && (value instanceof Tagged ? value.fields : value).some(ordersItself);
+}
+
+// intrinsic list.zip/2
+export function list_zip(list, other) {
+  const others = elementsOf(other);
+  return listOf(elementsOf(list).slice(0, others.length).map((item, i) => [item, others[i]]));
+}
+
+// intrinsic fun.applyItem/2
+export const fun_applyItem = apply;
+
+// ── Maps ────────────────────────────────────────────────────────────────────
+//
+// A tree in the order of its keys, which is Erlang's order of terms: `1` and
+// `1.0` are one key. No side of a node is more than three times the other, so
+// a tree is not deep, and a changed one shares what did not change.
+
+const sizeOf = (map) => (map instanceof MapNode ? map.size : 0);
+
+/** Which sort of key comes first. */
+function keyRank(key) {
+  if (isNumber(key)) return 0;
+  if (isAtom(key)) return 1;
+  if (isTagged(key, "Measure", 3)) return fail("a measure cannot be the key of a map yet");
+  if (isAnyTuple(key)) return 2;
+  if (isMap(key)) return 3;
+  if (key === nil) return 4;
+  if (key instanceof Cons) return 5;
+  return typeof key === "string" ? 6 : fail("a value of this type cannot be the key of a map");
+}
+
+/** The order of keys, which a type's own `compare` does not change. */
+function keyOrder(a, b) {
+  for (;;) {
+    if (a === b) return 0;
+    if (typeof a === "string" && typeof b === "string") return compareText(a, b);
+    const rank = keyRank(a);
+    if (rank !== keyRank(b)) return rank - keyRank(b);
+    switch (rank) {
+      case 0: return compare(a, b);
+      case 1: return compareText(atomText(a), atomText(b));
+      case 3:
+        if (sizeOf(a) !== sizeOf(b)) return sizeOf(a) - sizeOf(b);
+        return keyOrder(map_keys(a), map_keys(b)) || keyOrder(map_values(a), map_values(b));
+      case 5: {
+        const first = keyOrder(a.head, b.head);
+        if (first !== 0) return first;
+        a = a.tail;
+        b = b.tail;
+        continue;
+      }
+      default: {
+        const size = tupleSize(a);
+        if (size !== tupleSize(b)) return size - tupleSize(b);
+        for (let i = 1; i <= size; i++) {
+          const part = keyOrder(field(a, i), field(b, i));
+          if (part !== 0) return part;
+        }
+        return 0;
+      }
+    }
+  }
+}
+
+/** A node where one side may have become too large for the other. */
+function balanced(key, value, left, right) {
+  if (sizeOf(left) + sizeOf(right) > 1) {
+    if (sizeOf(right) > 3 * sizeOf(left)) {
+      const { left: inner, right: outer } = right;
+      if (sizeOf(inner) < 2 * sizeOf(outer)) {
+        return new MapNode(right.key, right.value, new MapNode(key, value, left, inner), outer);
+      }
+      return new MapNode(inner.key, inner.value, new MapNode(key, value, left, inner.left),
+        new MapNode(right.key, right.value, inner.right, outer));
+    }
+    if (sizeOf(left) > 3 * sizeOf(right)) {
+      const { left: outer, right: inner } = left;
+      if (sizeOf(inner) < 2 * sizeOf(outer)) {
+        return new MapNode(left.key, left.value, outer, new MapNode(key, value, inner, right));
+      }
+      return new MapNode(inner.key, inner.value, new MapNode(left.key, left.value, outer, inner.left),
+        new MapNode(key, value, inner.right, right));
+    }
+  }
+  return new MapNode(key, value, left, right);
+}
+
+/** The node of a key, or undefined. @returns {MapNode | undefined} */
+function find(map, key) {
+  let at = map;
+  while (at instanceof MapNode) {
+    const against = keyOrder(key, at.key);
+    if (against === 0) return at;
+    at = against < 0 ? at.left : at.right;
+  }
+  return undefined;
+}
+
+/** The nodes of a map, in order. @returns {MapNode[]} */
+function entriesOf(map) {
+  if (!isMap(map)) return fail("the entries of a value that is not a map");
+  const entries = [];
+  const walk = (node) => {
+    if (!(node instanceof MapNode)) return;
+    walk(node.left);
+    entries.push(node);
+    walk(node.right);
+  };
+  walk(map);
+  return entries;
+}
+
+// intrinsic map.put/3
+/** A key that is there stays as it was written. */
+export function map_put(map, key, value) {
+  if (!(map instanceof MapNode)) return new MapNode(key, value, emptyMap, emptyMap);
+  const against = keyOrder(key, map.key);
+  if (against === 0) return new MapNode(map.key, value, map.left, map.right);
+  return against < 0
+    ? balanced(map.key, map.value, map_put(map.left, key, value), map.right)
+    : balanced(map.key, map.value, map.left, map_put(map.right, key, value));
+}
+
+/** Two sides without what was between them. */
+function joined(left, right) {
+  if (left === emptyMap) return right;
+  if (right === emptyMap) return left;
+  let first = right;
+  while (first.left instanceof MapNode) first = first.left;
+  return balanced(first.key, first.value, left, map_delete(right, first.key));
+}
+
+// intrinsic map.delete/2
+export function map_delete(map, key) {
+  if (!(map instanceof MapNode)) return emptyMap;
+  const against = keyOrder(key, map.key);
+  if (against === 0) return joined(map.left, map.right);
+  return against < 0
+    ? balanced(map.key, map.value, map_delete(map.left, key), map.right)
+    : balanced(map.key, map.value, map.left, map_delete(map.right, key));
+}
+
+// intrinsic map.get/2
+export function map_get(map, key) {
+  const found = find(map, key);
+  return found ? just(found.value) : atom("None");
+}
+
+// intrinsic map.getWithDefault/3
+export function map_getWithDefault(map, key, otherwise) {
+  const found = find(map, key);
+  return found ? found.value : otherwise;
+}
+
+// intrinsic map.has?/2
+export const map_has_ = (map, key) => find(map, key) !== undefined;
+
+// intrinsic map.count/1
+export const map_count = sizeOf;
+
+// intrinsic map.keys/1
+export const map_keys = (map) => listOf(entriesOf(map).map((entry) => entry.key));
+
+// intrinsic map.values/1
+export const map_values = (map) => listOf(entriesOf(map).map((entry) => entry.value));
+
+// intrinsic map.entries/1
+export const map_entries = (map) => listOf(entriesOf(map).map((entry) => [entry.key, entry.value]));
+
+// intrinsic map.fromEntries/1
+export const map_fromEntries = (entries) =>
+  elementsOf(entries).reduce((map, [key, value]) => map_put(map, key, value), emptyMap);
+
+// intrinsic map.merge/2
+export const map_merge = (map, other) =>
+  entriesOf(other).reduce((merged, entry) => map_put(merged, entry.key, entry.value), map);
+
+// What the compiler reads and writes maps with itself, the key first.
+
+// intrinsic maps.from_list/1
+export const maps_from_list = map_fromEntries;
+
+// intrinsic maps.is_key/2
+export const maps_is_key = (key, map) => map_has_(map, key);
+
+// intrinsic maps.get/2
+export const maps_get_2 = (key, map) => find(map, key)?.value ?? fail("a key that a map does not have");
+
+// intrinsic maps.get/3
+export const maps_get_3 = (key, map, otherwise) => map_getWithDefault(map, key, otherwise);
+
+// intrinsic maps.put/3
+export const maps_put = (key, value, map) => map_put(map, key, value);
 
 // ── Strings ─────────────────────────────────────────────────────────────────
 
@@ -1046,6 +1335,14 @@ export function type_updateRecord(record, name, value) {
   return new Tagged(record.tag, record.fields.map((each, i) => (i === at ? value : each)));
 }
 
+// intrinsic io.call_field_or_fail/5
+/** A function that a field of a record holds, called as a function of it. */
+export function io_call_field_or_fail(record, name, args, site, _context) {
+  const at = shapeOf(record)?.fields?.indexOf(name) ?? -1;
+  if (at >= 0 && typeof record.fields[at] === "function") return apply(record.fields[at], ...elementsOf(args));
+  return failAt(site, `the function ${name} of a value of the type ${typeName(record)} cannot be found yet`);
+}
+
 // ── For any type ────────────────────────────────────────────────────────────
 //
 // Library functions that find the one for the type of their argument, and so
@@ -1117,6 +1414,7 @@ export const prelude_take = (value, count) =>
 
 // intrinsic prelude.items/1
 export function prelude_items(value) {
+  if (isMap(value)) return map_entries(value);
   if (isTagged(value, "Range", 2) || isTagged(value, "Range", 3)) return range_items(value);
   return fail("the items of a value of this type cannot be listed yet");
 }
@@ -1176,7 +1474,7 @@ function typeName(value) {
   if (Array.isArray(value)) return "Tuple";
   if (isList(value)) return `[${elementTypes(value)}]`;
   if (value === voidValue) return "Void";
-  if (value === emptyMap) return "Map";
+  if (isMap(value)) return "Map";
   if (value === atom("None")) return "Optional";
   const shape = shapeOf(value);
   if (shape) return shape.type;

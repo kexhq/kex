@@ -1035,6 +1035,174 @@ end
                 "true\n");
         });
 
+        it("keep maps in the order of their keys", []() {
+            programPrints(
+                R"KEX(record Point do
+  x : Integer
+  y : Integer
+end
+type Light = On | Off | Dim(Integer)
+main do
+  let scores = { bob: 72, alice: 95, carol: 88 }
+  IO.printLine(scores)
+  IO.printLine(scores.count)
+  IO.printLine(scores.keys)
+  IO.printLine(scores.values)
+  IO.printLine(scores.entries)
+  IO.printLine(scores.get(:bob))
+  IO.printLine(scores.get(:dave))
+  IO.printLine(scores.get(:dave, 1))
+  IO.printLine(scores.has?(:bob))
+  IO.printLine(scores.put(:dave, 1).put(:bob, 2))
+  IO.printLine(scores.delete(:bob).delete(:zed))
+  IO.printLine(scores)
+  IO.printLine(scores.mapValues { |v| v + 1 })
+  IO.printLine({ "b": 1, "a": 2 }.mapKeys { |k| k.upperCase })
+  IO.printLine(scores.map { |k, v| "${k}${v}" })
+  IO.printLine(scores.filter { |_, v| v > 80 })
+  IO.printLine(scores.reject { |_, v| v > 80 })
+  IO.printLine(scores.merge({ bob: 1, eve: 2 }))
+  IO.printLine(scores.any? { |_, v| v > 90 })
+  IO.printLine(scores.all? { |_, v| v > 90 })
+  IO.printLine(scores.count { |_, v| v > 80 })
+  IO.printLine(scores.find { |_, v| v > 80 })
+  IO.printLine(scores.update(:bob) { |v| v * 2 })
+  scores.each { |k, v| IO.printLine("${k}=${v}") }
+  IO.printLine(scores == { alice: 95, bob: 72, carol: 88 })
+  IO.printLine(scores == { alice: 95, bob: 72, carol: 89 })
+  let numbers = Map.from([(2.0, "two"), (1, "one"), (2, "TWO"), (0.5, "half")])
+  IO.printLine(numbers)
+  IO.printLine(numbers.get(2))
+  IO.printLine(numbers.get(1.0))
+  let points = Map.from([(Point { x: 1, y: 2 }, "p"), (Point { x: 0, y: 9 }, "q")])
+  IO.printLine(points)
+  IO.printLine(points.get(Point { x: 1, y: 2 }))
+  IO.printLine(Map.from([(On, 1), (Dim(2), 2), (Off, 3), (Dim(1), 4)]))
+  IO.printLine(Map.from([([2], 1), ([], 2), ([1, 5], 3)]))
+  IO.printLine(Map.from([('b', 1), ('a', 2)]))
+  IO.printLine(Map.from([((1, "b"), 1), ((1, "a"), 2)]))
+  IO.printLine(Map.from([(true, 1), (false, 2)]))
+  IO.printLine(Map.from([(Just(1), 1), (None, 2)]))
+  let empty = Map.from([("a", 1)]).delete("a")
+  IO.printLine(empty)
+  IO.printLine(empty.empty?)
+  IO.printLine(empty == {})
+  let many = (1..1000).items.reduce({}) { |m, i| m.put((i * 7919).modulo(1009), i) }
+  IO.printLine(many.count)
+  IO.printLine(many.keys.sum)
+  IO.printLine(many.keys == many.keys.sort)
+  IO.printLine((1..990).items.reduce(many) { |m, i| m.delete(i) }.keys)
+  IO.printLine({ nested: { "a b": [1] } })
+  IO.printLine([3, 1, 2].sort)
+  IO.printLine(["b", "a"].sort)
+  IO.printLine([3, 1, 3, 1.0].uniq)
+  IO.printLine([1, 2, 3].count { |x| x > 1 })
+  IO.printLine([1, 2, 3].zip(["a", "b"]))
+  IO.printLine([[1], [2, 3]].flatten)
+  IO.printLine([1, 2].get(5, 0))
+  [1, 2].each { |x| IO.printLine(x) }
+  IO.printLine((1..4).reverse.items)
+  IO.printLine((1..10).by(4).reverse)
+  var counts = { "a": 1 }
+  counts.put!("b", 2)
+  IO.printLine(counts)
+end
+)KEX",
+                "{ alice: 95, bob: 72, carol: 88 }\n"
+                "3\n"
+                "[:alice, :bob, :carol]\n"
+                "[95, 72, 88]\n"
+                "[(:alice, 95), (:bob, 72), (:carol, 88)]\n"
+                "72\n"
+                "\n"
+                "1\n"
+                "true\n"
+                "{ alice: 95, bob: 2, carol: 88, dave: 1 }\n"
+                "{ alice: 95, carol: 88 }\n"
+                "{ alice: 95, bob: 72, carol: 88 }\n"
+                "{ alice: 96, bob: 73, carol: 89 }\n"
+                "{ \"A\": 2, \"B\": 1 }\n"
+                "[\":alice95\", \":bob72\", \":carol88\"]\n"
+                "{ alice: 95, carol: 88 }\n"
+                "{ bob: 72 }\n"
+                "{ alice: 95, bob: 1, carol: 88, eve: 2 }\n"
+                "true\n"
+                "false\n"
+                "2\n"
+                "(:alice, 95)\n"
+                "{ alice: 95, bob: 144, carol: 88 }\n"
+                ":alice=95\n"
+                ":bob=72\n"
+                ":carol=88\n"
+                "true\n"
+                "false\n"
+                "{ 0.5: \"half\", 1: \"one\", 2.0: \"TWO\" }\n"
+                "TWO\n"
+                "one\n"
+                "{ Point { x: 0, y: 9 }: \"q\", Point { x: 1, y: 2 }: \"p\" }\n"
+                "p\n"
+                "{ Off: 3, On: 1, Dim(1): 4, Dim(2): 2 }\n"
+                "{ []: 2, [1, 5]: 3, [2]: 1 }\n"
+                "{ 'a': 2, 'b': 1 }\n"
+                "{ (1, \"a\"): 2, (1, \"b\"): 1 }\n"
+                "{ false: 2, true: 1 }\n"
+                "{ None: 2, Just(1): 1 }\n"
+                "{}\n"
+                "true\n"
+                "true\n"
+                "1000\n"
+                "505046\n"
+                "true\n"
+                "[991, 992, 993, 994, 995, 996, 997, 998, 999, 1000, 1001, 1002, 1003, 1004, 1005, "
+                "1006, 1007, 1008]\n"
+                "{ nested: { \"a b\": [1] } }\n"
+                "[1, 2, 3]\n"
+                "[\"a\", \"b\"]\n"
+                "[3, 1]\n"
+                "2\n"
+                "[(1, \"a\"), (2, \"b\")]\n"
+                "[1, 2, 3]\n"
+                "0\n"
+                "1\n"
+                "2\n"
+                "[4, 3, 2, 1]\n"
+                "(9..1).by(-4)\n"
+                "{ \"a\": 1, \"b\": 2 }\n");
+        });
+
+        it("call function values with more or fewer arguments", []() {
+            programPrints(
+                R"KEX(let three(a: Integer, b: Integer, c: Integer) -> Integer = a * 100 + b * 10 + c
+let zero -> Integer = 7
+let again -> Integer = zero
+let twice(f: Integer -> Integer) -> Integer = f(1) + f(2)
+main do
+  IO.printLine(again)
+  let one = ~three(1)
+  IO.printLine(one(2, 3))
+  let two = ~three(1, 2)
+  IO.printLine(two(3))
+  IO.printLine(twice(~three(4, 5)))
+  IO.printLine([(1, 2), (3, 4)].map { |a, b| a * b })
+  IO.printLine([(1, 2, 3)].map { |a, b, c| a + b + c })
+  IO.printLine(Just((1, 2)).map { |a, b| a + b })
+  3.times { IO.print(".") }
+  IO.printLine("")
+  let add = { |a: Integer| { |b: Integer| a + b } }
+  IO.printLine(add(1)(2))
+end
+)KEX",
+                "7\n"
+                "123\n"
+                "123\n"
+                "903\n"
+                "[2, 12]\n"
+                "[6]\n"
+                "3\n"
+                "...\n"
+                "3\n");
+        });
+
         it("write a Float with the fewest digits that say it", []() {
             programPrints(
                 R"KEX(let twice(x: Float) -> Float = x * 2.0
@@ -1279,9 +1447,11 @@ end
                 "char.is_space/1",
                 "char.is_upper/1",
                 "console.enabled?/0",
+                "fun.applyItem/2",
                 "fun.patternMismatch/2",
                 "integer.modulo/2",
                 "integer.text/1",
+                "io.call_field_or_fail/5",
                 "io.inspectRendered/2",
                 "io.inspect_plain/1",
                 "io.print/1",
@@ -1293,12 +1463,17 @@ end
                 "list.all?/2",
                 "list.any?/2",
                 "list.at/2",
+                "list.count/2",
                 "list.drop/2",
+                "list.each/2",
                 "list.filter/2",
                 "list.find/2",
                 "list.first/1",
                 "list.flatMap/2",
+                "list.flatten/1",
                 "list.foldLeft/3",
+                "list.get/2",
+                "list.get/3",
                 "list.indexOf/2",
                 "list.join/1",
                 "list.join/2",
@@ -1314,9 +1489,28 @@ end
                 "list.push/2",
                 "list.reject/2",
                 "list.reverse/1",
+                "list.sort/1",
                 "list.sum/1",
                 "list.take/2",
+                "list.uniq/1",
+                "list.zip/2",
                 "lists.append/2",
+                "map.count/1",
+                "map.delete/2",
+                "map.entries/1",
+                "map.fromEntries/1",
+                "map.get/2",
+                "map.getWithDefault/3",
+                "map.has?/2",
+                "map.keys/1",
+                "map.merge/2",
+                "map.put/3",
+                "map.values/1",
+                "maps.from_list/1",
+                "maps.get/2",
+                "maps.get/3",
+                "maps.is_key/2",
+                "maps.put/3",
                 "math.abs/1",
                 "math.cos/1",
                 "math.floor/1",
@@ -1355,6 +1549,7 @@ end
                 "range.items/1",
                 "range.make/2",
                 "range.member/2",
+                "range.reverse/1",
                 "range.step/1",
                 "string.at/2",
                 "string.chars/1",
@@ -1429,7 +1624,7 @@ end
         });
 
         it("refuse what they cannot compile, and write nothing", []() {
-            refuses("main do\n  IO.printLine({ \"a\": 2 }.count)\nend\n", "", "KEXEB-0041");
+            refuses("main do\n  IO.printLine(\"a\".graphemeCount)\nend\n", "", "KEXEB-0041");
             refuses("main do\n  IO.printLine(\"a b\".graphemes)\nend\n", "", "graphemes");
             refuses("main do\n  IO.printLine(Math.tan(2.0))\nend\n", "", "tan");
             refuses("main do\n  IO.printLine(1 + \"a\")\nend\n", "", "KEXET-");
