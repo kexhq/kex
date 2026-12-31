@@ -11,6 +11,10 @@
 #include <fstream>
 #include <iostream>
 #include <optional>
+#include <string>
+#include <system_error>
+// mkdtemp: macOS has it here, not in <cstdlib>.
+#include <unistd.h>
 
 namespace kex::driver {
 
