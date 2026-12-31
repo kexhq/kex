@@ -108,6 +108,16 @@ struct Lowering {
         std::string tag;
     };
     std::map<std::string, std::vector<VariantLayout>> adtLayouts;
+    // Every constructor this unit declares, with the identity of its type.
+    struct DeclaredConstructor {
+        std::string type;
+        std::string name;
+        std::string tag;
+        int arity;
+    };
+    std::vector<DeclaredConstructor> declaredConstructors;
+    auto valueShapes(const std::string& moduleName, const std::vector<FunDef>& functions) const
+        -> std::vector<ValueShape>;
 
     auto traitIdentityOf(const std::string& written) const -> std::string;
     // field name → the record slots holding it. A field can live in several

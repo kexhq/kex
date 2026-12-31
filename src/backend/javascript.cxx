@@ -67,7 +67,8 @@ public:
         for (const auto& function : program.functions) {
             emitFunction(function);
         }
-        m_out += "\nkex.start(" + m_functions.at(key(program.main, 0)) + ");\n";
+        m_out += "\n" + shapes(program);
+        m_out += "kex.start(" + m_functions.at(key(program.main, 0)) + ");\n";
     }
 
     auto text() const -> std::string {
@@ -96,6 +97,31 @@ private:
         std::string enter;
         std::string loop;
     };
+
+    // What the runtime is told of the program's values, to write them out.
+    auto shapes(const WholeProgram& program) const -> std::string {
+        if (program.shapes.empty()) {
+            return {};
+        }
+        std::string out = "kex.setShapes([\n";
+        for (const auto& [key, made] : program.shapes) {
+            std::string fields = "null";
+            if (made.shape->fields) {
+                std::vector<std::string> names;
+                for (const auto& field : *made.shape->fields) {
+                    names.push_back(quoted(field));
+                }
+                fields = "[" + joined(names) + "]";
+            }
+            const auto show = made.show.empty() ? "null" : m_functions.at(this->key(made.show, 1));
+            out += "  [" +
+                   joined(
+                       {quoted(key.first), std::to_string(key.second), quoted(made.shape->shown),
+                        fields, show}) +
+                   "],\n";
+        }
+        return out + "]);\n";
+    }
 
     static auto key(const std::string& name, int arity) -> std::string {
         return name + "/" + std::to_string(arity);

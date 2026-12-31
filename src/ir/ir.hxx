@@ -652,9 +652,27 @@ struct FunDef {
     ArithChecks arithChecks = ArithChecks::PerRun;
 };
 
+// How the values of a record or of one constructor are written out. A backend
+// that takes the whole program gives its runtime these; BEAM's asks each
+// module's `__kex_registry` instead.
+struct ValueShape {
+    // What such a value carries, and how many fields.
+    std::string tag;
+    int arity = 0;
+    // What it is written with: `On`, whatever module declares it.
+    std::string shown;
+    // A record's, in order; a constructor's have no names.
+    std::optional<std::vector<std::string>> fields;
+    // The type's own `showValue`, if it has one, and the modules it may be in.
+    std::string showFunction;
+    std::vector<std::string> showModules;
+};
+
 struct Module {
     std::string name; // erlang module name, e.g. "kex_simple_fact"
     std::vector<FunDef> functions;
+    // Of the types this module declares.
+    std::vector<ValueShape> shapes;
     int mainArity = 0; // 0 = none / main/0, 1 = main/1
     bool hasMain = false;
     // ADT type → variant tag names (e.g. Optional → {"Just","none"}),

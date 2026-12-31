@@ -350,14 +350,96 @@ export const integer_text = (value) => String(value);
 
 // ── Text ────────────────────────────────────────────────────────────────────
 
-/** @param {Value} value @returns {string} */
+/**
+ * How the values of a record or a constructor are written: its name, a
+ * record's fields, and its type's own `showValue`.
+ * @typedef {{name: string, fields: string[] | null, show: ((value: Value) => string) | null}} Shape
+ */
+
+/** By tag and number of fields. @type {Map<string, Shape>} */
+const shapes = new Map();
+
+/** Says how the values the program makes are written. */
+export function setShapes(described) {
+  for (const [tag, count, name, fields, show] of described) {
+    shapes.set(`${tag}/${count}`, { name, fields, show });
+  }
+}
+
+/** @param {Value} value @returns {Shape | undefined} */
+function shapeOf(value) {
+  if (value instanceof Atom) return shapes.get(`${value.name}/0`);
+  return value instanceof Tagged ? shapes.get(`${value.tag}/${value.fields.length}`) : undefined;
+}
+
+const escapes = new Map([
+  ["\\", "\\\\"], ["\n", "\\n"], ["\r", "\\r"], ["\t", "\\t"], ["\x1b", "\\e"], ["\0", "\\0"],
+  ['"', '\\"'], ["${", "\\${"],
+]);
+
+/** Text as a String literal writes it. @param {string} text */
+const quoted = (text) =>
+  `"${text.replace(/\$\{|["\\\x00-\x1f\x7f]/g, (found) => escapes.get(found) ??
+    `\\x${found.charCodeAt(0).toString(16).toUpperCase().padStart(2, "0")}`)}"`;
+
+/** An atom as it is written: `:name`, or `:"two words"`. @param {string} name */
+const atomLiteral = (name) =>
+  /^[\p{L}0-9_@]+$/u.test(name) && !name.endsWith("@") && !name.includes("@@")
+    ? `:${name}` : `:${quoted(name)}`;
+
+/** The constructors of the library that need no Shape. */
+const results = new Set(["Just", "Ok", "Error"]);
+
+/** Whether a program could write it as an atom. @param {string} name */
+const isAtomName = (name) => /^(?!\p{Lu})\p{L}/u.test(name);
+
+const unknown = () => fail("a value of this type cannot be shown yet");
+
+/** @param {Value[]} values */
+const inspectAll = (values) => values.map(inspect).join(", ");
+
+/**
+ * A value as a program writes it: what `inspect` gives, and how one inside
+ * another shows.
+ * @param {Value} value @returns {string}
+ */
+export function inspect(value) {
+  if (typeof value === "string") return quoted(value);
+  if (value === atom("None")) return "None";
+  if (value === nil) return "[]";
+  if (value === emptyMap) return "{}";
+  if (value === unit) return "()";
+  if (value instanceof Cons) {
+    const elements = [];
+    for (let rest = value; rest instanceof Cons; rest = rest.tail) elements.push(rest.head);
+    return `[${inspectAll(elements)}]`;
+  }
+  if (Array.isArray(value)) return `(${inspectAll(value)})`;
+  if (typeof value === "function") return "<function>";
+  const shape = shapeOf(value);
+  if (value instanceof Atom) {
+    if (shape) return shape.fields === null ? shape.name : `${shape.name} {}`;
+    return isAtomName(value.name) ? atomLiteral(value.name) : unknown();
+  }
+  if (!(value instanceof Tagged)) return show(value);
+  if (value.tag === "Range") {
+    const [first, last] = value.fields;
+    const range = `${show(first)}..${show(last)}`;
+    return value.fields.length === 3 ? `(${range}).by(${show(value.fields[2])})` : range;
+  }
+  if (results.has(value.tag)) return `${value.tag}(${inspectAll(value.fields)})`;
+  if (!shape) return unknown();
+  if (shape.fields === null) return `${shape.name}(${inspectAll(value.fields)})`;
+  const fields = shape.fields.map((name, i) => `${name}: ${inspect(value.fields[i])}`);
+  return `${shape.name} { ${fields.join(", ")} }`;
+}
+
+/** A value's text, whatever its type says of it. @param {Value} value @returns {string} */
 export function show(value) {
   if (typeof value === "string") return value;
   if (isInteger(value) || typeof value === "boolean") return String(value);
   if (value instanceof Float) return floatText(value.value);
-  if (value === unit) return "()";
-  if (value === atom("None")) return "";
-  return fail("a value of this type cannot be shown yet");
+  return inspect(value);
 }
 
 export const join = (...parts) => parts.join("");
@@ -365,7 +447,13 @@ export const join = (...parts) => parts.join("");
 // intrinsic kex.show/1
 export const kex_show = show;
 // intrinsic prelude.showValue/1
-export const prelude_showValue = show;
+/** A value's text for users, which its type may write itself. @param {Value} value @returns {string} */
+export function prelude_showValue(value) {
+  if (value === atom("None")) return "";
+  if (isTagged(value, "Just", 1) || isTagged(value, "Ok", 1)) return prelude_showValue(value.fields[0]);
+  const own = shapeOf(value)?.show;
+  return own ? own(value) : show(value);
+}
 
 // intrinsic kex.kind/1
 /** What sort of value it is, as an atom. @param {Value} value */
@@ -387,6 +475,14 @@ export function kex_kind(value) {
 
 // intrinsic range.make/2
 export const range_make = (first, last) => new Tagged("Range", [first, last]);
+
+// intrinsic range.by/2
+export function range_by(range, step) {
+  const [first, last] = range_bounds(range);
+  if (step === 0) return fail("a range's step cannot be 0");
+  if (!isInteger(first) || !isInteger(last)) return fail("only a range of Integers can be stepped yet");
+  return step === 1 ? range_make(first, last) : new Tagged("Range", [first, last, step]);
+}
 
 // intrinsic range.bounds/1
 export const range_bounds = (range) => [range.fields[0], range.fields[1]];
@@ -504,10 +600,7 @@ export function prelude_to(value, type) {
 export const prelude_to_Showable = (value, type, _shows) => prelude_to(value, type);
 
 // intrinsic io.inspect_plain/1
-export function io_inspect_plain(value) {
-  if (typeof value === "string") return fail("a String cannot be shown as written yet");
-  return show(value);
-}
+export const io_inspect_plain = inspect;
 
 // intrinsic fun.patternMismatch/2
 export const fun_patternMismatch = (where, value) =>

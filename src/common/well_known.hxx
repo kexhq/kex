@@ -261,6 +261,7 @@ inline const std::string kRegistryFunction = "__kex_registry";
 
 // The trait whose `showValue` makes a value text (interpolation, printing).
 inline const std::string kShowableTrait = "Showable";
+inline const std::string kShowValueFunction = "showValue";
 
 // A measure (units.kex): `Measure { canonical, value, unit: Unit { factor,
 // dimension, symbol } }`. "A measure is its quantity": the

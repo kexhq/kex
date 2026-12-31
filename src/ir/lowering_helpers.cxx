@@ -259,6 +259,40 @@ auto Lowering::traitFunctionEntries(
     return entries;
 }
 
+auto Lowering::valueShapes(const std::string& moduleName, const std::vector<FunDef>& functions)
+    const -> std::vector<ValueShape> {
+    std::vector<ValueShape> shapes;
+    const auto add = [&](const std::string& type, ValueShape shape) {
+        if (const auto own = makeFunctionPaths.find({type, names::kShowValueFunction});
+            own != makeFunctionPaths.end()) {
+            shape.showFunction = mangleReceiverImplementation(names::kShowValueFunction, type);
+            // The only one of its name in a module has the name itself.
+            if (std::ranges::none_of(functions, [&](const FunDef& function) {
+                    return function.name == shape.showFunction;
+                })) {
+                shape.showFunction = names::kShowValueFunction;
+            }
+            for (const auto& path : own->second) {
+                shape.showModules.push_back(path.empty() ? moduleName : names::moduleAtom(path));
+            }
+        }
+        shapes.push_back(std::move(shape));
+    };
+    for (const auto& [record, layout] : recordLayouts) {
+        std::vector<std::string> fields;
+        for (const auto& field : layout) {
+            fields.push_back(field.name);
+        }
+        const auto arity = static_cast<int>(fields.size());
+        add(record, {record, arity, record, std::move(fields), {}, {}});
+    }
+    for (const auto& constructor : declaredConstructors) {
+        add(constructor.type,
+            {constructor.tag, constructor.arity, constructor.name, std::nullopt, {}, {}});
+    }
+    return shapes;
+}
+
 auto Lowering::registryOf(
     const std::string& moduleName, const BuiltTags& built, const std::vector<FunDef>& functions)
     -> ExprPtr {
