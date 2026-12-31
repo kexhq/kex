@@ -256,12 +256,8 @@ auto TypeChecker::bindClauseParameters(DefinitionCheck& definition, ClauseCheck&
             }
         }
         if (param.defaultValue && *param.defaultValue) {
-            auto actual = resolve(inferExpr(**param.defaultValue));
-            if (!isUndetermined(actual) && !argMatchesParam(actual, paramType) &&
-                !literalCoercesTo(**param.defaultValue, paramType)) {
-                typeMismatch((*param.defaultValue)->location, paramType, actual);
-            }
-            settleLiterals(**param.defaultValue, paramType);
+            const auto& value = *param.defaultValue;
+            expect(value.get(), inferExpr(*value), paramType, value->location);
         }
     }
     if (definition.declared && definition.declared->params.size() != clause.params.size()) {
@@ -385,17 +381,15 @@ auto TypeChecker::checkClauseBody(DefinitionCheck& definition, ClauseCheck& body
                 if (!body.effectiveReturnType || containsOpenType(body.effectiveReturnType)) {
                     return;
                 }
-                const auto actual = resolve(arm);
-                if (isUndetermined(actual) || std::holds_alternative<NeverType>(actual->kind) ||
-                    containsOpenType(actual) || argMatchesParam(actual, body.effectiveReturnType) ||
-                    literalCoercesTo(value, body.effectiveReturnType)) {
-                    return;
-                }
-                error(
-                    diag::Code::ReturnsOtherTypeHere, value.location,
-                    {{"name", def.name},
-                     {"expected", typeToString(body.effectiveReturnType)},
-                     {"actual", typeToString(actual)}});
+                expect(
+                    &value, arm, body.effectiveReturnType, value.location,
+                    [&](const TypePtr& actual) {
+                        error(
+                            diag::Code::ReturnsOtherTypeHere, value.location,
+                            {{"name", def.name},
+                             {"expected", typeToString(body.effectiveReturnType)},
+                             {"actual", typeToString(actual)}});
+                    });
             },
             &body.clauseTries);
     }
@@ -514,77 +508,33 @@ auto TypeChecker::checkClauseExits(DefinitionCheck& definition, ClauseCheck& bod
 auto TypeChecker::checkClauseReturns(DefinitionCheck& definition, ClauseCheck& body) -> void {
     const auto& def = definition.def;
     const auto& clause = body.clause;
-    // `Float` and `Number` are trait bounds, not concrete types, so a result declared as one
-    // counted as open, and no `return` from such a function was checked at all: `return "kex"` from
-    // `-> Float` passed.
-    const auto* numberBound =
-        body.effectiveReturnType
-            ? std::get_if<ConstrainedType>(&resolve(body.effectiveReturnType)->kind)
-            : nullptr;
-    const bool primitiveNumberResult = numberBound && primitiveNumberTrait(numberBound->traitName);
-    if (body.effectiveReturnType &&
-        (!containsOpenType(body.effectiveReturnType) || primitiveNumberResult)) {
-        for (const auto& [returned, type] : body.clauseReturns) {
-            // A `return x`, or the `x` of a `rescue return x`.
-            const auto* asReturn = std::get_if<ast::ReturnExpr>(&returned->kind);
-            const auto* value = asReturn ? asReturn->value.get() : returned;
-            if (const auto* guarded =
-                    value ? std::get_if<ast::TrailingIf>(&value->kind) : nullptr) {
-                value = guarded->expr.get();
-            }
-            if (value) {
-                settleLiterals(*value, body.effectiveReturnType);
-            }
-            const auto actual = resolve(type);
-            // An open type can still be judged when no choice for its open parts could make it the
-            // declared one: `return Error("bad")` is a `Result<?, String>` whatever its `?`, and
-            // never an `Integer`. It went unchecked, and the `Error` came out at the caller as an
-            // Integer (kexhq/kex#768).
-            const auto declared = resolve(body.effectiveReturnType);
-            const bool plainDeclared = std::holds_alternative<PrimitiveType>(declared->kind) ||
-                                       std::holds_alternative<SizedIntType>(declared->kind) ||
-                                       std::holds_alternative<SizedFloatType>(declared->kind) ||
-                                       primitiveNumberResult;
-            const auto* actualNamed = std::get_if<NamedType>(&actual->kind);
-            const bool shapedActual = std::holds_alternative<OptionalType>(actual->kind) ||
-                                      std::holds_alternative<ListType>(actual->kind) ||
-                                      std::holds_alternative<TupleType>(actual->kind) ||
-                                      std::holds_alternative<MapType>(actual->kind) ||
-                                      std::holds_alternative<FuncType>(actual->kind) ||
-                                      (actualNamed && actualNamed->name == kex::names::kResultType);
-            // A Result is never one of another shape either, whatever its open parts: `return
-            // Error(Deferred)` from a `-> Reply<Bool>` slot went unchecked, and BEAM refused the
-            // reply the walker took. A trait the declared type names is left to the
-            // implementations.
-            const auto* declaredNamed = std::get_if<NamedType>(&declared->kind);
-            const bool shapedDeclared =
-                std::holds_alternative<OptionalType>(declared->kind) ||
-                std::holds_alternative<ListType>(declared->kind) ||
-                std::holds_alternative<TupleType>(declared->kind) ||
-                std::holds_alternative<MapType>(declared->kind) ||
-                std::holds_alternative<FuncType>(declared->kind) ||
-                (declaredNamed && declaredNamed->name != kex::names::kResultType &&
-                 !isTrait(declaredNamed->name));
-            const bool resultActual = actualNamed && actualNamed->name == kex::names::kResultType;
-            const bool judged = !leavesTypeOpen(actual) || (plainDeclared && shapedActual) ||
-                                (resultActual && shapedDeclared);
-            if (returned != clause.body.back().get() && judged &&
-                !body.explainedExits.contains(returned) &&
-                !argMatchesParam(actual, body.effectiveReturnType) &&
-                !(value && literalCoercesTo(*value, body.effectiveReturnType))) {
+    if (!body.effectiveReturnType) {
+        return;
+    }
+    const auto outsideRigid = std::exchange(m_rigidVars, body.clauseRigid);
+    for (const auto& [returned, type] : body.clauseReturns) {
+        // The last one is the clause's result, checked as that.
+        if (returned == clause.body.back().get() || body.explainedExits.contains(returned)) {
+            continue;
+        }
+        // A `return x`, or the `x` of a `rescue return x`.
+        const auto* asReturn = std::get_if<ast::ReturnExpr>(&returned->kind);
+        const auto* value = asReturn ? asReturn->value.get() : returned;
+        if (const auto* guarded = value ? std::get_if<ast::TrailingIf>(&value->kind) : nullptr) {
+            value = guarded->expr.get();
+        }
+        expect(
+            value, type, body.effectiveReturnType, returned->location,
+            [&](const TypePtr& actual) {
                 error(
                     diag::Code::ReturnsOtherTypeHere, returned->location,
                     {{"name", def.name},
                      {"expected", typeToString(body.effectiveReturnType)},
                      {"actual", typeToString(actual)}});
-            }
-        }
+            },
+            body.typeVarMark);
     }
-    // So is the result, `let ONE -> Byte = 300`; a `return` there is one of the returns above.
-    if (body.effectiveReturnType && !clause.body.empty() && clause.body.back() &&
-        !std::holds_alternative<ast::ReturnExpr>(clause.body.back()->kind)) {
-        settleLiterals(*clause.body.back(), body.effectiveReturnType);
-    }
+    m_rigidVars = outsideRigid;
 }
 
 auto TypeChecker::checkClauseResult(DefinitionCheck& definition, ClauseCheck& body) -> void {
@@ -598,86 +548,55 @@ auto TypeChecker::checkClauseResult(DefinitionCheck& definition, ClauseCheck& bo
         !clause.body.empty() && clause.body.back()) {
         settleVoidResult(*clause.body.back());
     }
-    if (body.effectiveReturnType && !isUndetermined(body.effectiveReturnType) &&
-        !deferIfPending(body.bodyType, body.effectiveReturnType, def.location) &&
-        !isNotKnownYet(body.bodyType) &&
-        !argMatchesParam(body.bodyType, body.effectiveReturnType) &&
-        !(!clause.body.empty() && body.explainedExits.contains(clause.body.back().get())) &&
-        // `foul first() -> BookId = 1`: a literal result enters the distinct type it is declared to
-        // return.
-        ![&] {
-            if (clause.body.empty() || !clause.body.back()) {
-                return false;
-            }
-            const ast::Expr* result = clause.body.back().get();
-            if (const auto* returned = std::get_if<ast::ReturnExpr>(&result->kind)) {
-                result = returned->value.get();
-            }
-            return result && literalCoercesTo(*result, body.effectiveReturnType);
-        }()) {
-        const bool required = body.effectiveReturnType == definition.requiredResult;
-        // The result that answers the wrong type, underlined against the return type it breaks,
-        // when that result is the one at fault: an early `return` of another type leaves it on the
-        // declaration.
-        const ast::Expr* result = resultExpressionOf(clause);
-        const bool resultAtFault = !required && clause.returnAnnotation && result && [&] {
-            const auto typed = m_typeMap.find(result);
-            return typed != m_typeMap.end() &&
-                   typesEqual(resolve(typed->second), resolve(body.bodyType));
-        }();
-        if (resultAtFault && hasNoValue(result)) {
-            error(diag::Code::IfWithoutElseHasNoValue, result->location);
-            labelLast(
-                "this has no value when the condition is false",
-                (*clause.returnAnnotation)->location, "a value is expected because of this");
-        } else {
-            error(
-                required ? diag::Code::RequiredReturnTypeMismatch
-                         : diag::Code::DeclaredReturnTypeMismatch,
-                resultAtFault ? result->location : def.location,
-                {{"name", def.name},
-                 {"expected", typeToString(body.effectiveReturnType)},
-                 {"actual", typeToString(body.bodyType)}});
-            if (resultAtFault) {
-                labelLast(
-                    "this has type " + typeToString(body.bodyType),
-                    (*clause.returnAnnotation)->location, "expected because of this return type");
-            }
+    // A letter of the clause's own given as another type was reported with the body.
+    const bool explained =
+        isRigidLetter(resolve(body.bodyType)) ||
+        (!clause.body.empty() && body.explainedExits.contains(clause.body.back().get()));
+    if (body.effectiveReturnType && !explained) {
+        const ast::Expr* value = clause.body.empty() ? nullptr : clause.body.back().get();
+        if (const auto* returned = value ? std::get_if<ast::ReturnExpr>(&value->kind) : nullptr) {
+            value = returned->value.get();
         }
+        expect(
+            value, body.bodyType, body.effectiveReturnType, def.location,
+            [&](const TypePtr& actual) {
+                const bool required = body.effectiveReturnType == definition.requiredResult;
+                // The result that answers the wrong type, underlined against the return type it breaks,
+                // when that result is the one at fault: an early `return` of another type leaves it on the
+                // declaration.
+                const ast::Expr* result = resultExpressionOf(clause);
+                const bool resultAtFault = !required && clause.returnAnnotation && result && [&] {
+                    const auto typed = m_typeMap.find(result);
+                    return typed != m_typeMap.end() &&
+                           typesEqual(resolve(typed->second), resolve(actual));
+                }();
+                if (resultAtFault && hasNoValue(result)) {
+                    error(diag::Code::IfWithoutElseHasNoValue, result->location);
+                    labelLast(
+                        "this has no value when the condition is false",
+                        (*clause.returnAnnotation)->location,
+                        "a value is expected because of this");
+                } else {
+                    error(
+                        required ? diag::Code::RequiredReturnTypeMismatch
+                                 : diag::Code::DeclaredReturnTypeMismatch,
+                        resultAtFault ? result->location : def.location,
+                        {{"name", def.name},
+                         {"expected", typeToString(body.effectiveReturnType)},
+                         {"actual", typeToString(actual)}});
+                    if (resultAtFault) {
+                        labelLast(
+                            "this has type " + typeToString(actual),
+                            (*clause.returnAnnotation)->location,
+                            "expected because of this return type");
+                    }
+                }
+            },
+            body.typeVarMark);
     }
     m_rigidVars = outsideRigid;
-    // `let half -> Float = 1`: the declared result is final, and takes an integer literal as a
-    // float (decision 2).
-    if (body.effectiveReturnType) {
-        if (const ast::Expr* result = resultExpressionOf(clause)) {
-            settleLiterals(*result, body.effectiveReturnType);
-        }
-    }
-    // What the body leaves open is the written return type's, as a `let` annotation's
-    // (declaredBindingType): `let wrapped() -> Integer? = pure(7)` makes that call's `M` an
-    // Optional.
-    if (body.effectiveReturnType && clause.returnAnnotation &&
-        isFullyConcrete(resolve(body.effectiveReturnType)) && containsTypeVariable(body.bodyType)) {
-        unify(body.bodyType, body.effectiveReturnType, /*bindRight=*/false);
-    }
-    // A result written as a type variable promises any type the caller asks for: a body that
-    // answers one concrete type, which the variable never became, breaks it (`let same(a: A) -> A =
-    // 1`, kexhq/kex#644). The variable is still free after the body only where nothing in it tied
-    // the variable to a type. Written on the function itself: a trait's contract names its
-    // implementer's type.
     const auto declaredResult =
         body.effectiveReturnType ? resolve(body.effectiveReturnType) : nullptr;
-    if (!body.contract && clause.returnAnnotation && declaredResult &&
-        isUndetermined(declaredResult) && containsTypeVariable(declaredResult)) {
-        const auto produced = resolve(body.bodyType);
-        if (isConcreteValue(produced)) {
-            error(
-                diag::Code::DeclaredReturnTypeMismatch, def.location,
-                {{"name", def.name},
-                 {"expected", typeToString(body.effectiveReturnType)},
-                 {"actual", typeToString(produced)}});
-        }
-    }
     // A declared `-> Number` tied to the parameter that is a `Number` (decision 4) promises the
     // caller's own number type: a body that answers one concrete type (`scale : Number -> Number`
     // with `x * 2.5`, a Float) would type `scale(3)` as an Integer that is 7.5.
