@@ -1,6 +1,7 @@
 # Backends: BEAM, Browser and Native
 
-> 📋 **Design, first draft. Nothing here is built.** It says what a backend has
+> 📋 **Design.** The first example programs compile to both new
+> backends (`kex --emit-js`, `kex --emit-llvm`); most of this is not built. It says what a backend has
 > to provide, so that JavaScript for the browser (kexhq/kex#917) and native code
 > through LLVM (kexhq/kex#1656) fit beside BEAM. It is meant to be corrected by
 > the first small slice of both. The order of the work is in kexhq/kex#1659, and
@@ -144,8 +145,8 @@ Rules that every backend has to follow, because programs can see them:
   point, a type's own `compare`, else field by field. It shows in `sort`, `min` and
   `Map.keys`. **Between types there is none that both backends of today share**:
   `[3, :b, "s", 2.5, (1, 2), [1], None].sort` puts `"s"` last on BEAM, which has
-  Erlang's order, and fourth in the interpreter. Four backends need it written down,
-  or refused by the checker.
+  Erlang's order, and fourth in the interpreter. The checker will refuse to sort a list
+  of mixed types.
 - **Strings compare by code point.** JavaScript's `<` compares UTF-16 units and
   puts `"～"` (U+FF5E) after `"😀"` (U+1F600), where Kex puts it before. `count`
   and `at` count code points too, and JavaScript's `length` does not.
@@ -253,8 +254,8 @@ the same as one that cannot (see kv86 below).
 
 **`die` is not a failure.** It ends the whole program at once, from any process,
 and no `rescue` sees it. A page and a program that loaded a Kex library cannot be
-ended like that. There it has to stop everything Kex runs, tell the host, and
-refuse later calls.
+ended like that. There it stops everything Kex runs, tells the host, and
+refuses later calls.
 
 ## 5. Processes
 
@@ -306,8 +307,7 @@ other two put the function itself in the table.
 
 ## 6. Arrays
 
-`Array<T>` stands for the immutable one and `MutableArray<T>` for the other. The
-names are placeholders; they are not decided.
+`Array<T>` is the immutable one and `MutableArray<T>` the other.
 
 | | Mutable | Immutable |
 | --- | --- | --- |
@@ -315,7 +315,7 @@ names are placeholders; they are not decided.
 | Changing | `foul`, in place | pure, answers a new array |
 | Sent to a process | refused | shared, or copied where that is cheaper |
 | BEAM, numbers of a fixed size | `:atomics` | binary |
-| BEAM, anything else | open, see below | tuple |
+| BEAM, anything else | process dictionary, see below | tuple |
 | Browser | `Int32Array` and the like, else an array | the same |
 | Native | memory of the element's size | the same |
 
@@ -366,14 +366,15 @@ array of 1,024 elements, reading one and writing it back:
 | ETS table | 270 | yes | by hand, or when the process ends |
 | a tuple, copied each time | 1,040 | no | by itself |
 
-I would use the process dictionary, since such an array belongs to one process
-anyway. Inside `build`, below, the array is freed when the block ends. For one that
-lives longer, freeing is open: a long-running server that makes many would keep them.
+The process dictionary it is, to begin with, since such an array belongs to one
+process anyway. Inside `build`, below, the array is freed when the block ends. One
+that lives longer is freed when its process ends, so a long-running server that makes
+many keeps them.
 
 - **On BEAM** a number in a mutable array takes 64 bits, whatever its type, as
   `:atomics` has only 64-bit integers. A `Float` would be stored as its bits, at some cost.
-- **Writing a number that does not fit** needs a rule: a failure, or wrapping around
-  (kexhq/kex#1610).
+- **Writing a number that does not fit** fails, with a message that says so. A program
+  that wants it to wrap around says so with `truncate` (kexhq/kex#1610).
 - **An immutable array on BEAM** is quick to read and slow to change, as all of it is
   copied. A program that changes many elements builds it from a mutable one.
 - **Which backend updates an immutable one in place?** Native does where the
@@ -640,21 +641,26 @@ languages to compare with:
 
 kv86's core and metro's components come after these, as the first real programs.
 
-## Questions
+## Decided
 
 For the language:
 
-1. **Storage that belongs to a process**, typed, as kv86's `Local`: is it part of
-   the standard library?
-2. **Arrays:** the names, and what happens to a number that does not fit.
-3. **Mutable arrays of other values on BEAM:** is the process dictionary, freed when
-   the process ends, good enough to begin with?
-4. **Order between types:** define one, or have the checker refuse to sort a list of
-   mixed types?
-5. **`die` in a page or a library:** is stopping Kex and telling the host right?
-6. **Overlong recursion:** is a failure with a clear message enough?
+1. **Storage that belongs to a process**, typed, as kv86's `Local`, is part of the
+   standard library.
+2. **Arrays** are `Array<T>` and `MutableArray<T>`. A number that does not fit is a
+   failure, and wraps around only through `truncate`.
+3. **Mutable arrays of other values on BEAM** are kept in the process dictionary and
+   freed when the process ends, to begin with.
+4. **Order between types** is not defined. The checker refuses to sort a list of
+   mixed types.
+5. **`die` in a page or a library** stops everything Kex runs, tells the host, and
+   later calls are refused.
+6. **Recursion that goes too deep** is a failure with a clear message. `map` and
+   `filter` become loops, so a long list is no problem.
 
 For the project:
 
-7. **Which browsers?** `BigInt` and modules need one from about 2020 on.
-8. **Is `--no-check` refused** on the new backends? This draft assumes so.
+7. **Browsers** from about 2020 on, which have `BigInt` and modules.
+8. **`--no-check` is refused** on the new backends.
+9. **A target in `package.kex` says where it runs** with `platform:`, which is
+   `:beam`, `:browser` or `:native`.
