@@ -64,7 +64,7 @@ export function atom(name) {
 
 export const nil = atom("[]");
 export const emptyMap = atom("#{}");
-const unit = atom("Kex.Unit");
+const voidValue = atom("Kex.Unit");
 
 // ── Failures ────────────────────────────────────────────────────────────────
 
@@ -328,14 +328,104 @@ export const sameNumber = (a, b) => equal(a, b, true);
 export const otherNumber = (a, b) => !equal(a, b, true);
 
 /**
- * Below zero where `a` comes first, zero where they are the same, exactly:
+ * Of numbers or Strings, below zero where `a` comes first, zero where they are
+ * the same, exactly:
  * JavaScript rounds no BigInt to compare it with a number.
  */
 function compare(a, b) {
-  if (!isNumber(a) || !isNumber(b)) return fail("only numbers can be ordered yet");
+  if (typeof a === "string" && typeof b === "string") return compareText(a, b);
+  if (!isNumber(a) || !isNumber(b)) return fail("only numbers and Strings can be ordered with `<` yet");
   const left = a instanceof Float ? a.value : a;
   const right = b instanceof Float ? b.value : b;
   return left < right ? -1 : left > right ? 1 : 0;
+}
+
+/** By code point, where JavaScript's `<` goes by UTF-16 unit. */
+function compareText(a, b) {
+  const shorter = Math.min(a.length, b.length);
+  for (let i = 0; i < shorter; i++) {
+    if (a.charCodeAt(i) !== b.charCodeAt(i)) return a.codePointAt(i) - b.codePointAt(i);
+  }
+  return a.length - b.length;
+}
+
+/** What two values' type says of their order: below zero, zero, above, or undefined. */
+function ownOrder(a, b) {
+  const own = shapeOf(a)?.compare;
+  if (!own || shapeOf(b)?.compare !== own) return undefined;
+  const order = own(a, b);
+  if (order === atom("Less")) return -1;
+  if (order === atom("Equal")) return 0;
+  return order === atom("Greater") ? 1 : undefined;
+}
+
+const noOrder = () => fail("values of these types cannot be compared yet");
+
+/** Whether only the runtime of the library knows how to compare it. */
+const isForeign = (value) =>
+  value instanceof Tagged && value.tag !== "Range" && !results.has(value.tag) && !shapeOf(value);
+
+/** An atom is before a value with fields, as Empty is before Node(1). */
+const kindOrder = (value) => (isAtom(value) ? 1 : isAnyTuple(value) ? 2 : fail("values of these types have no order"));
+
+/**
+ * The order `sort`, `min` and `max` go by: a type's own `compare`, else by
+ * what a value holds, in turn.
+ * @param {Value} a @param {Value} b @returns {number}
+ */
+function order(a, b) {
+  for (;;) {
+    if (a === b) return 0;
+    if ((isNumber(a) && isNumber(b)) || (typeof a === "string" && typeof b === "string")) return compare(a, b);
+    const own = ownOrder(a, b);
+    if (own !== undefined) return own;
+    if (isForeign(a) || isForeign(b)) return noOrder();
+    if (isList(a) && isList(b)) {
+      if (a === nil || b === nil) return a === nil ? -1 : 1;
+      const first = order(a.head, b.head);
+      if (first !== 0) return first;
+      a = a.tail;
+      b = b.tail;
+      continue;
+    }
+    const kinds = kindOrder(a) - kindOrder(b);
+    if (kinds !== 0) return kinds;
+    if (isAtom(a)) return compareText(atomText(a), atomText(b));
+    if (tupleSize(a) !== tupleSize(b)) return tupleSize(a) - tupleSize(b);
+    for (let i = 1; i <= tupleSize(a); i++) {
+      const part = order(field(a, i), field(b, i));
+      if (part !== 0) return part;
+    }
+    return 0;
+  }
+}
+
+/** @param {Value} value */
+const atomText = (value) => (value instanceof Atom ? value.name : String(value));
+
+/**
+ * Kex's `==`: numbers by value, a type with its own `compare` by that, and
+ * the rest by what they hold.
+ * @param {Value} a @param {Value} b @returns {boolean}
+ */
+function same(a, b) {
+  for (;;) {
+    if (a === b) return true;
+    if (isNumber(a) && isNumber(b)) return compare(a, b) === 0;
+    const own = ownOrder(a, b);
+    if (own !== undefined) return own === 0;
+    if (isForeign(a) || isForeign(b)) return noOrder();
+    if (a instanceof Cons && b instanceof Cons) {
+      if (!same(a.head, b.head)) return false;
+      a = a.tail;
+      b = b.tail;
+      continue;
+    }
+    const left = a instanceof Tagged ? a.fields : a;
+    const right = b instanceof Tagged ? b.fields : b;
+    if (!Array.isArray(left) || !Array.isArray(right)) return false;
+    return a.tag === b.tag && left.length === right.length && left.every((each, i) => same(each, right[i]));
+  }
 }
 
 export const less = (a, b) =>
@@ -351,9 +441,11 @@ export const integer_text = (value) => String(value);
 // ── Text ────────────────────────────────────────────────────────────────────
 
 /**
- * How the values of a record or a constructor are written: its name, a
- * record's fields, and its type's own `showValue`.
- * @typedef {{name: string, fields: string[] | null, show: ((value: Value) => string) | null}} Shape
+ * What the runtime knows of a record or a constructor: its type, its name, a
+ * record's fields, and its type's own `showValue` and `compare`.
+ * @typedef {{type: string, name: string, fields: string[] | null,
+ *   show: ((value: Value) => string) | null,
+ *   compare: ((a: Value, b: Value) => Value) | null}} Shape
  */
 
 /** By tag and number of fields. @type {Map<string, Shape>} */
@@ -361,8 +453,8 @@ const shapes = new Map();
 
 /** Says how the values the program makes are written. */
 export function setShapes(described) {
-  for (const [tag, count, name, fields, show] of described) {
-    shapes.set(`${tag}/${count}`, { name, fields, show });
+  for (const [tag, count, type, name, fields, show, compare] of described) {
+    shapes.set(`${tag}/${count}`, { type, name, fields, show, compare });
   }
 }
 
@@ -390,6 +482,9 @@ const atomLiteral = (name) =>
 /** The constructors of the library that need no Shape. */
 const results = new Set(["Just", "Ok", "Error"]);
 
+/** The constructors of the library's Ordering, which the runtime makes. */
+const orderings = new Set(["Less", "Equal", "Greater"]);
+
 /** Whether a program could write it as an atom. @param {string} name */
 const isAtomName = (name) => /^(?!\p{Lu})\p{L}/u.test(name);
 
@@ -408,7 +503,7 @@ export function inspect(value) {
   if (value === atom("None")) return "None";
   if (value === nil) return "[]";
   if (value === emptyMap) return "{}";
-  if (value === unit) return "()";
+  if (value === voidValue) return "()";
   if (value instanceof Cons) {
     const elements = [];
     for (let rest = value; rest instanceof Cons; rest = rest.tail) elements.push(rest.head);
@@ -419,6 +514,7 @@ export function inspect(value) {
   const shape = shapeOf(value);
   if (value instanceof Atom) {
     if (shape) return shape.fields === null ? shape.name : `${shape.name} {}`;
+    if (orderings.has(value.name)) return value.name;
     return isAtomName(value.name) ? atomLiteral(value.name) : unknown();
   }
   if (!(value instanceof Tagged)) return show(value);
@@ -464,7 +560,7 @@ export function kex_kind(value) {
   if (typeof value === "string") return atom("string");
   if (isCons(value) || value === nil) return atom("list");
   if (value === atom("None")) return atom("none");
-  if (value === unit) return atom("other");
+  if (value === voidValue) return atom("other");
   if (value === emptyMap) return atom("map");
   if (value instanceof Atom) return atom("atom");
   if (value instanceof Tagged) return atom(value.tag === "Range" ? "other" : "tuple");
@@ -520,6 +616,40 @@ export function list_at(list, index) {
   return rest instanceof Cons ? just(rest.head) : atom("None");
 }
 
+/** A block's result for `item`: one of several parameters takes a tuple apart. */
+function applyItem(block, item) {
+  return Array.isArray(item) && item.length > 1 && block.length === item.length
+    ? block(...item)
+    : apply(block, item);
+}
+
+/** Whether it counts as true. */
+const isTruthy = (value) => value !== false && value !== atom("None") && value !== voidValue;
+
+// intrinsic list.find/2
+export function list_find(list, block) {
+  for (let rest = list; rest instanceof Cons; rest = rest.tail) {
+    if (isTruthy(applyItem(block, rest.head))) return just(rest.head);
+  }
+  return atom("None");
+}
+
+/** The first element that `wins(another, it)` holds for no other. */
+function best(list, wins) {
+  if (list === nil) return atom("None");
+  let found = list.head;
+  for (let rest = list.tail; rest instanceof Cons; rest = rest.tail) {
+    if (wins(order(rest.head, found))) found = rest.head;
+  }
+  return just(found);
+}
+
+// intrinsic list.max/1
+export const list_max = (list) => best(list, (against) => against > 0);
+
+// intrinsic list.min/1
+export const list_min = (list) => best(list, (against) => against < 0);
+
 // intrinsic list.join/1
 export function list_join(list) {
   let text = "";
@@ -533,15 +663,13 @@ export function list_join(list) {
 // reach every type there is. These serve the types there are here, and fail for
 // the rest.
 
-/** Whether its type may say itself what is equal. @param {Value} value */
-const ownEquality = (value) =>
-  value instanceof Tagged || value instanceof Cons || Array.isArray(value) ||
-  (value instanceof Atom && /^[A-Z]/.test(value.name) && value !== atom("None") && value !== unit);
-
 // intrinsic prelude.==/2
-export function prelude___(a, b) {
-  if (ownEquality(a) || ownEquality(b)) return fail("values of this type cannot be compared yet");
-  return sameNumber(a, b);
+export const prelude___ = same;
+
+// intrinsic prelude.compare/2
+export function prelude_compare(a, b) {
+  const found = order(a, b);
+  return atom(found < 0 ? "Less" : found > 0 ? "Greater" : "Equal");
 }
 
 // intrinsic number.eq/2
@@ -577,6 +705,9 @@ export const number_lte = (a, b, _site) => atMost(a, b);
 // intrinsic number.gte/3
 export const number_gte = (a, b, _site) => atLeast(a, b);
 
+// intrinsic prelude.size/2
+export const prelude_size = () => fail("the size of a value of this type cannot be asked yet");
+
 // intrinsic prelude.items/1
 export function prelude_items(value) {
   if (isTagged(value, "Range", 2) || isTagged(value, "Range", 3)) return range_items(value);
@@ -585,8 +716,11 @@ export function prelude_items(value) {
 
 // intrinsic prelude.to/2
 export function prelude_to(value, type) {
+  if (isTagged(type, "Type", 3) && type.fields[0] === "String") {
+    // An atom's is its name, where printing one shows it as it is written.
+    return just(typeName(value) === "Atom" ? value.name : prelude_showValue(value));
+  }
   if (isNumber(value) && type instanceof Tagged) {
-    if (type.fields[0] === "String") return just(show(value));
     if (type.fields[0] === "Integer") return just(number_toInteger(value));
     if (type.fields[0] === "Float") {
       const number = nearestFloat(value);
@@ -601,6 +735,61 @@ export const prelude_to_Showable = (value, type, _shows) => prelude_to(value, ty
 
 // intrinsic io.inspect_plain/1
 export const io_inspect_plain = inspect;
+
+// intrinsic kex.inspect/2
+export const kex_inspect = (value, _colors) => inspect(value);
+
+// intrinsic prelude.inspectValue/2
+export const prelude_inspectValue = kex_inspect;
+
+// intrinsic console.enabled?/0
+/** No colors are written yet. */
+export const console_enabled_ = () => false;
+
+/** The types of a list's elements, each once: `String | Integer`. */
+function elementTypes(list) {
+  // One is `Optional` where another shows of what: `Optional<Integer>`.
+  const names = new Map();
+  for (let rest = list; rest instanceof Cons; rest = rest.tail) {
+    const name = typeName(rest.head);
+    const base = name.split("<")[0];
+    if (!names.has(base) || !names.get(base).includes("<")) names.set(base, name);
+  }
+  return names.size === 0 ? "?" : [...names.values()].join(" | ");
+}
+
+/** A value's type, as far as the value shows it. @param {Value} value @returns {string} */
+function typeName(value) {
+  if (isInteger(value)) return "Integer";
+  if (value instanceof Float) return "Float";
+  if (typeof value === "string") return "String";
+  if (typeof value === "boolean") return "Bool";
+  if (typeof value === "function") return "Any";
+  if (Array.isArray(value)) return "Tuple";
+  if (isList(value)) return `[${elementTypes(value)}]`;
+  if (value === voidValue) return "Void";
+  if (value === emptyMap) return "Map";
+  if (value === atom("None")) return "Optional";
+  const shape = shapeOf(value);
+  if (shape) return shape.type;
+  if (value instanceof Atom) return orderings.has(value.name) ? "Ordering" : "Atom";
+  switch (value.tag) {
+    case "Range": return "Range";
+    case "Just": return `Optional<${typeName(value.fields[0])}>`;
+    case "Ok": return `Result<${typeName(value.fields[0])}, ?>`;
+    case "Error": return `Result<?, ${typeName(value.fields[0])}>`;
+    default: return "Any";
+  }
+}
+
+// intrinsic io.value_type_name/1
+export const io_value_type_name = typeName;
+
+// intrinsic io.inspectRendered/2
+export function io_inspectRendered(value, rendered) {
+  console.error(`${rendered} : ${typeName(value)}`);
+  return value;
+}
 
 // intrinsic fun.patternMismatch/2
 export const fun_patternMismatch = (where, value) =>
@@ -625,13 +814,13 @@ function write(text) {
 // intrinsic io.printLine/1
 export function io_printLine(text) {
   write(show(text) + "\n");
-  return unit;
+  return voidValue;
 }
 
 // intrinsic io.print/1
 export function io_print(text) {
   write(show(text));
-  return unit;
+  return voidValue;
 }
 
 /** Runs a program's `main`. */

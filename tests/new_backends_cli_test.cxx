@@ -427,7 +427,9 @@ end
         });
 
         it("print what examples that show records, lists and tuples do", []() {
-            for (const std::string name : {"point", "record", "closures", "curry", "blocks"}) {
+            for (const std::string name :
+                 {"point", "record", "closures", "curry", "blocks", "traits", "optional",
+                  "binary_tree", "qsort"}) {
                 const auto file = "examples/" + name + ".kex";
                 const auto expected = run(kKex + "-R " + file);
                 assertEqual(expected.status, 0, expected.output);
@@ -537,6 +539,171 @@ fine
 [1.5, 1.0e20]
 Named { name: "n" }Named { name: "n" }
 )KEX");
+        });
+
+        it("compare records, constructors, lists and tuples by what they hold", []() {
+            programPrints(
+                R"KEX(record Pair do
+  x : Number
+end
+type Sort = A(Integer) | B
+record Keyed do
+  id : Integer
+  note : String
+end
+make Keyed do
+  let ==(other: Keyed) -> Bool = @id == other.id
+end
+record Version do
+  major : Integer
+  note : String
+end
+make Version, implement: Comparable do
+  let compare(other: Version) -> Ordering = @major.compare(other.major)
+end
+type Size = Small | Large(Integer) | Medium
+type Tree = Empty | Node(Integer, Tree, Tree)
+
+let same(a, b) = a == b
+let version(major: Integer, note: String) = Version { major: major, note: note }
+main do
+  IO.printLine(Pair { x: 1 } == Pair { x: 1.0 })
+  IO.printLine([1, 2] == [1, 2])
+  IO.printLine(A(1) == A(2))
+  IO.printLine(B == B)
+  IO.printLine((1, "a") == (1, "a"))
+  IO.printLine(Keyed { id: 1, note: "a" } == Keyed { id: 1, note: "b" })
+  IO.printLine([Keyed { id: 1, note: "a" }] == [Keyed { id: 1, note: "b" }])
+  IO.printLine(same(Keyed { id: 1, note: "a" }, Keyed { id: 1, note: "b" }))
+  IO.printLine(Just(Keyed { id: 1, note: "a" }) == Just(Keyed { id: 1, note: "b" }))
+  IO.printLine(Keyed { id: 1, note: "a" } != Keyed { id: 1, note: "b" })
+  IO.printLine(version(1, "a") == version(1, "b"))
+  IO.printLine([version(1, "a")] == [version(1, "b")])
+  IO.printLine((1, Just(version(1, "a"))) == (1, Just(version(2, "a"))))
+  IO.printLine([version(2, "x"), version(10, "y"), version(10, "z"), version(3, "w")].max)
+  IO.printLine([version(2, "x"), version(2, "y")].min)
+  IO.printLine([3, 10, 2.5].max)
+  IO.printLine(["b", "～", "😀", "a"].max)
+  IO.printLine([(2, "a"), (1, "z")].max)
+  IO.printLine([[1, 2], [1], [1, 1, 5]].max)
+  IO.printLine(Node(1, Empty, Empty) == Node(1, Empty, Empty))
+  IO.printLine([1, 2, 3].find { |x| x > 1 })
+  IO.printLine([(1, "a"), (2, "b")].find { |n, _| n == 2 })
+  IO.printLine([1].find { |x| x > 1 } == None)
+  IO.printLine("a" < "b")
+  IO.printLine({ |x: Integer| x } == { |x: Integer| x })
+  IO.printLine("a" == "a")
+  IO.printLine([] == [1])
+  IO.printLine(version(2, "a") < version(10, "a"))
+  IO.printLine("b".compare("a"))
+  IO.printLine(1.compare(1.0))
+end
+)KEX",
+                "true\n"
+                "true\n"
+                "false\n"
+                "true\n"
+                "true\n"
+                "true\n"
+                "false\n"
+                "true\n"
+                "false\n"
+                "false\n"
+                "true\n"
+                "true\n"
+                "false\n"
+                "Version { major: 10, note: \"y\" }\n"
+                "Version { major: 2, note: \"x\" }\n"
+                "10\n"
+                "😀\n"
+                "(2, \"a\")\n"
+                "[1, 2]\n"
+                "true\n"
+                "2\n"
+                "(2, \"b\")\n"
+                "true\n"
+                "true\n"
+                "false\n"
+                "true\n"
+                "false\n"
+                "true\n"
+                "Greater\n"
+                "Equal\n");
+        });
+
+        it("give what a value shows as with to(String)", []() {
+            programPrints(
+                R"KEX(record Dot do
+  x : Integer
+end
+type Light = On | Dim(Integer)
+main do
+  IO.printLine([1, 2].to(String).or("none"))
+  IO.printLine((1, "a").to(String).or("none"))
+  IO.printLine(Dot { x: 1 }.to(String).or("none"))
+  IO.printLine(Dim(2).to(String).or("none"))
+  IO.printLine((1..3).to(String).or("none"))
+  IO.printLine(Just(1).to(String).or("none"))
+  IO.printLine(:abc.to(String).or("none"))
+  IO.printLine(1.compare(2).to(String).or("none"))
+end
+)KEX",
+                "[1, 2]\n"
+                "(1, \"a\")\n"
+                "Dot { x: 1 }\n"
+                "Dim(2)\n"
+                "1..3\n"
+                "1\n"
+                "abc\n"
+                "Less\n");
+        });
+
+        it("show a value and its type with IO.inspect", []() {
+            programPrints(
+                R"KEX(module Signals do
+  type Light = On | Dim(Integer)
+  record Lamp do
+    light : Light
+  end
+end
+using Signals
+
+record Marker do
+end
+
+main do
+  IO.inspect(1)
+  IO.inspect("a")
+  IO.inspect([1, 2.5, "x", 3])
+  IO.inspect([None, Just(1)])
+  IO.inspect([])
+  IO.inspect(Just("a"))
+  IO.inspect(Lamp { light: On })
+  IO.inspect(On)
+  IO.inspect([Dim(1), On])
+  IO.inspect((1, "a"))
+  IO.inspect(1..3)
+  IO.inspect(:off)
+  IO.inspect(true)
+  IO.inspect(None)
+  IO.inspect([Ok(1), Error("e")])
+end
+)KEX",
+                "1 : Integer\n"
+                "\"a\" : String\n"
+                "[1, 2.5, \"x\", 3] : [Integer | Float | String]\n"
+                "[None, Just(1)] : [Optional<Integer>]\n"
+                "[] : [?]\n"
+                "Just(\"a\") : Optional<String>\n"
+                "Signals.Lamp { light: On } : Signals.Lamp\n"
+                "On : Light\n"
+                "[Dim(1), On] : [Light]\n"
+                "(1, \"a\") : Tuple\n"
+                "1..3 : Range\n"
+                ":off : Atom\n"
+                "true : Bool\n"
+                "None : Optional\n"
+                "[Ok(1), Error(\"e\")] : [Result<Integer, ?>]\n");
         });
 
         it("write a Float with the fewest digits that say it", []() {
@@ -772,16 +939,23 @@ end
         // takes: it goes into a list of its own here, with the reason.
         it("have the intrinsics listed here", []() {
             const std::set<std::string> both{
+                "console.enabled?/0",
                 "fun.patternMismatch/2",
                 "integer.text/1",
+                "io.inspectRendered/2",
                 "io.inspect_plain/1",
                 "io.print/1",
                 "io.printLine/1",
+                "io.value_type_name/1",
+                "kex.inspect/2",
                 "kex.kind/1",
                 "kex.show/1",
                 "list.at/2",
+                "list.find/2",
                 "list.join/1",
                 "list.length/1",
+                "list.max/1",
+                "list.min/1",
                 "number.abs/1",
                 "number.add/2",
                 "number.ceil/1",
@@ -798,8 +972,11 @@ end
                 "number.sub/3",
                 "number.toInteger/1",
                 "prelude.==/2",
+                "prelude.compare/2",
+                "prelude.inspectValue/2",
                 "prelude.items/1",
                 "prelude.showValue/1",
+                "prelude.size/2",
                 "prelude.to/2",
                 "prelude.to/Showable/3",
                 "range.bounds/1",

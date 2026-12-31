@@ -70,18 +70,25 @@ static constexpr auto text(const char* literal) -> Text {
     return {literal, static_cast<int64_t>(__builtin_strlen(literal))};
 }
 
-// How the values of a record or a constructor are written: its name, a record's
-// fields or null, and its type's own `showValue` or null. The emitted code has
-// one for each that the program makes.
+// What the runtime knows of a record or a constructor: its type, its name, a
+// record's fields or null, and its type's own `showValue` and `compare` or null.
+// The emitted code has one for each that the program makes.
 struct Shape {
     Text tag;
     int64_t arity;
+    Text type;
     Text name;
     const Text* fields;
     Value (*show)(Value);
+    Value (*compare)(Value, Value);
 };
 extern "C" const Shape kex_shapes[];
 extern "C" const int64_t kex_shape_count;
+
+// Call a function value; the emitted code has them, whose calls C++ cannot make.
+extern "C" auto kex_apply1(Value function, Value a) -> Value;
+extern "C" auto kex_apply2(Value function, Value a, Value b) -> Value;
+extern "C" auto kex_apply3(Value function, Value a, Value b, Value c) -> Value;
 // ── Failures ────────────────────────────────────────────────────────────────
 
 static auto write(Text text, FILE* file) -> void {
@@ -374,13 +381,16 @@ struct KnownAtoms {
     Value yes;
     Value no;
     Value none;
-    Value unit;
+    Value voidValue;
     Value nil;
     Value emptyMap;
     Value range;
     Value just;
     Value ok;
     Value error;
+    Value less;
+    Value equal;
+    Value greater;
 };
 
 static KnownAtoms known;
@@ -691,16 +701,68 @@ extern "C" auto kex_number_abs(Value value) -> Value {
     return mpz_sgn(number.number()) < 0 ? kex_neg(value) : value;
 }
 
+// The Shape of a record, a constructor or an atom, or null for none.
+static auto shapeOf(Value value) -> const Shape* {
+    const bool tagged = isKind(value, Kind::Tagged);
+    if (!tagged && !isKind(value, Kind::Atom)) {
+        return nullptr;
+    }
+    const auto tag = textOf(tagged ? partsOf(value)[0] : value);
+    const auto arity = tagged ? partsOf(value).count - 1 : 0;
+    for (int64_t i = 0; i < kex_shape_count; i++) {
+        if (kex_shapes[i].arity == arity && sameText(kex_shapes[i].tag, tag)) {
+            return &kex_shapes[i];
+        }
+    }
+    return nullptr;
+}
+
+static auto isRange(Value value) -> bool {
+    return isKind(value, Kind::Tagged) && partsOf(value)[0] == known.range;
+}
+
+// The constructors of the library that need no Shape.
+static auto isResult(Value tag) -> bool {
+    return tag == known.just || tag == known.ok || tag == known.error;
+}
+
+static auto isList(Value value) -> bool {
+    return value == known.nil || isKind(value, Kind::Cell);
+}
+
+// intrinsic list.length/1
+extern "C" auto kex_list_length(Value list) -> Value {
+    int64_t count = 0;
+    for (auto rest = list; isKind(rest, Kind::Cell); rest = partsOf(rest)[1]) {
+        count++;
+    }
+    return small(count);
+}
+
 // ── Comparing ───────────────────────────────────────────────────────────────
 
-// Below zero where `a` comes first, zero where they are the same, exactly: no
-// Integer is rounded to a Float for it.
+// Byte by byte, which for UTF-8 is by code point.
+static auto compareText(Text a, Text b) -> int {
+    const auto shorter = a.count < b.count ? a.count : b.count;
+    const int first = memcmp(a.bytes, b.bytes, static_cast<size_t>(shorter));
+    return first != 0 ? first : (a.count > b.count) - (a.count < b.count);
+}
+
+static auto areStrings(Value a, Value b) -> bool {
+    return isKind(a, Kind::String) && isKind(b, Kind::String);
+}
+
+// Of numbers or Strings, below zero where `a` comes first, zero where they are
+// the same, exactly: no Integer is rounded to a Float for it.
 static auto compare(Value a, Value b) -> int {
     if (isSmall(a) && isSmall(b)) {
         return (a > b) - (a < b);
     }
+    if (areStrings(a, b)) {
+        return compareText(textOf(a), textOf(b));
+    }
     if (!isNumber(a) || !isNumber(b)) {
-        fail("only numbers can be ordered yet");
+        fail("only numbers and Strings can be ordered with `<` yet");
     }
     if (isFloat(a) && isFloat(b)) {
         const auto left = kex_float_value(a);
@@ -758,6 +820,126 @@ static auto equal(Value a, Value b, Numbers numbers) -> bool {
                 b = partsOf(b)[1];
                 break;
         }
+    }
+    return true;
+}
+
+// What two values' type says of their order, if it has a `compare` that does.
+struct OwnOrder {
+    bool known;
+    int order;
+};
+
+static auto ownOrder(Value a, Value b) -> OwnOrder {
+    const auto* left = shapeOf(a);
+    const auto* right = left && left->compare ? shapeOf(b) : nullptr;
+    if (!right || right->compare != left->compare) {
+        return {false, 0};
+    }
+    const auto order = left->compare(a, b);
+    if (order == known.less) {
+        return {true, -1};
+    }
+    return {order == known.equal || order == known.greater, order == known.greater ? 1 : 0};
+}
+
+// The program ends where only the library knows how a value compares.
+static auto refuseForeign(Value value) -> void {
+    if (isKind(value, Kind::Tagged) && !isRange(value) && !isResult(partsOf(value)[0]) &&
+        !shapeOf(value)) {
+        fail("values of these types cannot be compared yet");
+    }
+}
+
+// An atom is before a value with fields, as Empty is before Node(1).
+static auto kindOrder(Value value) -> int {
+    if (isKind(value, Kind::Atom)) {
+        return 1;
+    }
+    if (!isKind(value, Kind::Tagged) && !isKind(value, Kind::Tuple)) {
+        fail("values of these types have no order");
+    }
+    return 2;
+}
+
+// The order `sort`, `min` and `max` go by: a type's own `compare`, else by what
+// a value holds, in turn.
+static auto order(Value a, Value b) -> int {
+    while (a != b) {
+        if ((isNumber(a) && isNumber(b)) || areStrings(a, b)) {
+            return compare(a, b);
+        }
+        if (const auto own = ownOrder(a, b); own.known) {
+            return own.order;
+        }
+        refuseForeign(a);
+        refuseForeign(b);
+        if (isList(a) && isList(b)) {
+            if (a == known.nil || b == known.nil) {
+                return a == known.nil ? -1 : 1;
+            }
+            if (const int first = order(partsOf(a)[0], partsOf(b)[0]); first != 0) {
+                return first;
+            }
+            a = partsOf(a)[1];
+            b = partsOf(b)[1];
+            continue;
+        }
+        if (const int kinds = kindOrder(a) - kindOrder(b); kinds != 0) {
+            return kinds;
+        }
+        if (isKind(a, Kind::Atom)) {
+            return compareText(textOf(a), textOf(b));
+        }
+        const auto left = partsOf(a);
+        const auto right = partsOf(b);
+        if (left.count != right.count) {
+            return left.count < right.count ? -1 : 1;
+        }
+        for (int64_t i = 0; i < left.count; i++) {
+            if (const int part = order(left[i], right[i]); part != 0) {
+                return part;
+            }
+        }
+        return 0;
+    }
+    return 0;
+}
+
+// Kex's `==`: numbers by value, a type with its own `compare` by that, and the
+// rest by what they hold.
+static auto same(Value a, Value b) -> bool {
+    while (a != b) {
+        if (isNumber(a) && isNumber(b)) {
+            return compare(a, b) == 0;
+        }
+        if (const auto own = ownOrder(a, b); own.known) {
+            return own.order == 0;
+        }
+        refuseForeign(a);
+        refuseForeign(b);
+        if (!sameKind(a, b)) {
+            return false;
+        }
+        if (isKind(a, Kind::Cell)) {
+            if (!same(partsOf(a)[0], partsOf(b)[0])) {
+                return false;
+            }
+            a = partsOf(a)[1];
+            b = partsOf(b)[1];
+            continue;
+        }
+        if (!isKind(a, Kind::Tagged) && !isKind(a, Kind::Tuple)) {
+            return equal(a, b, Numbers::ByValue);
+        }
+        const auto left = partsOf(a);
+        const auto right = partsOf(b);
+        for (int64_t i = 0; i < left.count; i++) {
+            if (!same(left[i], right[i])) {
+                return false;
+            }
+        }
+        return true;
     }
     return true;
 }
@@ -830,10 +1012,6 @@ extern "C" auto kex_is_string(Value value) -> Value {
 
 extern "C" auto kex_is_atom(Value value) -> Value {
     return truth(isKind(value, Kind::Atom) && value != known.nil && value != known.emptyMap);
-}
-
-static auto isList(Value value) -> bool {
-    return value == known.nil || isKind(value, Kind::Cell);
 }
 
 extern "C" auto kex_is_list(Value value) -> Value {
@@ -975,22 +1153,6 @@ static auto floatText(double number) -> Value {
     return out.value();
 }
 
-// The Shape of a record, a constructor or an atom, or null for none.
-static auto shapeOf(Value value) -> const Shape* {
-    const bool tagged = isKind(value, Kind::Tagged);
-    if (!tagged && !isKind(value, Kind::Atom)) {
-        return nullptr;
-    }
-    const auto tag = textOf(tagged ? partsOf(value)[0] : value);
-    const auto arity = tagged ? partsOf(value).count - 1 : 0;
-    for (int64_t i = 0; i < kex_shape_count; i++) {
-        if (kex_shapes[i].arity == arity && sameText(kex_shapes[i].tag, tag)) {
-            return &kex_shapes[i];
-        }
-    }
-    return nullptr;
-}
-
 // Text as a String literal writes it.
 static auto addQuoted(Writer& out, Text written) -> void {
     out.add(text("\""));
@@ -1017,6 +1179,11 @@ static auto addQuoted(Writer& out, Text written) -> void {
         }
     }
     out.add(text("\""));
+}
+
+// Whether it is of the library's Ordering, whose values the runtime makes.
+static auto isOrdering(Value value) -> bool {
+    return value == known.less || value == known.equal || value == known.greater;
 }
 
 static auto isLower(char c) -> bool {
@@ -1050,15 +1217,6 @@ static auto addShown(Writer& out, Value value) -> void;
 
 // Each of `values` as a program writes it, with its name before it if it has one.
 static auto addAll(Writer& out, Parts values, const Text* names) -> void;
-
-static auto isRange(Value value) -> bool {
-    return isKind(value, Kind::Tagged) && partsOf(value)[0] == known.range;
-}
-
-// The constructors of the library that need no Shape.
-static auto isResult(Value tag) -> bool {
-    return tag == known.just || tag == known.ok || tag == known.error;
-}
 
 // A record or a constructor with fields.
 static auto addTagged(Writer& out, Value value) -> void {
@@ -1115,12 +1273,14 @@ static auto addInspected(Writer& out, Value value) -> void {
     } else if (isKind(value, Kind::Tagged)) {
         addTagged(out, value);
     } else if (
-        isInteger(value) || isFloat(value) || value == known.unit || value == known.yes ||
+        isInteger(value) || isFloat(value) || value == known.voidValue || value == known.yes ||
         value == known.no) {
         addShown(out, value);
     } else if (const auto* shape = shapeOf(value)) {
         out.add(shape->name);
         out.add(text(shape->fields ? " {}" : ""));
+    } else if (isOrdering(value)) {
+        out.add(textOf(value));
     } else {
         addAtom(out, textOf(value));
     }
@@ -1147,7 +1307,7 @@ static auto addShown(Writer& out, Value value) -> void {
         out.add(textOf(digits.value()));
     } else if (isFloat(value)) {
         out.add(textOf(floatText(kex_float_value(value))));
-    } else if (value == known.unit) {
+    } else if (value == known.voidValue) {
         out.add(text("()"));
     } else if (isKind(value, Kind::String) || value == known.yes || value == known.no) {
         out.add(textOf(value));
@@ -1174,6 +1334,111 @@ extern "C" auto kex_io_inspect_plain(Value value) -> Value {
     Writer out(Kind::String, kShownRoom);
     addInspected(out, value);
     return out.value();
+}
+
+// intrinsic kex.inspect/2
+extern "C" auto kex_kex_inspect(Value value, Value) -> Value {
+    return kex_io_inspect_plain(value);
+}
+
+// intrinsic prelude.inspectValue/2
+extern "C" auto kex_prelude_inspectValue(Value value, Value) -> Value {
+    return kex_io_inspect_plain(value);
+}
+
+// intrinsic console.enabled?/0
+// No colors are written yet.
+extern "C" auto kex_console_enabled_() -> Value {
+    return known.no;
+}
+
+static auto addTypeName(Writer& out, Value value) -> void;
+
+static auto typeNameOf(Value value) -> Text {
+    Writer out(Kind::String, kShownRoom);
+    addTypeName(out, value);
+    return textOf(out.value());
+}
+
+// How much of a type's name comes before what it is of: `Optional<`.
+static auto baseOf(Text name) -> Text {
+    const auto* open =
+        static_cast<const char*>(memchr(name.bytes, '<', static_cast<size_t>(name.count)));
+    return open ? Text{name.bytes, open - name.bytes} : name;
+}
+
+// The types of a list's elements, each once: `String | Integer`. One is
+// `Optional` where another shows of what: `Optional<Integer>`.
+static auto addElementTypes(Writer& out, Value list) -> void {
+    // The first element of each type, and how many there are.
+    const auto names = kex_tuple(numberOf(kex_list_length(list)));
+    int64_t count = 0;
+    for (auto rest = list; isKind(rest, Kind::Cell); rest = partsOf(rest)[1]) {
+        const auto name = typeNameOf(partsOf(rest)[0]);
+        int64_t at = 0;
+        while (at < count && !sameText(baseOf(textOf(partsOf(names)[at])), baseOf(name))) {
+            at++;
+        }
+        if (at == count) {
+            partsOf(names)[count++] = stringOf(name);
+        } else if (const auto seen = textOf(partsOf(names)[at]); baseOf(seen).count == seen.count) {
+            partsOf(names)[at] = stringOf(name);
+        }
+    }
+    for (int64_t i = 0; i < count; i++) {
+        out.add(text(i == 0 ? "" : " | "));
+        out.add(textOf(partsOf(names)[i]));
+    }
+    if (count == 0) {
+        out.add(text("?"));
+    }
+}
+
+// A value's type, as far as the value shows it.
+static auto addTypeName(Writer& out, Value value) -> void {
+    if (isList(value)) {
+        out.add(text("["));
+        addElementTypes(out, value);
+        out.add(text("]"));
+        return;
+    }
+    if (isKind(value, Kind::Tagged) && isResult(partsOf(value)[0])) {
+        const auto tag = partsOf(value)[0];
+        out.add(text(tag == known.just ? "Optional<" : tag == known.ok ? "Result<" : "Result<?, "));
+        addTypeName(out, partsOf(value)[1]);
+        out.add(text(tag == known.ok ? ", ?>" : ">"));
+        return;
+    }
+    const auto* shape = shapeOf(value);
+    out.add(
+        isInteger(value)                          ? text("Integer")
+        : isFloat(value)                          ? text("Float")
+        : isKind(value, Kind::String)             ? text("String")
+        : value == known.yes || value == known.no ? text("Bool")
+        : isKind(value, Kind::Tuple)              ? text("Tuple")
+        : value == known.voidValue                ? text("Void")
+        : value == known.emptyMap                 ? text("Map")
+        : value == known.none                     ? text("Optional")
+        : isRange(value)                          ? text("Range")
+        : shape                                   ? shape->type
+        : isOrdering(value)                       ? text("Ordering")
+        : isKind(value, Kind::Atom)               ? text("Atom")
+                                                  : text("Any"));
+}
+
+// intrinsic io.value_type_name/1
+extern "C" auto kex_io_value_type_name(Value value) -> Value {
+    return stringOf(typeNameOf(value));
+}
+
+// intrinsic io.inspectRendered/2
+extern "C" auto kex_io_inspectRendered(Value value, Value rendered) -> Value {
+    fflush(stdout);
+    write(textOf(rendered), stderr);
+    write(text(" : "), stderr);
+    write(typeNameOf(value), stderr);
+    write(text("\n"), stderr);
+    return value;
 }
 
 // intrinsic prelude.showValue/1
@@ -1225,7 +1490,7 @@ extern "C" auto kex_kex_kind(Value value) -> Value {
     if (value == known.none) {
         return atomNamed("none");
     }
-    if (value == known.unit) {
+    if (value == known.voidValue) {
         return atomNamed("other");
     }
     if (value == known.nil) {
@@ -1327,15 +1592,6 @@ static auto justOf(Value value) -> Value {
     return just;
 }
 
-// intrinsic list.length/1
-extern "C" auto kex_list_length(Value list) -> Value {
-    int64_t count = 0;
-    for (auto rest = list; isKind(rest, Kind::Cell); rest = partsOf(rest)[1]) {
-        count++;
-    }
-    return small(count);
-}
-
 // intrinsic list.at/2
 extern "C" auto kex_list_at(Value list, Value index) -> Value {
     if (!isSmall(index) || numberOf(index) < 0) {
@@ -1346,6 +1602,62 @@ extern "C" auto kex_list_at(Value list, Value index) -> Value {
         rest = partsOf(rest)[1];
     }
     return isKind(rest, Kind::Cell) ? justOf(partsOf(rest)[0]) : known.none;
+}
+
+// A block's result for `item`: one of several parameters takes a tuple apart.
+static auto applyItem(Value block, Value item) -> Value {
+    if (isKind(block, Kind::Closure) && isKind(item, Kind::Tuple)) {
+        const auto parts = partsOf(item);
+        if (parts.count == 2 && takes(block, 2)) {
+            return kex_apply2(block, parts[0], parts[1]);
+        }
+        if (parts.count == 3 && takes(block, 3)) {
+            return kex_apply3(block, parts[0], parts[1], parts[2]);
+        }
+    }
+    return kex_apply1(block, item);
+}
+
+// Whether it counts as true.
+static auto isTruthy(Value value) -> bool {
+    return value != known.no && value != known.none && value != known.voidValue;
+}
+
+// intrinsic list.find/2
+extern "C" auto kex_list_find(Value list, Value block) -> Value {
+    for (auto rest = list; isKind(rest, Kind::Cell); rest = partsOf(rest)[1]) {
+        const auto element = partsOf(rest)[0];
+        if (isTruthy(applyItem(block, element))) {
+            return justOf(element);
+        }
+    }
+    return known.none;
+}
+
+// The first element that no other is further than, in the direction of `sign`.
+static auto furthest(Value list, int sign) -> Value {
+    if (list == known.nil) {
+        return known.none;
+    }
+    auto found = partsOf(list)[0];
+    for (auto rest = partsOf(list)[1]; isKind(rest, Kind::Cell); rest = partsOf(rest)[1]) {
+        const auto element = partsOf(rest)[0];
+        const int against = order(element, found);
+        if (sign > 0 ? against > 0 : against < 0) {
+            found = element;
+        }
+    }
+    return justOf(found);
+}
+
+// intrinsic list.max/1
+extern "C" auto kex_list_max(Value list) -> Value {
+    return furthest(list, 1);
+}
+
+// intrinsic list.min/1
+extern "C" auto kex_list_min(Value list) -> Value {
+    return furthest(list, -1);
 }
 
 // intrinsic list.join/1
@@ -1366,22 +1678,15 @@ extern "C" auto kex_list_join(Value list) -> Value {
 // reach every type there is. These serve the types there are here, and fail for
 // the rest.
 
-// Whether its type may say itself what is equal.
-static auto ownEquality(Value value) -> bool {
-    if (isKind(value, Kind::Atom)) {
-        const auto name = textOf(value);
-        return value != known.none && value != known.unit && name.count > 0 &&
-               name.bytes[0] >= 'A' && name.bytes[0] <= 'Z';
-    }
-    return isKind(value, Kind::Tagged) || isKind(value, Kind::Tuple) || isKind(value, Kind::Cell);
-}
-
 // intrinsic prelude.==/2
 extern "C" auto kex_prelude___(Value a, Value b) -> Value {
-    if (ownEquality(a) || ownEquality(b)) {
-        fail("values of this type cannot be compared yet");
-    }
-    return kex_same_number(a, b);
+    return truth(same(a, b));
+}
+
+// intrinsic prelude.compare/2
+extern "C" auto kex_prelude_compare(Value a, Value b) -> Value {
+    const int found = order(a, b);
+    return found < 0 ? known.less : found > 0 ? known.greater : known.equal;
 }
 
 // intrinsic number.eq/2
@@ -1459,6 +1764,11 @@ extern "C" auto kex_number_gte(Value a, Value b, Value) -> Value {
     return kex_at_least(a, b);
 }
 
+// intrinsic prelude.size/2
+extern "C" [[noreturn]] auto kex_prelude_size(Value, Value) -> Value {
+    fail("the size of a value of this type cannot be asked yet");
+}
+
 // intrinsic prelude.items/1
 extern "C" auto kex_prelude_items(Value value) -> Value {
     if (!isRange(value)) {
@@ -1467,17 +1777,23 @@ extern "C" auto kex_prelude_items(Value value) -> Value {
     return kex_range_items(value);
 }
 
+// Whether it is an atom a program writes as one, and no value of a type.
+static auto isPlainAtom(Value value) -> bool {
+    return sameText(typeNameOf(value), text("Atom"));
+}
+
 static auto isStringNamed(Value value, const char* name) -> bool {
     return isKind(value, Kind::String) && sameText(textOf(value), text(name));
 }
 
 // intrinsic prelude.to/2
 extern "C" auto kex_prelude_to(Value value, Value type) -> Value {
+    if (isKind(type, Kind::Tagged) && isStringNamed(partsOf(type)[1], "String")) {
+        // An atom's is its name, where printing one shows it as it is written.
+        return justOf(isPlainAtom(value) ? stringOf(textOf(value)) : kex_prelude_showValue(value));
+    }
     if (isNumber(value) && isKind(type, Kind::Tagged)) {
         const auto name = partsOf(type)[1];
-        if (isStringNamed(name, "String")) {
-            return justOf(kex_kex_show(value));
-        }
         if (isStringNamed(name, "Integer")) {
             return justOf(kex_number_toInteger(value));
         }
@@ -1509,14 +1825,14 @@ extern "C" [[noreturn]] auto kex_fun_patternMismatch(Value where, Value value) -
 // intrinsic io.print/1
 extern "C" auto kex_io_print(Value value) -> Value {
     write(textOf(kex_kex_show(value)), stdout);
-    return known.unit;
+    return known.voidValue;
 }
 
 // intrinsic io.printLine/1
 extern "C" auto kex_io_printLine(Value value) -> Value {
     kex_io_print(value);
     write(text("\n"), stdout);
-    return known.unit;
+    return known.voidValue;
 }
 
 // ── A program ───────────────────────────────────────────────────────────────
@@ -1525,13 +1841,16 @@ extern "C" auto kex_start() -> void {
     known.yes = atomNamed("true");
     known.no = atomNamed("false");
     known.none = atomNamed("None");
-    known.unit = atomNamed("Kex.Unit");
+    known.voidValue = atomNamed("Kex.Unit");
     known.nil = atomNamed("[]");
     known.emptyMap = atomNamed("#{}");
     known.range = atomNamed("Range");
     known.just = atomNamed("Just");
     known.ok = atomNamed("Ok");
     known.error = atomNamed("Error");
+    known.less = atomNamed("Less");
+    known.equal = atomNamed("Equal");
+    known.greater = atomNamed("Greater");
 }
 
 extern "C" auto kex_finish() -> void {

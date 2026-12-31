@@ -659,13 +659,20 @@ struct ValueShape {
     // What such a value carries, and how many fields.
     std::string tag;
     int arity = 0;
-    // What it is written with: `On`, whatever module declares it.
+    // The type it is of and what it is written with, as they are shown:
+    // `Light` and `On`, whatever module declares them.
+    std::string type;
     std::string shown;
     // A record's, in order; a constructor's have no names.
     std::optional<std::vector<std::string>> fields;
-    // The type's own `showValue`, if it has one, and the modules it may be in.
-    std::string showFunction;
-    std::vector<std::string> showModules;
+    // A function of the type's own that the runtime calls, and the modules it
+    // may be in.
+    struct Function {
+        std::string name;
+        std::vector<std::string> modules;
+    };
+    std::optional<Function> showValue;
+    std::optional<Function> compare;
 };
 
 struct Module {
@@ -727,6 +734,18 @@ inline auto atomPattern(std::string atom) -> PatternPtr {
     p->kind = PatKind::Lit;
     p->litKind = LitKind::Atom;
     p->litText = std::move(atom);
+    return p;
+}
+// A pattern matching a constructor's values, whatever its `fields` hold.
+inline auto constructorPattern(std::string tag, int fields) -> PatternPtr {
+    auto p = std::make_unique<Pattern>();
+    p->kind = PatKind::Construct;
+    p->tag = std::move(tag);
+    for (int i = 0; i < fields; i++) {
+        auto wild = std::make_unique<Pattern>();
+        wild->kind = PatKind::Wild;
+        p->args.push_back(std::move(wild));
+    }
     return p;
 }
 // What a caller passes for an argument it leaves out (names::kDefaultArgument).

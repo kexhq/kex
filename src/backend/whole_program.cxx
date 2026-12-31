@@ -150,7 +150,7 @@ private:
     }
 
     // A value the program makes: how it shows is part of the program, and so is
-    // what its type's own `showValue` reaches.
+    // what its type's own `showValue` and `compare` reach.
     auto made(const std::string& tag, int arity) -> void {
         const auto found = m_shapes.find({tag, arity});
         if (found == m_shapes.end() || m_made.contains(found->first)) {
@@ -159,15 +159,20 @@ private:
         const auto& shape = *found->second;
         auto& kept = m_made[found->first];
         kept.shape = &shape;
-        if (shape.showFunction.empty()) {
-            return;
-        }
-        for (const auto& module : shape.showModules) {
-            if (kept.show = reach(module, shape.showFunction, 1); !kept.show.empty()) {
-                return;
+        const auto own = [&](const std::optional<ir::ValueShape::Function>& function,
+                             int arity) -> std::string {
+            if (!function) {
+                return {};
             }
-        }
-        unsupported("the `showValue` of `" + shape.shown + "`", m_target);
+            for (const auto& module : function->modules) {
+                if (auto name = reach(module, function->name, arity); !name.empty()) {
+                    return name;
+                }
+            }
+            unsupported("the `" + function->name + "` of `" + shape.type + "`", m_target);
+        };
+        kept.show = own(shape.showValue, 1);
+        kept.compare = own(shape.compare, 2);
     }
 
     // A library function as recorded has had no pass run over it.
