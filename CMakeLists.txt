@@ -281,6 +281,13 @@ add_library(kex_lib
     src/semantic/typechecker_unify.cxx
     src/semantic/exhaustiveness.cxx
     src/semantic/typechecker_expr.cxx
+    src/semantic/typechecker_infer_bindings.cxx
+    src/semantic/typechecker_infer_collections.cxx
+    src/semantic/typechecker_infer_control.cxx
+    src/semantic/typechecker_infer_dot_call.cxx
+    src/semantic/typechecker_infer_functions.cxx
+    src/semantic/typechecker_infer_names.cxx
+    src/semantic/typechecker_infer_operators.cxx
     src/semantic/typechecker_intrinsics.cxx
     src/lsp/expanded_files.cxx
     src/lsp/workspace.cxx

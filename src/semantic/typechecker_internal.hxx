@@ -452,4 +452,58 @@ auto bindHintVars(
     }
 }
 
+// The type of field `name` of a structural record type, through an
+// intersection (`{ name: String } & R`), or null.
+inline auto structuralField(const TypePtr& type, const std::string& name) -> TypePtr {
+    if (const auto* record = std::get_if<RecordType>(&type->kind)) {
+        for (const auto& [fieldName, fieldType] : record->fields) {
+            if (fieldName == name) {
+                return fieldType;
+            }
+        }
+    }
+    if (const auto* intersection = std::get_if<IntersectionType>(&type->kind)) {
+        for (const auto& member : intersection->members) {
+            if (auto found = member ? structuralField(member, name) : nullptr) {
+                return found;
+            }
+        }
+    }
+    return nullptr;
+}
+
+// A bare `~f` capture — no argument groups, no operator, unqualified. Like a
+// shorthand lambda, it needs the callee's signature to know what it's being
+// checked against, so it's deferred to the contextual (hinted) pass.
+inline auto isBareCapture(const ast::Expr* e) -> bool {
+    if (!e) {
+        return false;
+    }
+    return std::holds_alternative<ast::CurryExpr>(e->kind) && writtenFunction(*e);
+}
+
+// While it lives, the `.try`s written directly in one block's body (not in a
+// block nested in it, not under a `trying`) are collected into `tries`.
+struct BlockTries {
+    using Tries = std::vector<std::pair<SourceLocation, TypePtr>>;
+    BlockTries(Tries*& slot, int& depth, int blockDepth)
+        : m_slot(slot),
+          m_depth(depth),
+          m_savedSlot(std::exchange(slot, &tries)),
+          m_savedDepth(std::exchange(depth, blockDepth)) {}
+    ~BlockTries() {
+        m_slot = m_savedSlot;
+        m_depth = m_savedDepth;
+    }
+    BlockTries(const BlockTries&) = delete;
+    auto operator=(const BlockTries&) -> BlockTries& = delete;
+    Tries tries;
+
+private:
+    Tries*& m_slot;
+    int& m_depth;
+    Tries* m_savedSlot;
+    int m_savedDepth;
+};
+
 } // namespace kex::semantic::detail
