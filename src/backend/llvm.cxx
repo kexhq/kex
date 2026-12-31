@@ -106,7 +106,7 @@ public:
         m_functions +=
             "\ndefine i32 @main(i32 %argc, ptr %argv) {\n"
             "  call void @kex_start()\n" +
-            atomSetup() +
+            constantSetup() +
             (takesArguments ? "  %args = call i64 @kex_arguments(i32 %argc, ptr %argv)\n" : "") +
             "  %result = call tailcc " + Value{"", m_bareResults.at(main)}.type() + " " + main +
             (takesArguments ? "(i64 %args)\n" : "()\n") +
@@ -315,25 +315,32 @@ private:
 
     // An atom is one object in the whole program, found when it starts.
     auto atom(const std::string& name) -> std::string {
-        const auto [found, added] =
-            m_atoms.emplace(name, "@atom." + std::to_string(m_atoms.size()));
+        return constant("kex_atom", name);
+    }
+
+    // What the runtime's `constructor` makes of `text`: made once, when the
+    // program starts, and used wherever it is written.
+    auto constant(const std::string& constructor, const std::string& text) -> std::string {
+        const auto [found, added] = m_constants.emplace(
+            std::pair{constructor, text}, "@constant." + std::to_string(m_constants.size()));
         if (added) {
-            m_globals += found->second + " = internal global i64 0 ; " + escaped(name) + "\n";
+            m_globals += found->second + " = internal global i64 0 ; " + escaped(text) + "\n";
         }
         const auto result = fresh();
         line(result + " = load i64, ptr " + found->second);
         return result;
     }
 
-    auto atomSetup() -> std::string {
+    auto constantSetup() -> std::string {
         std::string out;
-        for (const auto& [name, global] : m_atoms) {
+        for (const auto& [made, global] : m_constants) {
+            const auto& [constructor, text] = made;
             const auto value = fresh();
-            out += "  " + value + " = call i64 @kex_atom(ptr " + bytes(name) + ", i64 " +
-                   std::to_string(name.size()) + ")\n";
+            m_declarations.insert("i64 @" + constructor + "(ptr, i64)");
+            out += "  " + value + " = call i64 @" + constructor + "(ptr " + bytes(text) + ", i64 " +
+                   std::to_string(text.size()) + ")\n";
             out += "  store i64 " + value + ", ptr " + global + "\n";
         }
-        m_declarations.insert("i64 @kex_atom(ptr, i64)");
         m_declarations.insert("void @kex_start()");
         m_declarations.insert("void @kex_finish()");
         return out;
@@ -353,9 +360,9 @@ private:
                 if (l.text.size() <= 18) {
                     return {small(std::stoll(l.text))};
                 }
-                return {ofBytes("kex_integer", l.text)};
+                return {constant("kex_integer", l.text)};
             }
-            case LitKind::String: return {ofBytes("kex_string", l.text)};
+            case LitKind::String: return {constant("kex_string", l.text)};
             case LitKind::Bool: return {atom(l.boolValue ? "true" : "false")};
             case LitKind::None: return {atom("None")};
             case LitKind::Atom: return {atom(l.text)};
@@ -365,15 +372,6 @@ private:
             case LitKind::EmptyMap: return {atom("#{}")};
         }
         return {"0"};
-    }
-
-    auto ofBytes(const std::string& constructor, const std::string& text) -> std::string {
-        m_declarations.insert("i64 @" + constructor + "(ptr, i64)");
-        const auto result = fresh();
-        line(
-            result + " = call i64 @" + constructor + "(ptr " + bytes(text) + ", i64 " +
-            std::to_string(text.size()) + ")");
-        return result;
     }
 
     // ── Functions ───────────────────────────────────────────────────────────
@@ -1186,7 +1184,8 @@ private:
     std::string m_globals;
     std::set<std::string> m_declarations;
     std::string m_functions;
-    std::map<std::string, std::string> m_atoms;
+    // By what makes each, and of what.
+    std::map<std::pair<std::string, std::string>, std::string> m_constants;
     std::map<std::string, std::string> m_own;
     // Which parameters and results of the program's functions are bare Floats.
     std::map<std::string, std::vector<bool>> m_bareParams;
