@@ -1,0 +1,50 @@
+spec/error_value_where_type_expected.kex:14:25: [KEXET-0001]: Error, type mismatch: expected Integer, got Any
+   |
+14 | let double(n: Integer = setting) -> Integer = n * 2
+   |                         ^^^^^^^
+spec/error_value_where_type_expected.kex:16:35: [KEXET-0104]: Error, `Circle` expects a value of type Integer, but got Any
+   |
+16 | let circle(value: Any) -> Shape = Circle(value)
+   |                                   ^^^^^^^^^^^^^
+spec/error_value_where_type_expected.kex:17:33: [KEXET-0105]: Error, `Pair` expects value 1 of type Integer, but got Any
+   |
+17 | let pair(value: Any) -> Shape = Pair(value, "a")
+   |                                 ^^^^^^^^^^^^^^^^
+spec/error_value_where_type_expected.kex:18:35: [KEXET-0104]: Error, `Circle` expects a value of type Integer, but got A
+   |
+18 | let circleOf(value: A) -> Shape = Circle(value)
+   |                                   ^^^^^^^^^^^^^
+spec/error_value_where_type_expected.kex:19:39: [KEXET-0454]: Error, `Box.n` expects Integer, but got A
+   |
+19 | let boxOf(value: A) -> Box = Box { n: value }
+   |                                       ^^^^^
+spec/error_value_where_type_expected.kex:20:44: [KEXET-0454]: Error, `Box.n` expects Integer, but got Number
+   |
+20 | let boxed(value: Number) -> Box = Box { n: value }
+   |                                            ^^^^^
+spec/error_value_where_type_expected.kex:24:3: [KEXET-0001]: Error, type mismatch: expected Integer, got A
+   |
+24 |   n = value
+   |   ^^^^^^^^^
+spec/error_value_where_type_expected.kex:29:3: [KEXET-0124]: Error, `early` declared to return Integer but returns A here
+   |
+29 |   return value if known
+   |   ^^^^^^^^^^^^^^^^^^^^^
+spec/error_value_where_type_expected.kex:33:27: [KEXET-0127]: Error, `same` declared to return A but body returns Integer
+   |
+33 | let same(value: A) -> A = 1
+   |                       -   ^ this has type Integer
+   |                       |
+   |                       expected because of this return type
+spec/error_value_where_type_expected.kex:55:38: [KEXET-0513]: Error, a `BookId` can't be passed as a `Labeled`: at run time it is just a `Integer`, so its own `Labeled` code would never be found. Pass it as a `BookId`, or convert it first (`.as(Integer)`)
+   |
+55 | let labeled(id: BookId) -> Labeled = id
+   |                                      ^^
+spec/error_value_where_type_expected.kex:56:50: [KEXET-0513]: Error, a `BookId` can't be passed as a `Labeled`: at run time it is just a `Integer`, so its own `Labeled` code would never be found. Pass it as a `BookId`, or convert it first (`.as(Integer)`)
+   |
+56 | let shelved(id: BookId) -> Shelf = Shelf { item: id }
+   |                                                  ^^
+spec/error_value_where_type_expected.kex:11:17: [KEXET-0001]: Error, type mismatch: expected Integer, got Any
+   |
+11 |   n : Integer = setting
+   |                 ^^^^^^^

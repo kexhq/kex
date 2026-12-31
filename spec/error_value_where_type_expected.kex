@@ -1,0 +1,60 @@
+# kex: check-only
+# Every place that takes a value checks it the same way (kexhq/kex#1735): a
+# default, a constructor's value, a field and an assignment refuse an `Any`, a
+# letter that can be any type and a `Number` that can be a Float, as a result
+# and a `let` with a written type do.
+let setting -> Any = "text"
+
+type Shape = Circle(Integer) | Pair(Integer, String)
+
+record Box do
+  n : Integer = setting
+end
+
+let double(n: Integer = setting) -> Integer = n * 2
+
+let circle(value: Any) -> Shape = Circle(value)
+let pair(value: Any) -> Shape = Pair(value, "a")
+let circleOf(value: A) -> Shape = Circle(value)
+let boxOf(value: A) -> Box = Box { n: value }
+let boxed(value: Number) -> Box = Box { n: value }
+
+let assigned(value: A) -> Integer do
+  var n = 1
+  n = value
+  n
+end
+
+let early(value: A, known: Bool) -> Integer do
+  return value if known
+  1
+end
+
+let same(value: A) -> A = 1
+
+# A distinct type is its backing at run time, so held as a trait it would run
+# the backing's code.
+trait Labeled do
+  label :> String
+end
+
+distinct type BookId = Integer
+
+make Integer, implement: Labeled do
+  let label = "integer"
+end
+
+make BookId, implement: Labeled do
+  let label = "book"
+end
+
+record Shelf do
+  item : Labeled
+end
+
+let labeled(id: BookId) -> Labeled = id
+let shelved(id: BookId) -> Shelf = Shelf { item: id }
+
+main do
+  IO.printLine(double)
+end
