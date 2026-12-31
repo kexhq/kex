@@ -1161,6 +1161,53 @@ private:
 
     // Type inference for expressions
     auto inferExpr(const ast::Expr& expr) -> TypePtr;
+    // One for each kind of expression, chosen by overload, so a kind added to
+    // the tree without one does not compile (typechecker_infer_*.cxx).
+    auto inferKind(const ast::Expr& expr, const ast::IntLiteral& node) -> TypePtr;
+    auto inferKind(const ast::Expr& expr, const ast::FloatLiteral& node) -> TypePtr;
+    auto inferKind(const ast::Expr& expr, const ast::StringLiteral& node) -> TypePtr;
+    auto inferKind(const ast::Expr& expr, const ast::BoolLiteral& node) -> TypePtr;
+    auto inferKind(const ast::Expr& expr, const ast::CharLiteral& node) -> TypePtr;
+    auto inferKind(const ast::Expr& expr, const ast::AtomLiteral& node) -> TypePtr;
+    auto inferKind(const ast::Expr& expr, const ast::TaggedLiteral& node) -> TypePtr;
+    auto inferKind(const ast::Expr& expr, const ast::Identifier& node) -> TypePtr;
+    auto inferKind(const ast::Expr& expr, const ast::UpperIdentifier& node) -> TypePtr;
+    auto inferKind(const ast::Expr& expr, const ast::ThisExpr& node) -> TypePtr;
+    auto inferKind(const ast::Expr& expr, const ast::ErrorNode& node) -> TypePtr;
+    auto inferKind(const ast::Expr& expr, const ast::LetExpr& node) -> TypePtr;
+    auto inferKind(const ast::Expr& expr, const ast::VarExpr& node) -> TypePtr;
+    auto inferKind(const ast::Expr& expr, const ast::AssignExpr& node) -> TypePtr;
+    auto inferKind(const ast::Expr& expr, const ast::UsingExpr& node) -> TypePtr;
+    auto inferKind(const ast::Expr& expr, const ast::WithExpr& node) -> TypePtr;
+    auto inferKind(const ast::Expr& expr, const ast::GeneratedDecl& node) -> TypePtr;
+    auto inferKind(const ast::Expr& expr, const ast::BinaryOp& node) -> TypePtr;
+    auto inferKind(const ast::Expr& expr, const ast::UnaryOp& node) -> TypePtr;
+    auto inferKind(const ast::Expr& expr, const ast::ListExpr& node) -> TypePtr;
+    auto inferKind(const ast::Expr& expr, const ast::MapExpr& node) -> TypePtr;
+    auto inferKind(const ast::Expr& expr, const ast::TupleExpr& node) -> TypePtr;
+    auto inferKind(const ast::Expr& expr, const ast::RangeExpr& node) -> TypePtr;
+    auto inferKind(const ast::Expr& expr, const ast::SpreadExpr& node) -> TypePtr;
+    auto inferKind(const ast::Expr& expr, const ast::RecordConstruction& node) -> TypePtr;
+    auto inferKind(const ast::Expr& expr, const ast::IfExpr& node) -> TypePtr;
+    auto inferKind(const ast::Expr& expr, const ast::ThenElseExpr& node) -> TypePtr;
+    auto inferKind(const ast::Expr& expr, const ast::TrailingIf& node) -> TypePtr;
+    auto inferKind(const ast::Expr& expr, const ast::MatchExpr& node) -> TypePtr;
+    auto inferKind(const ast::Expr& expr, const ast::ReceiveExpr& node) -> TypePtr;
+    auto inferKind(const ast::Expr& expr, const ast::LoopExpr& node) -> TypePtr;
+    auto inferKind(const ast::Expr& expr, const ast::WhileExpr& node) -> TypePtr;
+    auto inferKind(const ast::Expr& expr, const ast::BreakExpr& node) -> TypePtr;
+    auto inferKind(const ast::Expr& expr, const ast::NextExpr& node) -> TypePtr;
+    auto inferKind(const ast::Expr& expr, const ast::ReturnExpr& node) -> TypePtr;
+    auto inferKind(const ast::Expr& expr, const ast::BlockExpr& node) -> TypePtr;
+    auto inferKind(const ast::Expr& expr, const ast::TryExpr& node) -> TypePtr;
+    auto inferKind(const ast::Expr& expr, const ast::TryingExpr& node) -> TypePtr;
+    auto inferKind(const ast::Expr& expr, const ast::SpawnExpr& node) -> TypePtr;
+    auto inferKind(const ast::Expr& expr, const ast::FunctionCall& node) -> TypePtr;
+    auto inferKind(const ast::Expr& expr, const ast::Lambda& node) -> TypePtr;
+    auto inferKind(const ast::Expr& expr, const ast::ShorthandLambda& node) -> TypePtr;
+    auto inferKind(const ast::Expr& expr, const ast::CurryPlaceholder& node) -> TypePtr;
+    auto inferKind(const ast::Expr& expr, const ast::CurryExpr& node) -> TypePtr;
+    auto inferKind(const ast::Expr& expr, const ast::DotCall& node) -> TypePtr;
     // Refuses an assignment in a part of `expr` that may not run: the right
     // of `&&`/`||`, a branch of `cond then a else b`. Lowering has no form
     // for a change that may not happen (KEXEB-0019 at build time, after the

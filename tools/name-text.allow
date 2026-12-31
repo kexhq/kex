@@ -61,7 +61,11 @@ src/semantic/resolve_core.hxx 2
 src/semantic/symbol_queries.cxx 9
 src/semantic/type_unions.cxx 3
 src/semantic/typechecker.cxx 106
-src/semantic/typechecker_expr.cxx 129
+src/semantic/typechecker_expr.cxx 97
+src/semantic/typechecker_infer_collections.cxx 1
+src/semantic/typechecker_infer_dot_call.cxx 25
+src/semantic/typechecker_infer_functions.cxx 4
+src/semantic/typechecker_infer_names.cxx 1
 src/semantic/typechecker_internal.hxx 2
 src/semantic/typechecker_intrinsics.cxx 7
 src/semantic/types.cxx 2
