@@ -1,0 +1,23 @@
+# Each overload says more about another argument, so neither is the one meant:
+# not the first declared, and not another one for each form of the call.
+trait Named do
+  label :> String
+end
+
+record Dog do
+  name : String
+end
+
+make Dog, implement: Named do
+  let label = @name
+end
+
+let greet(who: Named, extra: String) -> String = "named"
+let greet(who: Dog, extra: A) -> String = "dog"
+
+main do
+  let rex = Dog { name: "Rex" }
+  IO.printLine(greet(rex, 1))
+  IO.printLine(greet(rex, "x"))
+  IO.printLine(rex.greet("x"))
+end

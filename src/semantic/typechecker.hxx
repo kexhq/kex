@@ -1307,9 +1307,10 @@ private:
         }
         return written;
     }
-    // How an argument goes where `param` is wanted: by its type, as a literal
-    // the type is written for (literalCoercesTo), or not.
-    enum class ArgFit { None, Literal, Type };
+    // How an argument goes where `param` is wanted, from worst to best: not, as
+    // a literal the type is written for (literalCoercesTo), by its type, or as
+    // exactly the type wanted.
+    enum class ArgFit { None, Literal, Type, Exact };
     auto
     argFit(const TypePtr& type, const TypePtr& param, const WrittenArgs& written, std::size_t index)
         const -> ArgFit;
@@ -1444,6 +1445,8 @@ private:
     auto typeOfOpenReceiver(CallSite& site) -> std::optional<TypePtr>;
     auto layOutArguments(CallSite& site) -> void;
     auto selectedTypeArgument(CallSite& site, std::size_t i, const TypePtr& param) -> TypePtr;
+    // How argument `i` of the call goes where `writtenParam` is wanted, and whether it does.
+    auto argumentFit(CallSite& site, std::size_t i, const TypePtr& writtenParam) -> ArgFit;
     auto argumentFits(CallSite& site, std::size_t i, const TypePtr& writtenParam) -> bool;
     auto typeFromReceiver(CallSite& site) -> std::optional<TypePtr>;
     auto typeFromScope(CallSite& site) -> std::optional<TypePtr>;
