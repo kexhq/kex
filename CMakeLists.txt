@@ -279,6 +279,7 @@ add_library(kex_lib
     src/semantic/traits.cxx
     src/semantic/typechecker.cxx
     src/semantic/typechecker_unify.cxx
+    src/semantic/typechecker_expect.cxx
     src/semantic/exhaustiveness.cxx
     src/semantic/typechecker_call.cxx
     src/semantic/typechecker_call_candidates.cxx

@@ -743,9 +743,9 @@ auto TypeChecker::inferBlockAt(const ast::Expr& blockExpr, const std::vector<Typ
         auto resultType = resolve(bodyType);
         if (lam->returnAnnotation) {
             auto declared = resolveTypeExpr(**lam->returnAnnotation, genericVars);
-            if (!isUndetermined(resultType) && !argMatchesParam(resultType, declared)) {
-                typeMismatch(blockExpr.location, declared, resultType);
-            }
+            expect(
+                lam->body.empty() ? nullptr : lam->body.back().get(), resultType, declared,
+                blockExpr.location);
             resultType = declared;
         }
         resultType = blockFailingResult(*lam, blockTries.tries, resultType);
@@ -1168,15 +1168,14 @@ auto TypeChecker::inferExpr(const ast::Expr& expr) -> TypePtr {
             if (held) {
                 fixEmptyVar(held, answered);
             }
-            if (held && !containsOpenType(resolve(held)) && !containsOpenType(answered) &&
-                !argMatchesParam(answered, resolve(held))) {
+            expect(nullptr, answered, held, expr.location, [&](const TypePtr&) {
                 error(
                     diag::Code::BangResultNotReceiverType, expr.location,
                     {{"name", call->name},
                      {"variable", ident->name},
                      {"actual", typeToString(answered)},
                      {"expected", typeToString(resolve(held))}});
-            }
+            });
         }
     }
     result = narrowIntegerPow(expr, result);
@@ -1536,6 +1535,12 @@ auto TypeChecker::inferBinaryOp(
                     }
                     if (int id = varId(rhs); id >= 0) {
                         unifyVar(id, nc);
+                    }
+                    // A `Number` with an operand not known is some number: which one
+                    // is not known either.
+                    const auto* number = std::get_if<ConstrainedType>(&lhs->kind);
+                    if (rhsIsUnk && number && number->traitName == kex::names::kNumberTrait) {
+                        return nc;
                     }
                     if (isConcrete(lhs)) {
                         return lhs;
@@ -2597,15 +2602,6 @@ auto TypeChecker::declaredBindingType(
     auto actual = resolve(valueType);
     // `let handler: Handler = ~home` may name a foul function (#640).
     noteCaptureFlow(value, declared);
-    // A gradual initializer (`?`, a type variable) is accepted: pinning it
-    // down is exactly what the annotation is for. `This` — the trait
-    // placeholder — has no substitution mechanism yet and leaks out of trait
-    // default functions as a literal type name, so it is treated the same way
-    // (checkCall bails on it for the same reason).
-    const bool unsubstitutedThis = isThisPlaceholder(actual);
-    if (deferIfPending(actual, declared, loc)) {
-        return declared;
-    }
     // `let x: Tuplex = (5, 11)`: a tuple written out under a distinct type's
     // annotation is that type, as `(5, 11).as(Tuplex)` would make it, when
     // the backing type admits it. Only a literal: a tuple computed elsewhere
@@ -2619,38 +2615,16 @@ auto TypeChecker::declaredBindingType(
     }
     // Reported at the initializer, with the annotation the expected type came
     // from as a second place (kexhq/kex#657).
-    const auto mismatch = [&](const TypePtr& found) {
-        typeMismatch(value ? value->location : loc, declared, found);
+    const auto where = value ? value->location : loc;
+    const bool outside = value && literalOutsideSet(*value, declared);
+    if (outside) {
+        actual = Type::atom(std::get<ast::AtomLiteral>(value->kind).name);
+        typeMismatch(where, declared, actual);
+    }
+    if (outside || !expect(value, actual, declared, where)) {
         labelLast(
-            "this has type " + typeToString(found), (*annotation)->location,
+            "this has type " + typeToString(actual), (*annotation)->location,
             "expected because of this annotation");
-    };
-    if (value && literalOutsideSet(*value, declared)) {
-        mismatch(Type::atom(std::get<ast::AtomLiteral>(value->kind).name));
-        return declared;
-    }
-    if (value) {
-        settleLiterals(*value, declared);
-    }
-    if (value && literalCoercesTo(*value, declared)) {
-        return declared;
-    }
-    // A distinct type bound as a trait it implements itself: a later call
-    // dispatches on the value, which is its backing (§14 item 4).
-    if (const auto trait = distinctTraitClash(actual, declared); !trait.empty()) {
-        mismatch(actual);
-        return declared;
-    }
-    // A written `Any` is no gradual value: it is the top type, and a binding
-    // declared narrower takes it only through a type pattern (decision 7).
-    if (!isNotKnownYet(actual) && !unsubstitutedThis && !argMatchesParam(actual, declared)) {
-        mismatch(actual);
-    } else if (!unsubstitutedThis) {
-        // Accepted: what the value leaves open is the declared type's (HM):
-        // `let xs: [Integer] = []` makes the empty list's element an Integer.
-        unify(actual, declared, /*bindRight=*/false);
-        // `let alpha: Binary = BEAM.wxImage.getAlpha(image)`.
-        adoptForeignResult(value, declared);
     }
     return declared;
 }
@@ -2706,23 +2680,7 @@ auto TypeChecker::declaredConstantType(
     if (!signature.params.empty() || !signature.result) {
         return nullptr;
     }
-    auto actual = resolve(valueType);
-    const bool unsubstitutedThis = isThisPlaceholder(actual);
-    if (deferIfPending(actual, signature.result, loc)) {
-        return signature.result;
-    }
-    if (value) {
-        settleLiterals(*value, signature.result);
-        if (literalCoercesTo(*value, signature.result)) {
-            return signature.result;
-        }
-    }
-    if (!isNotKnownYet(actual) && !unsubstitutedThis &&
-        !argMatchesParam(actual, signature.result)) {
-        typeMismatch(loc, signature.result, actual);
-    } else if (!unsubstitutedThis) {
-        unify(actual, signature.result, /*bindRight=*/false);
-    }
+    expect(value, valueType, signature.result, loc);
     return signature.result;
 }
 
@@ -6348,20 +6306,7 @@ auto TypeChecker::joinBranches(
     const std::vector<Branch>& branches, const TypePtr& expected, int firstOwnVar) -> TypePtr {
     if (expected) {
         for (const auto& branch : branches) {
-            const auto type = resolve(branch.type);
-            if (std::holds_alternative<NeverType>(type->kind) ||
-                (isNotKnownYet(type) && !isRigidLetter(type))) {
-                continue;
-            }
-            if (!argMatchesParam(type, expected) &&
-                !(branch.value && literalCoercesTo(*branch.value, expected))) {
-                typeMismatch(branch.location, expected, type);
-            } else {
-                fillBranchHoles(type, expected, firstOwnVar);
-                if (branch.value) {
-                    settleLiterals(*branch.value, expected);
-                }
-            }
+            expect(branch.value, branch.type, expected, branch.location, nullptr, firstOwnVar);
         }
         return expected;
     }

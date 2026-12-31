@@ -1996,28 +1996,24 @@ auto TypeChecker::checkConstructorPayloads(
             continue;
         }
         const auto expected = resolve(declared);
-        const auto actual = resolve(argTypes[i]);
         const auto* value = written.size() == argTypes.size() ? written[i] : nullptr;
-        if (value) {
-            settleLiterals(*value, expected);
-        }
-        if (isUndetermined(expected) || isUndetermined(actual) ||
-            argMatchesParam(actual, expected) || (value && literalCoercesTo(*value, expected))) {
-            continue;
-        }
-        // Once, however often the call is inferred.
-        const auto code =
-            arity == 1 ? diag::Code::ConstructorValueType : diag::Code::ConstructorValueTypeAt;
-        diag::Args args = {
-            {"name", name}, {"expected", typeToString(expected)}, {"actual", typeToString(actual)}};
-        if (arity != 1) {
-            args.emplace_back("index", std::to_string(i + 1));
-        }
-        const auto key = std::string(loc.file) + ':' + std::to_string(loc.line) + ':' +
-                         std::to_string(loc.column) + ':' + diag::render(code, args);
-        if (m_reportedOnce.insert(key).second) {
-            error(code, loc, std::move(args));
-        }
+        expect(value, argTypes[i], expected, loc, [&](const TypePtr& actual) {
+            // Once, however often the call is inferred.
+            const auto code =
+                arity == 1 ? diag::Code::ConstructorValueType : diag::Code::ConstructorValueTypeAt;
+            diag::Args args = {
+                {"name", name},
+                {"expected", typeToString(expected)},
+                {"actual", typeToString(actual)}};
+            if (arity != 1) {
+                args.emplace_back("index", std::to_string(i + 1));
+            }
+            const auto key = std::string(loc.file) + ':' + std::to_string(loc.line) + ':' +
+                             std::to_string(loc.column) + ':' + diag::render(code, args);
+            if (m_reportedOnce.insert(key).second) {
+                error(code, loc, std::move(args));
+            }
+        });
     }
 }
 
@@ -3698,6 +3694,11 @@ auto TypeChecker::registerMakeSignature(const ast::MakeDef& def, const std::stri
         signature.typeValueOwner = typeValueOwner(receiver);
         signature.receiverBounds = receiverBounds;
         generalizeTargetVariables(signature, receiver);
+        // `max(other: This) -> This` made for `Number` is one number type in all its
+        // places from the start, not only once its body is checked.
+        if (std::holds_alternative<ConstrainedType>(receiver->kind)) {
+            generalizeSignature(signature, m_nextTypeVar);
+        }
         auto& existing = m_receiverSignatures[function.name];
         // Another module's function of the same name is not this one: each
         // module's own calls find their own (kexhq/kex#1444, #1457).
@@ -7117,12 +7118,8 @@ auto TypeChecker::checkRecordDef(const ast::RecordDef& def) -> void {
             continue;
         }
         auto declared = resolveTypeExpr(*field.type, generics);
-        auto actual = resolve(inferExpr(**field.defaultValue));
-        if (!isUndetermined(actual) && !argMatchesParam(actual, declared) &&
-            !literalCoercesTo(**field.defaultValue, declared)) {
-            typeMismatch((*field.defaultValue)->location, declared, actual);
-        }
-        settleLiterals(**field.defaultValue, declared);
+        const auto& value = *field.defaultValue;
+        expect(value.get(), inferExpr(*value), declared, value->location);
     }
 }
 
