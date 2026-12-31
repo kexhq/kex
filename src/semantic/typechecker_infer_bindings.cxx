@@ -168,30 +168,14 @@ auto TypeChecker::inferKind(const ast::Expr& expr, const ast::AssignExpr& node) 
             error(
                 diag::Code::RecordHasNoField, expr.location,
                 {{"record", named->name}, {"field", node.path.front()}});
-        } else if (
-            !leavesTypeOpen(valueType) && !containsOpenType(field->second) &&
-            !argMatchesParam(valueType, field->second) &&
-            !(node.value && literalCoercesTo(*node.value, field->second))) {
-            typeMismatch(expr.location, field->second, valueType);
-        }
-        // Only a field the record has: past the end there is no type to read, and reading one
-        // crashed the checker on a garbled `new.balance = 1` (found by `make fuzz-lsp`).
-        if (node.value && field != record->second.end()) {
-            settleLiterals(*node.value, field->second);
+        } else {
+            expect(node.value.get(), valueType, field->second, expr.location);
         }
         // The updated record, as both backends answer it.
         return m_valueAssignments.contains(&expr) ? varType : Type::voidType();
     }
     if (varType && !isUndetermined(varType)) {
-        if (node.value) {
-            settleLiterals(*node.value, varType);
-        }
-        if (!argMatchesParam(valueType, varType) &&
-            !(node.value && literalCoercesTo(*node.value, varType)) && !isNotKnownYet(valueType)) {
-            typeMismatch(expr.location, varType, valueType);
-        } else {
-            // The variable's type is what an open value assigned to it is (HM).
-            unify(valueType, varType, /*bindRight=*/false);
+        if (expect(node.value.get(), valueType, varType, expr.location)) {
             fixEmptyVar(varType, valueType);
         }
     }

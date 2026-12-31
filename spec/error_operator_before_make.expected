@@ -2,18 +2,18 @@ spec/error_operator_before_make.kex:19:1: [KEXET-0001]: Error, type mismatch: ex
    |
 19 | let wrongReturn(v: Vec) -> String = v + v
    | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-spec/error_operator_before_make.kex:6:3: [KEXET-0001]: Error, type mismatch: expected String, got Vec
+spec/error_operator_before_make.kex:6:23: [KEXET-0001]: Error, type mismatch: expected String, got Vec
   |
 6 |   let s: String = a + a
-  |   ^^^^^^^^^^^^^^^^^^^^^
+  |                   ^^^^^
 spec/error_operator_before_make.kex:8:3: [KEXET-0001]: Error, type mismatch: expected String, got Vec
   |
 8 |   takesString(a + a)
   |   ^^^^^^^^^^^^^^^^^^
-spec/error_operator_before_make.kex:7:3: [KEXET-0001]: Error, type mismatch: expected Integer, got Vec
+spec/error_operator_before_make.kex:7:28: [KEXET-0001]: Error, type mismatch: expected Integer, got Vec
   |
 7 |   let n: Integer = a.scaled(2)
-  |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |                    ^^^^^^^^^^^
 spec/error_operator_before_make.kex:9:25: [KEXET-0416]: Error, `-` is not defined for Vec and Vec; declare it in a `make Vec` block
   |
 9 |   let t = a.scaled(3) - a
@@ -34,7 +34,7 @@ spec/error_operator_before_make.kex:12:25: [KEXET-0491]: Error, `+` expects argu
    |
 12 |   let u = a.scaled(2) + "text"
    |           ^^^^^^^^^^^^^^^^^^^^
-spec/error_operator_before_make.kex:13:3: [KEXET-0001]: Error, type mismatch: expected String, got Vec
+spec/error_operator_before_make.kex:13:33: [KEXET-0001]: Error, type mismatch: expected String, got Vec
    |
 13 |   let v: String = a.scaled(2) + a
-   |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |                   ^^^^^^^^^^^^^^^
