@@ -1399,6 +1399,48 @@ private:
         const ast::DotCall* dotCall,
         const ast::Expr* callExpr,
         const std::vector<const ast::Expr*>* argumentExprs) -> TypePtr;
+    // The steps of checkCallCore, in order (typechecker_call*.cxx). One that
+    // returns a type has decided the call.
+    struct CallSite;
+    auto typeOfOpenReceiver(CallSite& site) -> std::optional<TypePtr>;
+    auto layOutArguments(CallSite& site) -> void;
+    auto selectedTypeArgument(CallSite& site, std::size_t i, const TypePtr& param) -> TypePtr;
+    auto argumentFits(CallSite& site, std::size_t i, const TypePtr& writtenParam) -> bool;
+    auto typeFromReceiver(CallSite& site) -> std::optional<TypePtr>;
+    auto typeFromScope(CallSite& site) -> std::optional<TypePtr>;
+    auto findUserFunctions(CallSite& site) -> std::optional<TypePtr>;
+    auto typeOfField(CallSite& site) -> std::optional<TypePtr>;
+    auto findImportedFunctions(CallSite& site) -> void;
+    auto narrowImportedFunctions(CallSite& site) -> std::optional<TypePtr>;
+    auto mergeCandidates(CallSite& site) -> std::optional<TypePtr>;
+    auto typeWithoutCandidates(CallSite& site) -> TypePtr;
+    auto placeNamedArguments(CallSite& site) -> std::optional<TypePtr>;
+    auto typeBeforeMatching(CallSite& site) -> std::optional<TypePtr>;
+    auto matchCandidates(CallSite& site) -> void;
+    auto narrowMatches(CallSite& site) -> void;
+    auto chooseMatch(CallSite& site) -> std::optional<TypePtr>;
+    auto retakeOnFirstValue(CallSite& site) -> std::optional<TypePtr>;
+    auto recordDotTarget(CallSite& site, const Signature& matched) -> std::optional<TypePtr>;
+    auto bindArguments(CallSite& site, const Signature& matched) -> void;
+    auto bindLetters(CallSite& site, const Signature& matched) -> std::unordered_map<int, TypePtr>;
+    auto applyLetters(
+        CallSite& site,
+        const Signature& matched,
+        std::unordered_map<int, TypePtr>& genericSubst,
+        const TypePtr& type) -> TypePtr;
+    auto checkChosen(
+        CallSite& site, const Signature& matched, std::unordered_map<int, TypePtr>& genericSubst)
+        -> void;
+    auto recordChosen(
+        CallSite& site,
+        const Signature& matched,
+        std::unordered_map<int, TypePtr>& genericSubst,
+        const TypePtr& selectedResult) -> void;
+    auto reportArityMismatch(CallSite& site) -> TypePtr;
+    auto reportMismatch(CallSite& site) -> TypePtr;
+    auto typeOfChosen(CallSite& site) -> TypePtr;
+    auto genericConflictAt(CallSite& site, const Signature& sig)
+        -> std::optional<std::pair<std::size_t, TypePtr>>;
     // Whether some record, the program's or an imported one, has a field
     // `name`: what a call of that name on a value of unknown type may read.
     auto someRecordHasField(const std::string& name) const -> bool;
