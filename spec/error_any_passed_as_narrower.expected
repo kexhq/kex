@@ -1,0 +1,31 @@
+spec/error_any_passed_as_narrower.kex:6:39: [KEXET-0127]: Error, `returned` declared to return Integer but body returns Any
+  |
+6 | let returned(value: Any) -> Integer = value
+  |                             -------   ^^^^^ this has type Any
+  |                             |
+  |                             expected because of this return type
+spec/error_any_passed_as_narrower.kex:9:3: [KEXET-0124]: Error, `returnedEarly` declared to return Integer but returns Any here
+  |
+9 |   return value if known
+  |   ^^^^^^^^^^^^^^^^^^^^^
+spec/error_any_passed_as_narrower.kex:15:3: [KEXET-0001]: Error, type mismatch: expected Integer, got Any
+   |
+15 |   n = value
+   |   ^^^^^^^^^
+spec/error_any_passed_as_narrower.kex:23:41: [KEXET-0454]: Error, `Box.n` expects Integer, but got Any
+   |
+23 | let boxed(value: Any) -> Box = Box { n: value }
+   |                                         ^^^^^
+spec/error_any_passed_as_narrower.kex:25:61: [KEXET-0001]: Error, type mismatch: expected Integer, got Any
+   |
+25 | let joined(value: Any, known: Bool) -> Integer = known then value else 2
+   |                                                             ^^^^^
+spec/error_any_passed_as_narrower.kex:30:23: [KEXET-0491]: Error, `double` expects argument 1 to be Integer, but got Any
+
+double : Integer -> Integer
+   |
+27 | let double(n: Integer) -> Integer = n * 2
+   |               ------- expected because of this parameter
+  ...
+30 |   IO.printLine(double(setting))
+   |                       ^^^^^^^ this has type Any

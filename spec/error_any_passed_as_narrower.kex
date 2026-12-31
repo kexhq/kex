@@ -1,0 +1,36 @@
+# kex: check-only
+# A written `Any` is the top type: it reaches a narrower one only through a
+# type pattern, wherever the value meets the type it must have (kexhq/kex#1732).
+let setting -> Any = "text"
+
+let returned(value: Any) -> Integer = value
+
+let returnedEarly(value: Any, known: Bool) -> Integer do
+  return value if known
+  2
+end
+
+let assigned(value: Any) -> Integer do
+  var n = 1
+  n = value
+  n
+end
+
+record Box do
+  n : Integer
+end
+
+let boxed(value: Any) -> Box = Box { n: value }
+
+let joined(value: Any, known: Bool) -> Integer = known then value else 2
+
+let double(n: Integer) -> Integer = n * 2
+
+main do
+  IO.printLine(double(setting))
+  IO.printLine(returned("text"))
+  IO.printLine(returnedEarly("text", true))
+  IO.printLine(assigned("text"))
+  IO.printLine(boxed("text").n)
+  IO.printLine(joined("text", true))
+end

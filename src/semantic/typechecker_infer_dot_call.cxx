@@ -895,8 +895,7 @@ auto TypeChecker::inferKind(const ast::Expr& expr, const ast::DotCall& node) -> 
     // Through a type's name the function is called on the first argument (`Pair.swap(p)` is
     // `p.swap`), as through a letter: both backends run the call decided on it. Through the name
     // alone they found no `swap`, nor did the walker any function.
-    if (aliasFunctionCall && !typeIsReceiver && aliasShape &&
-        !std::holds_alternative<UnknownType>(aliasShape->kind)) {
+    if (aliasFunctionCall && !typeIsReceiver && aliasShape && !isUnknown(aliasShape)) {
         if (auto answered = aliasNameCall(expr, node, writtenType, aliasShape)) {
             return answered;
         }
@@ -950,8 +949,7 @@ auto TypeChecker::inferKind(const ast::Expr& expr, const ast::DotCall& node) -> 
     // Through a type's name the function is called on the first argument, so that is a value of the
     // type: `Komplex.of(10, 22)` (`type Komplex = (Number, Number)`) is no call of an `of` on
     // Integer, which it ran as, finding `Complex.of`.
-    if (aliasFunctionCall && !typeIsReceiver && aliasShape &&
-        !std::holds_alternative<UnknownType>(aliasShape->kind)) {
+    if (aliasFunctionCall && !typeIsReceiver && aliasShape && !isUnknown(aliasShape)) {
         const auto& written = writtenType;
         const auto shown = typeToString(aliasShape);
         diag::Args args{
@@ -1190,8 +1188,7 @@ auto TypeChecker::inferKind(const ast::Expr& expr, const ast::DotCall& node) -> 
                     argument ? argument->location : expr.location,
                     {{"type", typeToString(unwrapped)}, {"got", got}});
             } else if (
-                !fallbackArities.empty() && !openUnwrapped &&
-                !std::holds_alternative<UnknownType>(unwrapped->kind) &&
+                !fallbackArities.empty() && !openUnwrapped && !isUnknown(unwrapped) &&
                 !std::holds_alternative<FuncType>(unwrapped->kind)) {
                 const std::size_t computes = optionalReceiver ? 0 : 1;
                 if (std::find(fallbackArities.begin(), fallbackArities.end(), computes) ==

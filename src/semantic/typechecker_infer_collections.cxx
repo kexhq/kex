@@ -390,7 +390,7 @@ auto TypeChecker::inferKind(const ast::Expr& expr, const ast::RecordConstruction
         // concrete type. Two cases this must not reject: `make Integer do … Duration { seconds:
         // this * 1.0 }` infers `Number` for the value, and a `Map<Any, String>` field takes `{"k":
         // "v"}` — there the openness is nested, not at the top.
-        if (containsOpenType(valueType) || containsOpenType(expected)) {
+        if (leavesTypeOpen(valueType) || containsOpenType(expected)) {
             continue;
         }
         if (!argMatchesParam(valueType, expected) && !literalCoercesTo(*val, expected)) {

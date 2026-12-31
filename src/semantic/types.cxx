@@ -117,7 +117,7 @@ auto Type::intersection(std::vector<TypePtr> members) -> TypePtr {
         if (std::holds_alternative<NeverType>(member->kind)) {
             return Type::never();
         }
-        if (std::holds_alternative<UnknownType>(member->kind)) {
+        if (isUnknown(member)) {
             continue; // Unknown is the gradual top/escape hatch.
         }
         for (const auto& existing : normalized) {
@@ -645,24 +645,16 @@ auto containsTypeVariable(const TypePtr& type) -> bool {
 }
 
 auto containsUnsolved(const TypePtr& type) -> bool {
+    return anyType(type, isUndetermined, NullType::Unknown);
+}
+
+auto leavesTypeOpen(const TypePtr& type) -> bool {
     return anyType(
-        type,
-        [](const TypePtr& t) {
-            return std::holds_alternative<TypeVar>(t->kind) ||
-                   std::holds_alternative<UnknownType>(t->kind);
-        },
-        NullType::Unknown);
+        type, [](const TypePtr& t) { return isOpen(t) && !isAny(t); }, NullType::Unknown);
 }
 
 auto containsOpenType(const TypePtr& type) -> bool {
-    return anyType(
-        type,
-        [](const TypePtr& t) {
-            return std::holds_alternative<TypeVar>(t->kind) ||
-                   std::holds_alternative<UnknownType>(t->kind) ||
-                   std::holds_alternative<ConstrainedType>(t->kind);
-        },
-        NullType::Unknown);
+    return anyType(type, isOpen, NullType::Unknown);
 }
 
 auto foreignWrapperTag(const TypePtr& type) -> std::optional<std::string> {
@@ -1049,13 +1041,7 @@ auto mentionsUnknown(const TypePtr& type, NullType nullType) -> bool {
     // A written `Any` is a contract, not a gap (UnknownType::written): a
     // parameter of `Map<String, Any>` is learned, and the call's other
     // arguments are still checked (the plan's §11, item 11).
-    return anyType(
-        type,
-        [](const TypePtr& t) {
-            const auto* unknown = std::get_if<UnknownType>(&t->kind);
-            return unknown && !unknown->written;
-        },
-        nullType);
+    return anyType(type, [](const TypePtr& t) { return isGap(t); }, nullType);
 }
 
 } // namespace kex::semantic
@@ -1076,9 +1062,28 @@ auto isVoidType(const TypePtr& type) -> bool {
     return primitive && primitive->kind == PrimitiveType::Void;
 }
 
+auto isUnknown(const TypePtr& type) -> bool {
+    return std::holds_alternative<UnknownType>(type->kind);
+}
+
+auto isAny(const TypePtr& type) -> bool {
+    return isUnknown(type) && std::get<UnknownType>(type->kind).written;
+}
+
+auto isGap(const TypePtr& type) -> bool {
+    return isUnknown(type) && !isAny(type);
+}
+
 auto isUndetermined(const TypePtr& type) -> bool {
-    return std::holds_alternative<UnknownType>(type->kind) ||
-           std::holds_alternative<TypeVar>(type->kind);
+    return isUnknown(type) || std::holds_alternative<TypeVar>(type->kind);
+}
+
+auto isOpen(const TypePtr& type) -> bool {
+    return isUndetermined(type) || std::holds_alternative<ConstrainedType>(type->kind);
+}
+
+auto isNotKnownYet(const TypePtr& type) -> bool {
+    return isUndetermined(type) && !isAny(type);
 }
 
 auto holdsFailure(const TypePtr& type) -> bool {

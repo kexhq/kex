@@ -302,12 +302,16 @@ private do
   # Rendering one gives `:n`, so drop the leading colon; anything else goes
   # through its ordinary text form.
   let objectKey(key: Any) -> String do
-    if Kex.Intrinsic.Kex.kind(key) == :string then return key end
-    # An atom's own name: its text form quotes one that is not a plain
-    # identifier (`:"two words"`), and those quotes are not part of the key.
-    if Kex.Intrinsic.Kex.kind(key) == :atom then return Kex.Intrinsic.Atom.name(key) end
-    let text = "${key}"
-    return text.startsWith?(":") then text.drop(1) else text
+    match key do
+      text: String => text
+      # An atom's own name: its text form quotes one that is not a plain
+      # identifier (`:"two words"`), and those quotes are not part of the key.
+      name: Atom => Kex.Intrinsic.Atom.name(name)
+      _ => do
+        let text = "${key}"
+        text.startsWith?(":") then text.drop(1) else text
+      end
+    end
   end
 
   let validateOptions(options: {Atom: Bool}) -> JSONError? do

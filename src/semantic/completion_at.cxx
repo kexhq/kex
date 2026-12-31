@@ -342,7 +342,7 @@ auto checkedReceiver(
                 name = expression;
             }
             const auto type = receiverTypeOf(analyzer, expression);
-            if (!type || std::holds_alternative<UnknownType>(type->kind)) {
+            if (!type || isUnknown(type)) {
                 continue;
             }
             if (better(typed, *expression)) {

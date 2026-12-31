@@ -1351,7 +1351,13 @@ private:
     // Unknown where they differ (see its definition).
     auto agreedHints(const std::vector<std::vector<TypePtr>>& hintSets) -> std::vector<TypePtr>;
     // A variable, Unknown, or trait-bounded type: one that accepts anything.
-    auto isOpenType(const TypePtr& type) -> bool;
+    auto isOpenType(const TypePtr& type) const -> bool;
+    // A letter the function being checked writes (`x: A`): one fixed type in
+    // its body, not a hole to fill.
+    auto isRigidLetter(const TypePtr& type) const -> bool {
+        const auto id = typeVariableId(type);
+        return id && m_rigidVars.contains(*id);
+    }
 
     // Signatures of `name` visible through the imported package interfaces:
     // receiver functions for bare names, qualified module exports for

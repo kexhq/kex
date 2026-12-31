@@ -140,8 +140,8 @@ inline auto typeVarFromId(int id) -> TypeVar {
 // A type the checker does not know. `written` marks one the source wrote as
 // `Any`: a declared contract, not a gap in inference, so a parameter of it is
 // one the checker learned (mentionsUnknown), and an interface carries it as
-// `any`. Every other comparison treats the two alike for now; `Any` becomes
-// the top type rule by rule (docs/typechecker-hm-plan.md, decision 7).
+// `any`. It is the top type (docs/typechecker-hm-plan.md, decision 7), so the
+// two are opposites: ask isAny or isGap, never for UnknownType itself.
 struct UnknownType {
     bool written = false;
 };
@@ -376,7 +376,24 @@ auto typeValueName(const TypePtr& type) -> std::string;
 auto isPrimitiveTypeName(const std::string& name) -> bool;
 // An Integer or a Float of any width: the numeric tower, where `0` is `0.0`.
 auto isNumericType(const TypePtr& type) -> bool;
-// Not known yet: Unknown, or an inference variable nothing has bound.
+// What the checker knows of a type, asked of its outermost part; resolve it
+// first. Ask one of these, never for UnknownType itself, which holds two
+// opposites: a type inference failed to find, and a written `Any`.
+//
+// A written `Any`: known, and the top type. Nothing narrower takes it.
+auto isAny(const TypePtr& type) -> bool;
+// A type inference did not find.
+auto isGap(const TypePtr& type) -> bool;
+// Not known yet: a gap, or an inference variable nothing has bound. A check
+// that waits for more to be known asks this one.
+auto isNotKnownYet(const TypePtr& type) -> bool;
+// A gap or a written `Any`.
+auto isUnknown(const TypePtr& type) -> bool;
+// Undetermined, or bounded by a trait only: it takes any value a caller
+// passes, or any the trait allows.
+auto isOpen(const TypePtr& type) -> bool;
+// Says nothing of what the value is: a gap, a written `Any` or a variable. A
+// check that must still hold for an `Any` asks isNotKnownYet.
 auto isUndetermined(const TypePtr& type) -> bool;
 // Whether `type` is Void, the type of `()`; false for null.
 auto isVoidType(const TypePtr& type) -> bool;
@@ -430,6 +447,9 @@ auto isFullyConcrete(const TypePtr& type) -> bool;
 // type somewhere inside. Checks that would otherwise report a mismatch use
 // this to stay quiet rather than invent an error from incomplete information.
 auto containsOpenType(const TypePtr& type) -> bool;
+// The same, but for a written `Any`, which is known: a check of a value against
+// the type it must have asks this one, or an `Any` passes as anything.
+auto leavesTypeOpen(const TypePtr& type) -> bool;
 // The tag of `type`'s representation on the BEAM, when that is a plain Erlang
 // value wrapped (`Binary` is `{'Binary', Bin}`, `Char` is `{'Char', N}`);
 // nullopt for a type Erlang sees as it is. A `BEAM.*` call takes such a value

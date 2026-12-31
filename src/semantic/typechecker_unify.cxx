@@ -10,9 +10,7 @@ auto TypeChecker::deferIfPending(const TypePtr& actual, const TypePtr& expected,
     }
     m_pendingChecks[pending->id].push_back([this, expected, loc](const TypePtr& answered) {
         const auto resolved = resolve(answered);
-        if (!std::holds_alternative<UnknownType>(resolved->kind) &&
-            !std::holds_alternative<TypeVar>(resolved->kind) &&
-            !argMatchesParam(resolved, resolve(expected))) {
+        if (!isUndetermined(resolved) && !argMatchesParam(resolved, resolve(expected))) {
             typeMismatch(loc, resolve(expected), resolved);
         }
     });
@@ -424,8 +422,7 @@ auto TypeChecker::unifyStep(const TypePtr& a, const TypePtr& b) -> bool {
     }
     const auto open = [&](const TypePtr& type) {
         const auto* var = std::get_if<TypeVar>(&type->kind);
-        return (var && (isGenericLetter(*var) || !m_unifyBindsRight)) ||
-               std::holds_alternative<UnknownType>(type->kind) ||
+        return (var && (isGenericLetter(*var) || !m_unifyBindsRight)) || isUnknown(type) ||
                std::holds_alternative<ConstrainedType>(type->kind);
     };
     if (open(left) || open(right)) {

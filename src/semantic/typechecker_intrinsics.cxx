@@ -703,8 +703,7 @@ auto TypeChecker::declaresConversion(const TypePtr& source, const TypePtr& targe
     // may declare any conversion then.
     const bool incomplete =
         std::any_of(candidates.begin(), candidates.end(), [](const Signature& candidate) {
-            return candidate.params.size() > 1 &&
-                   std::holds_alternative<UnknownType>(candidate.params[1]->kind);
+            return candidate.params.size() > 1 && isUnknown(candidate.params[1]);
         });
     if (incomplete && std::holds_alternative<NamedType>(expandTypeAliases(resolve(source))->kind)) {
         return true;

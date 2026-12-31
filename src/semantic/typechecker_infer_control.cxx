@@ -219,7 +219,7 @@ auto TypeChecker::inferKind(const ast::Expr&, const ast::ReceiveExpr& node) -> T
         }
         if (clause.body) {
             auto arm = resolve(inferExpr(*clause.body));
-            if (std::holds_alternative<UnknownType>(resolve(resultType)->kind)) {
+            if (isUnknown(resolve(resultType))) {
                 resultType = arm;
             }
         }
@@ -240,7 +240,7 @@ auto TypeChecker::inferKind(const ast::Expr&, const ast::ReceiveExpr& node) -> T
         pushScope();
         auto after = resolve(inferExpr(**node.afterBody));
         popScope();
-        if (std::holds_alternative<UnknownType>(resolve(resultType)->kind)) {
+        if (isUnknown(resolve(resultType))) {
             resultType = after;
         }
     }

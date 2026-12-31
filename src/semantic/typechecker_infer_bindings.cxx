@@ -169,7 +169,7 @@ auto TypeChecker::inferKind(const ast::Expr& expr, const ast::AssignExpr& node) 
                 diag::Code::RecordHasNoField, expr.location,
                 {{"record", named->name}, {"field", node.path.front()}});
         } else if (
-            !containsOpenType(valueType) && !containsOpenType(field->second) &&
+            !leavesTypeOpen(valueType) && !containsOpenType(field->second) &&
             !argMatchesParam(valueType, field->second) &&
             !(node.value && literalCoercesTo(*node.value, field->second))) {
             typeMismatch(expr.location, field->second, valueType);
@@ -182,15 +182,12 @@ auto TypeChecker::inferKind(const ast::Expr& expr, const ast::AssignExpr& node) 
         // The updated record, as both backends answer it.
         return m_valueAssignments.contains(&expr) ? varType : Type::voidType();
     }
-    if (varType && !std::holds_alternative<UnknownType>(varType->kind) &&
-        !std::holds_alternative<TypeVar>(varType->kind)) {
+    if (varType && !isUndetermined(varType)) {
         if (node.value) {
             settleLiterals(*node.value, varType);
         }
         if (!argMatchesParam(valueType, varType) &&
-            !(node.value && literalCoercesTo(*node.value, varType)) &&
-            !std::holds_alternative<UnknownType>(valueType->kind) &&
-            !std::holds_alternative<TypeVar>(valueType->kind)) {
+            !(node.value && literalCoercesTo(*node.value, varType)) && !isNotKnownYet(valueType)) {
             typeMismatch(expr.location, varType, valueType);
         } else {
             // The variable's type is what an open value assigned to it is (HM).
@@ -203,7 +200,7 @@ auto TypeChecker::inferKind(const ast::Expr& expr, const ast::AssignExpr& node) 
     if (!m_valueAssignments.contains(&expr)) {
         return Type::voidType();
     }
-    return varType && !std::holds_alternative<UnknownType>(varType->kind) ? varType : valueType;
+    return varType && !isUnknown(varType) ? varType : valueType;
 }
 
 auto TypeChecker::inferKind(const ast::Expr& expr, const ast::UsingExpr& node) -> TypePtr {
@@ -234,9 +231,7 @@ auto TypeChecker::inferKind(const ast::Expr& expr, const ast::WithExpr& node) ->
     auto actual = node.value ? resolve(inferExpr(*node.value)) : Type::unknown();
     if (!m_capabilities.count(capability)) {
         error(diag::Code::NotACapability, expr.location, {{"capability", capability}});
-    } else if (
-        !std::holds_alternative<UnknownType>(actual->kind) &&
-        !std::holds_alternative<TypeVar>(actual->kind) && !satisfiesTrait(actual, capability)) {
+    } else if (!isUndetermined(actual) && !satisfiesTrait(actual, capability)) {
         // The replacement has to provide what the capability declares.
         error(
             diag::Code::CapabilityReplacementMismatch, expr.location,

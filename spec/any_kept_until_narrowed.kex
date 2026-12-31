@@ -1,0 +1,28 @@
+# What a written `Any` may still do: meet another `Any`, join with a value of
+# any type, and become a narrower type through a type pattern (kexhq/kex#1732).
+let setting -> Any = "text"
+
+let kept(value: Any) -> Any = value
+
+let either(value: Any, known: Bool) -> Any = known then value else 2
+
+let number(value: Any) -> Integer do
+  match value do
+    n: Integer => n
+    _          => 0
+  end
+end
+
+record Box do
+  held : Any
+end
+
+main do
+  var held = kept(1)
+  held = setting
+  IO.printLine(held)
+  IO.printLine(either("text", true))
+  IO.printLine(either("text", false))
+  IO.printLine(number(kept(4)) + number(setting))
+  IO.printLine(number(Box { held: 5 }.held))
+end

@@ -307,11 +307,8 @@ auto TypeChecker::resolveBlockHints(
 
 // A type that accepts anything a caller passes: not yet known (a variable,
 // Unknown), or only bounded by a trait.
-auto TypeChecker::isOpenType(const TypePtr& type) -> bool {
-    auto resolved = resolve(type);
-    return std::holds_alternative<TypeVar>(resolved->kind) ||
-           std::holds_alternative<UnknownType>(resolved->kind) ||
-           std::holds_alternative<ConstrainedType>(resolved->kind);
+auto TypeChecker::isOpenType(const TypePtr& type) const -> bool {
+    return isOpen(resolve(type));
 }
 
 // The block-parameter hints every candidate agrees on. Candidates that agree
@@ -643,9 +640,7 @@ auto TypeChecker::inferBlockAt(const ast::Expr& blockExpr, const std::vector<Typ
                 spreadAcross = across;
                 spreadHints = tuple->elements;
                 spreadHints.insert(spreadHints.end(), hintParams.begin() + 1, hintParams.end());
-            } else if (
-                std::holds_alternative<UnknownType>(element->kind) ||
-                std::holds_alternative<TypeVar>(element->kind)) {
+            } else if (isUndetermined(element)) {
                 // The element is not known yet (a Map's, through Enumerable):
                 // the leading parameters stay untyped, as they were, but the
                 // block keeps the shape it was expected to have.
@@ -672,11 +667,8 @@ auto TypeChecker::inferBlockAt(const ast::Expr& blockExpr, const std::vector<Typ
                 // A written `Any` (an element of `[Any]`) is the top type, which
                 // the block must narrow before use (decision 7), not an unknown
                 // its body may settle.
-                const auto rigid = typeVariableId(hint);
-                const auto* unknown = std::get_if<UnknownType>(&hint->kind);
-                if ((!std::holds_alternative<TypeVar>(hint->kind) ||
-                     (rigid && m_rigidVars.contains(*rigid))) &&
-                    (!unknown || unknown->written)) {
+                if ((!std::holds_alternative<TypeVar>(hint->kind) || isRigidLetter(hint)) &&
+                    !isGap(hint)) {
                     pt = hint;
                 } else {
                     pt = freshTypeVar();
@@ -751,9 +743,7 @@ auto TypeChecker::inferBlockAt(const ast::Expr& blockExpr, const std::vector<Typ
         auto resultType = resolve(bodyType);
         if (lam->returnAnnotation) {
             auto declared = resolveTypeExpr(**lam->returnAnnotation, genericVars);
-            if (!std::holds_alternative<UnknownType>(resultType->kind) &&
-                !std::holds_alternative<TypeVar>(resultType->kind) &&
-                !argMatchesParam(resultType, declared)) {
+            if (!isUndetermined(resultType) && !argMatchesParam(resultType, declared)) {
                 typeMismatch(blockExpr.location, declared, resultType);
             }
             resultType = declared;
@@ -783,11 +773,7 @@ auto TypeChecker::inferBlockAt(const ast::Expr& blockExpr, const std::vector<Typ
         std::vector<TypePtr> paramTypes;
         for (const auto& h : hintParams) {
             auto pt = resolve(h);
-            paramTypes.push_back(
-                (std::holds_alternative<TypeVar>(pt->kind) ||
-                 std::holds_alternative<UnknownType>(pt->kind))
-                    ? freshTypeVar()
-                    : pt);
+            paramTypes.push_back((isUndetermined(pt)) ? freshTypeVar() : pt);
         }
         // A name no function, make function, trait or record field has is
         // reported as the capture written alone is: passed as an argument,
@@ -977,8 +963,7 @@ auto TypeChecker::checkCondition(const ast::Expr& condition, diag::Code code) ->
     }
     // A written `Any` is not a Bool, as no other non-Bool is (decision 7): an
     // unknown the checker could not infer is the only one let through.
-    const auto* unknown = std::get_if<UnknownType>(&resolved->kind);
-    if ((unknown && !unknown->written) || typesEqual(resolved, Type::boolean())) {
+    if (isGap(resolved) || typesEqual(resolved, Type::boolean())) {
         return;
     }
     error(code, condition.location, {{"type", typeToString(resolved)}});
@@ -1486,7 +1471,7 @@ auto TypeChecker::inferBinaryOp(
                         return Type::unknown();
                     }
                     const auto each = inferBinaryOp(op, leftMember, rightMember, loc, rightExpr);
-                    if (std::holds_alternative<UnknownType>(resolve(each)->kind)) {
+                    if (isUnknown(resolve(each))) {
                         return Type::unknown(); // reported for that pairing
                     }
                     result = result ? unionOf(result, each) : each;
@@ -1509,8 +1494,7 @@ auto TypeChecker::inferBinaryOp(
 
                 return Type::unknown();
             }
-            if (const auto* unknown = std::get_if<UnknownType>(&operand->kind);
-                unknown && unknown->written) {
+            if (isAny(operand)) {
                 error(diag::Code::AnyNotNarrowed, loc, {{"name", std::string(tokenTypeName(op))}});
                 return Type::unknown();
             }
@@ -1520,8 +1504,8 @@ auto TypeChecker::inferBinaryOp(
     {
         auto lhsIsVar = std::holds_alternative<TypeVar>(lhs->kind);
         auto rhsIsVar = std::holds_alternative<TypeVar>(rhs->kind);
-        auto lhsIsUnk = std::holds_alternative<UnknownType>(lhs->kind);
-        auto rhsIsUnk = std::holds_alternative<UnknownType>(rhs->kind);
+        auto lhsIsUnk = isUnknown(lhs);
+        auto rhsIsUnk = isUnknown(rhs);
 
         if (lhsIsVar || rhsIsVar || lhsIsUnk || rhsIsUnk) {
             // The id of an inference variable, or -1 for anything else (a
@@ -1532,10 +1516,7 @@ auto TypeChecker::inferBinaryOp(
                 }
                 return -1;
             };
-            auto isConcrete = [](const TypePtr& t) {
-                return !std::holds_alternative<TypeVar>(t->kind) &&
-                       !std::holds_alternative<UnknownType>(t->kind);
-            };
+            auto isConcrete = [](const TypePtr& t) { return !isUndetermined(t); };
 
             switch (op) {
                 // -, *, /, %, ^: both operands must be Number.
@@ -1941,10 +1922,7 @@ auto TypeChecker::typeValueReceiver(const TypePtr& written, const std::string& f
     -> TypePtr {
     const auto type = expandTypeAliases(resolve(written));
     const auto open = [](const TypePtr& t) {
-        return anyType(t, [](const TypePtr& part) {
-            return std::holds_alternative<TypeVar>(part->kind) ||
-                   std::holds_alternative<UnknownType>(part->kind);
-        });
+        return anyType(t, [](const TypePtr& part) { return isUndetermined(part); });
     };
     // By the name their type values carry: `A?` is one type however it is held.
     const auto sameHead = [&](const TypePtr& declared) {
@@ -1969,8 +1947,7 @@ auto TypeChecker::typeValueReceiver(const TypePtr& written, const std::string& f
             return nullptr;
         }
         const std::function<TypePtr(const TypePtr&)> fresh = [&](const TypePtr& part) -> TypePtr {
-            if (!part || std::holds_alternative<TypeVar>(part->kind) ||
-                std::holds_alternative<UnknownType>(part->kind)) {
+            if (!part || isUndetermined(part)) {
                 return freshTypeVar();
             }
             return mapTypeChildren(part, fresh);
@@ -2093,7 +2070,7 @@ auto TypeChecker::typeSelectorParameter(const ast::Param& param) -> TypePtr {
         return nullptr;
     }
     auto named = typeNamed(selector->name, (*param.pattern)->location);
-    if (!named || std::holds_alternative<UnknownType>(resolve(named)->kind)) {
+    if (!named || isUnknown(resolve(named))) {
         return nullptr;
     }
     return Type::named(kex::names::kTypeRecord, {named});
@@ -2666,9 +2643,7 @@ auto TypeChecker::declaredBindingType(
     }
     // A written `Any` is no gradual value: it is the top type, and a binding
     // declared narrower takes it only through a type pattern (decision 7).
-    const auto* unknown = std::get_if<UnknownType>(&actual->kind);
-    if ((!unknown || unknown->written) && !std::holds_alternative<TypeVar>(actual->kind) &&
-        !unsubstitutedThis && !argMatchesParam(actual, declared)) {
+    if (!isNotKnownYet(actual) && !unsubstitutedThis && !argMatchesParam(actual, declared)) {
         mismatch(actual);
     } else if (!unsubstitutedThis) {
         // Accepted: what the value leaves open is the declared type's (HM):
@@ -2742,8 +2717,7 @@ auto TypeChecker::declaredConstantType(
             return signature.result;
         }
     }
-    if (!std::holds_alternative<UnknownType>(actual->kind) &&
-        !std::holds_alternative<TypeVar>(actual->kind) && !unsubstitutedThis &&
+    if (!isNotKnownYet(actual) && !unsubstitutedThis &&
         !argMatchesParam(actual, signature.result)) {
         typeMismatch(loc, signature.result, actual);
     } else if (!unsubstitutedThis) {
@@ -3174,9 +3148,8 @@ auto TypeChecker::argMatchesParam(const TypePtr& writtenArg, const TypePtr& writ
         !distinctTraitClash(argType, paramType).empty()) {
         return false;
     }
-    if (const auto* top = std::get_if<UnknownType>(&argType->kind); top && top->written) {
-        const auto param = resolve(paramType);
-        return isUndetermined(param) || std::holds_alternative<ConstrainedType>(param->kind);
+    if (isAny(argType)) {
+        return isOpenType(paramType);
     }
     // A letter the function being checked writes (`x: A`) is one fixed type
     // in its body: it fits only itself, or what takes any type, and nothing
@@ -3186,15 +3159,9 @@ auto TypeChecker::argMatchesParam(const TypePtr& writtenArg, const TypePtr& writ
         const auto id = typeVariableId(resolve(type));
         return id && m_rigidVars.contains(*id) ? id : std::nullopt;
     };
-    const auto takesAnyType = [&](const TypePtr& type) {
-        const auto resolved = resolve(type);
-        const auto id = typeVariableId(resolved);
-        return (id && !m_rigidVars.contains(*id)) || isUndetermined(resolved) ||
-               std::holds_alternative<ConstrainedType>(resolved->kind);
-    };
     if (const auto letter = rigidLetter(argType)) {
         const auto param = resolve(paramType);
-        if (rigidLetter(param) == letter || takesAnyType(param)) {
+        if (rigidLetter(param) == letter || isOpenType(param)) {
             return true;
         }
         if (const auto* members = std::get_if<UnionType>(&param->kind)) {
@@ -3204,7 +3171,7 @@ auto TypeChecker::argMatchesParam(const TypePtr& writtenArg, const TypePtr& writ
         }
         return false;
     }
-    if (rigidLetter(paramType) && !takesAnyType(argType)) {
+    if (rigidLetter(paramType) && !isOpenType(argType)) {
         return false;
     }
     auto isPermissive = [](const TypePtr& t) { return isUndetermined(t); };
@@ -3693,7 +3660,7 @@ auto TypeChecker::blockResultMismatch(const TypePtr& expected, const TypePtr& gi
         if (const auto id = typeVariableId(type)) {
             return !m_rigidVars.contains(*id);
         }
-        return isUndetermined(type) || std::holds_alternative<ConstrainedType>(type->kind);
+        return isOpen(type);
     };
     if ((wantedParams != givenParams && !spreads) || !wanted || !produced || open(wanted) ||
         open(produced) || isVoidLike(wanted) || std::holds_alternative<NeverType>(produced->kind) ||
@@ -3838,7 +3805,7 @@ auto TypeChecker::displayTypes(const Signature& sig) const -> DisplayedTypes {
         // Unknown is the checker's gradual internal representation. In a
         // public callable signature it corresponds to source-level `Any`, not
         // an inference failure named "unknown".
-        if (std::holds_alternative<UnknownType>(t->kind)) {
+        if (isUnknown(t)) {
             return "Any";
         }
         if (auto* constrained = std::get_if<ConstrainedType>(&t->kind)) {
@@ -4083,7 +4050,7 @@ auto TypeChecker::captureOwnerType(const ast::CurryExpr& capture, SourceLocation
     owner = expandTypeAliases(resolve(owner));
     // A type of open parameters (`List`) is no one receiver: `~List.wrap` is
     // Monad's requirement, which no list receives (decideCaptureAsOwnerCall).
-    if (std::holds_alternative<UnknownType>(owner->kind) || !isFullyConcrete(owner)) {
+    if (isUnknown(owner) || !isFullyConcrete(owner)) {
         return nullptr;
     }
     return owner;
@@ -4431,10 +4398,9 @@ auto TypeChecker::checkCall(
     // arguments (`shout("a")` is a String when `shout(s) = s.upperCase`).
     // So is one whose type keeps a letter no argument decided: `first((1, 2))`
     // under `first((a, _)) = a`.
-    const auto* gapped = result ? std::get_if<UnknownType>(&result->kind) : nullptr;
-    if (result &&
-        (gapped ? !gapped->written
-                : !m_openParameters && containsTypeVariable(resolvedThroughout(result)))) {
+    if (result && (isUnknown(result)
+                       ? isGap(result)
+                       : !m_openParameters && containsTypeVariable(resolvedThroughout(result)))) {
         if (auto atCall = callResultAt(name, argTypes)) {
             return atCall;
         }
@@ -4444,11 +4410,8 @@ auto TypeChecker::checkCall(
     // type: `"${x}"` is a String whatever `x` turns out to be. Not a written
     // `Any`, on which a call needs narrowing first (decision 7).
     if (isDotCall && !argTypes.empty() && result) {
-        const auto* gap = std::get_if<UnknownType>(&result->kind);
         const auto receiver = resolve(argTypes.front());
-        const auto* writtenAny = std::get_if<UnknownType>(&receiver->kind);
-        if (gap && !gap->written && isUndetermined(receiver) &&
-            !(writtenAny && writtenAny->written)) {
+        if (isGap(result) && isNotKnownYet(receiver)) {
             if (auto common = commonCandidateResult(name, argTypes)) {
                 return common;
             }
@@ -4567,8 +4530,7 @@ auto TypeChecker::commonCandidateResult(
 
 auto TypeChecker::parameterKind(const TypePtr& type) const -> ParameterKind {
     const auto resolved = resolve(type);
-    if (std::holds_alternative<TypeVar>(resolved->kind) ||
-        std::holds_alternative<UnknownType>(resolved->kind)) {
+    if (isUndetermined(resolved)) {
         return ParameterKind::Open;
     }
     if (std::holds_alternative<ConstrainedType>(resolved->kind)) {
@@ -5501,8 +5463,7 @@ auto TypeChecker::operatorOverloadsFor(
             return;
         }
         const auto receiverParam = resolve(signature.params[0]);
-        if (std::holds_alternative<TypeVar>(receiverParam->kind) ||
-            std::holds_alternative<UnknownType>(receiverParam->kind)) {
+        if (isUndetermined(receiverParam)) {
             return;
         }
         if (receiverIs(receiverParam)) {
@@ -5820,9 +5781,7 @@ namespace kex::semantic {
 // A type variable, a value known only by a trait (`x: Summable`, or a bound
 // one), or `This` in a trait's default body: whichever value it is answers.
 auto TypeChecker::knownWhenChecked(const TypePtr& type) const -> bool {
-    if (std::holds_alternative<TypeVar>(type->kind) ||
-        std::holds_alternative<UnknownType>(type->kind) ||
-        std::holds_alternative<ConstrainedType>(type->kind)) {
+    if (isOpen(type)) {
         return false;
     }
     const auto* named = std::get_if<NamedType>(&type->kind);
@@ -5848,9 +5807,7 @@ auto TypeChecker::dictionaryTypeOf(const ast::Expr& value) const -> std::string 
         return {};
     }
     const auto& type = found->second;
-    if (std::holds_alternative<TypeVar>(type->kind) ||
-        std::holds_alternative<UnknownType>(type->kind) ||
-        std::holds_alternative<ConstrainedType>(type->kind)) {
+    if (isOpen(type)) {
         return {};
     }
     if (const auto* named = std::get_if<NamedType>(&type->kind)) {
@@ -6250,7 +6207,7 @@ namespace kex::semantic {
 auto TypeChecker::joinElementType(TypePtr joined, const TypePtr& next, int firstOwnVar) -> TypePtr {
     // Nothing joined yet (a literal starts from unknown): the first element's
     // type is the start, a letter of the function's own included.
-    if (std::holds_alternative<UnknownType>(resolve(joined)->kind)) {
+    if (isGap(resolve(joined))) {
         return next;
     }
     if (isUndetermined(joined) || isUndetermined(next)) {
@@ -6280,13 +6237,17 @@ auto TypeChecker::joinBranchType(const TypePtr& joined, const TypePtr& next, int
     if (std::holds_alternative<NeverType>(a->kind)) {
         return b;
     }
+    // Joined with a value of any type, a written `Any` is still the top type,
+    // not the other branch's type.
+    if (isAny(a) && !isVoidType(b)) {
+        return a;
+    }
+    if (isAny(b) && !isVoidType(a)) {
+        return b;
+    }
     // A letter of the function being checked is a known type, not a hole:
     // `then x else None` for `x: A` is `A` or an optional, never `A?`.
-    const auto rigid = [&](const TypePtr& type) {
-        const auto id = typeVariableId(type);
-        return id && m_rigidVars.contains(*id);
-    };
-    if (rigid(a) || rigid(b)) {
+    if (isRigidLetter(a) || isRigidLetter(b)) {
         if (argMatchesParam(b, a)) {
             return a;
         }
@@ -6302,10 +6263,10 @@ auto TypeChecker::joinBranchType(const TypePtr& joined, const TypePtr& next, int
         return var && isInferenceVariable(*var) && var->id < firstOwnVar;
     };
     if (isUndetermined(a)) {
-        return borrowed(a) && !std::holds_alternative<UnknownType>(b->kind) ? unionOf(a, b) : b;
+        return borrowed(a) && !isUnknown(b) ? unionOf(a, b) : b;
     }
     if (isUndetermined(b)) {
-        return borrowed(b) && !std::holds_alternative<UnknownType>(a->kind) ? unionOf(a, b) : a;
+        return borrowed(b) && !isUnknown(a) ? unionOf(a, b) : a;
     }
     if (auto sibling = siblingConstructorJoin(a, b)) {
         return sibling;
@@ -6389,8 +6350,7 @@ auto TypeChecker::joinBranches(
         for (const auto& branch : branches) {
             const auto type = resolve(branch.type);
             if (std::holds_alternative<NeverType>(type->kind) ||
-                (isUndetermined(type) &&
-                 !(typeVariableId(type) && m_rigidVars.contains(*typeVariableId(type))))) {
+                (isNotKnownYet(type) && !isRigidLetter(type))) {
                 continue;
             }
             if (!argMatchesParam(type, expected) &&
@@ -6543,9 +6503,7 @@ auto TypeChecker::mayEqual(const TypePtr& lhs, const TypePtr& rhs) const -> bool
         const auto* named = std::get_if<NamedType>(&t->kind);
         const auto* bound = std::get_if<ConstrainedType>(&t->kind);
         const auto* primitive = std::get_if<PrimitiveType>(&t->kind);
-        return std::holds_alternative<TypeVar>(t->kind) ||
-               std::holds_alternative<UnknownType>(t->kind) ||
-               std::holds_alternative<NeverType>(t->kind) ||
+        return isUndetermined(t) || std::holds_alternative<NeverType>(t->kind) ||
                std::holds_alternative<UnionType>(t->kind) ||
                std::holds_alternative<IntersectionType>(t->kind) ||
                std::holds_alternative<FuncType>(t->kind) ||

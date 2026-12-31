@@ -114,9 +114,8 @@ auto TypeChecker::inferKind(const ast::Expr& expr, const ast::BinaryOp& node) ->
         // operator overload whose parameter a constrained type satisfies: `let fact(n) = n * fact(n
         // - 1)` picked up `make Period`'s `*(Integer) -> Period` and inferred `fact : Integer ->
         // Period`.
-        const bool concreteReceiver = !std::holds_alternative<TypeVar>(receiver->kind) &&
-                                      !std::holds_alternative<UnknownType>(receiver->kind) &&
-                                      !std::holds_alternative<ConstrainedType>(receiver->kind);
+        const bool concreteReceiver =
+            !isUndetermined(receiver) && !std::holds_alternative<ConstrainedType>(receiver->kind);
         // An operator defined in a make block is visible either as a local declaration or — for the
         // prelude's own `Date + Duration` and friends — only through the imported interface.
         // Consulting just the local table sent every prelude operator down the builtin
@@ -223,9 +222,7 @@ auto TypeChecker::inferKind(const ast::Expr& expr, const ast::BinaryOp& node) ->
         // `n` is. Only an annotated `a: Showable` is known only by its trait.
         const bool inferredBound = std::holds_alternative<TypeVar>(leftType->kind) &&
                                    std::holds_alternative<ConstrainedType>(receiver->kind);
-        const bool knownReceiver = !std::holds_alternative<TypeVar>(receiver->kind) &&
-                                   !std::holds_alternative<UnknownType>(receiver->kind) &&
-                                   !inferredBound;
+        const bool knownReceiver = !isUndetermined(receiver) && !inferredBound;
         // A built-in `+` on both sides already says when they do not match ("requires matching
         // types"); the others do not check it, so `2 * point` needs saying here, and so does `1 +
         // point`, reported as the other operators report it (kexhq/kex#894).
@@ -262,9 +259,7 @@ auto TypeChecker::inferKind(const ast::Expr& expr, const ast::UnaryOp& node) -> 
     if (node.op == TokenType::Bang) {
         if (auto* tv = std::get_if<TypeVar>(&resolved->kind)) {
             unifyVar(tv->id, Type::boolean());
-        } else if (
-            !std::holds_alternative<UnknownType>(resolved->kind) &&
-            !typesEqual(resolved, Type::boolean())) {
+        } else if (!isUnknown(resolved) && !typesEqual(resolved, Type::boolean())) {
             error(
                 diag::Code::LogicalNotRequiresBool, expr.location,
                 {{"type", typeToString(resolved)}});

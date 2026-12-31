@@ -489,7 +489,7 @@ auto TypeChecker::findRequirement(DefinitionCheck& definition) -> void {
         // the requirement's letters too.
         if (auto result = bindThis(definition.requirement->result, m_currentMakeType);
             result && !typesEqual(resolve(result), Type::voidType()) &&
-            !std::holds_alternative<UnknownType>(resolve(result)->kind) &&
+            !isUnknown(resolve(result)) &&
             (isConcreteOrBound(resolve(result)) || containsTypeVariable(resolve(result)))) {
             definition.requiredResult = std::move(result);
         }
@@ -539,8 +539,7 @@ auto TypeChecker::findClauseContracts(DefinitionCheck& definition) -> void {
                                    std::holds_alternative<ast::LiteralPattern>(
                                        (*clause.params[pi].pattern)->kind);
                         }) &&
-                    !std::holds_alternative<TypeVar>(signature.params[pi]->kind) &&
-                    !std::holds_alternative<UnknownType>(signature.params[pi]->kind)) {
+                    !isUndetermined(signature.params[pi])) {
                     definition.siblingParamContracts[pi] = signature.params[pi];
                 }
             }

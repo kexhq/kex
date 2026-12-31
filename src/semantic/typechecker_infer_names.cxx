@@ -105,7 +105,7 @@ auto TypeChecker::inferKind(const ast::Expr& expr, const ast::Identifier& node) 
             return own;
         }
     }
-    if (!boundLocally && (!type || std::holds_alternative<UnknownType>(resolve(type)->kind))) {
+    if (!boundLocally && (!type || isUnknown(resolve(type)))) {
         // `let ids -> [String] = [...]` is a zero-parameter function, and naming it auto-calls it —
         // so the name has the declared result type. Left Unknown, `ids.reduce(...)` picked String's
         // `reduce` overload and typed each element as Char (#329). A function out of reach here (a
@@ -131,8 +131,8 @@ auto TypeChecker::inferKind(const ast::Expr& expr, const ast::Identifier& node) 
     // Declared, but only private to a module this code is not in: `using Config` does not bring
     // `Config`'s private `secret` in, and the walker could not find it while BEAM could
     // (kexhq/kex#781). Known only by an unknown type, not by a binding of its own.
-    if (!boundLocally && (!type || std::holds_alternative<UnknownType>(resolve(type)->kind)) &&
-        !bareFunctionReachable(node.name) && privateElsewhere(node.name)) {
+    if (!boundLocally && (!type || isUnknown(resolve(type))) && !bareFunctionReachable(node.name) &&
+        privateElsewhere(node.name)) {
         reportUndefined(UndefinedKind::Name, node.name, expr.location);
         return Type::unknown();
     }
@@ -200,13 +200,12 @@ auto TypeChecker::inferKind(const ast::Expr& expr, const ast::UpperIdentifier& n
         type && type == m_globals.get(node.name) && builtinType(node.name) != nullptr;
     // A binding that says nothing (a module of the same name, `Binary`) does not hide the type the
     // name also is.
-    const auto* unknownBinding = type ? std::get_if<UnknownType>(&resolve(type)->kind) : nullptr;
-    const bool saysNothing =
-        unknownBinding && !unknownBinding->written && namesKnownType(node.name);
+    const bool unknownBinding = type && isGap(resolve(type));
+    const bool saysNothing = unknownBinding && namesKnownType(node.name);
     // A module is no value (#857): bound to nothing, `show(Math)` checked as Unknown, then printed
     // "" on the walker and `:Math` on BEAM, and `let bytes = Random` failed at the first use. Its
     // functions are reached through it, as receivers, which never come here.
-    if ((!type || (unknownBinding && !unknownBinding->written)) && !namesKnownType(node.name) &&
+    if ((!type || unknownBinding) && !namesKnownType(node.name) &&
         !nullaryConstructorType(node.name) && !constantType(node.name) &&
         builtinType(node.name) == nullptr && !bareTypeDeclared(node.name)) {
         const auto modulePath = resolveModulePath(node.name, "");

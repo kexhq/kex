@@ -759,8 +759,7 @@ auto TypeChecker::chooseMatch(CallSite& site) -> std::optional<TypePtr> {
         const bool concreteArguments =
             std::all_of(site.argTypes.begin(), site.argTypes.end(), [&](const TypePtr& argument) {
                 auto resolved = resolve(argument);
-                return !std::holds_alternative<TypeVar>(resolved->kind) &&
-                       !std::holds_alternative<UnknownType>(resolved->kind);
+                return !isUndetermined(resolved);
             });
         bool typedCandidates = false;
         for (size_t left = 0; left < distinct.size() && !typedCandidates; ++left) {
@@ -920,8 +919,7 @@ auto TypeChecker::chooseMatch(CallSite& site) -> std::optional<TypePtr> {
     // in conversion.kex says `String?`.
     if (site.isDotCall && site.fullMatches.size() > 1 && !site.argTypes.empty()) {
         const auto receiver = resolve(site.argTypes[0]);
-        if (std::holds_alternative<TypeVar>(receiver->kind) ||
-            std::holds_alternative<UnknownType>(receiver->kind)) {
+        if (isUndetermined(receiver)) {
             // A trait-bounded receiver (`Showable`) outranks a bare variable: it accepts anything
             // that satisfies the bound AND says more about the result. `x.to(String)` picks `to :
             // Showable -> String?` over the untyped `to(value, t)`, whose result is only

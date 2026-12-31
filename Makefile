@@ -169,8 +169,9 @@ type-names-allowlist:
 # The type checker's size, which may only go down: its files' lines, and the
 # tables (maps and sets) TypeChecker holds. A new rule goes in a file of its
 # own under src/semantic/, a new lookup in the table that already knows. When a
-# change makes the checker smaller, lower these to what the check prints.
-CHECKER_MAX_LINES := 35425
+# change makes the checker smaller, lower these to what the check prints. It
+# also refuses a test for UnknownType itself, which types.hxx names questions for.
+CHECKER_MAX_LINES := 35338
 CHECKER_MAX_TABLES := 161
 
 .PHONY: check-checker-size
@@ -181,6 +182,8 @@ check-checker-size:
 	echo "type checker: $$lines lines (at most $(CHECKER_MAX_LINES)), $$tables tables (at most $(CHECKER_MAX_TABLES))"; \
 	test $$lines -le $(CHECKER_MAX_LINES) && test $$tables -le $(CHECKER_MAX_TABLES) \
 		|| { echo "error: the type checker grew. Look for the rule or table that already exists, or put the new one in its own file under src/semantic/."; exit 1; }
+	@! grep -nE '<UnknownType>' src/semantic/*.cxx src/semantic/*.hxx | grep -v '^src/semantic/types\.cxx:' \
+		|| { echo "error: UnknownType is both a gap and a written Any. Ask isGap, isAny, isNotKnownYet or isUndetermined (types.hxx)."; exit 1; }
 
 test: build
 	@ctest --test-dir $(BUILD_DIR) --output-on-failure
