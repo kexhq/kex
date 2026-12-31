@@ -736,7 +736,9 @@ if(KEX_HAS_RUNTIME_BEAMS AND NOT CMAKE_SYSTEM_NAME STREQUAL "Emscripten")
     install(DIRECTORY "${KEX_RUNTIME_BEAM_DIR}/"
         DESTINATION ${CMAKE_INSTALL_DATADIR}/kex/runtime
         FILES_MATCHING PATTERN "*.beam"
-        PATTERN "kex_stdlib_interfaces.bin")
+        PATTERN "kex_stdlib_interfaces.bin"
+        # What the JavaScript and native backends compile the library from.
+        PATTERN "kex_stdlib_functions.bin")
 endif()
 if(CMAKE_SYSTEM_NAME STREQUAL "Emscripten")
     # NODERAWFS maps every fs call straight through to Node's real host

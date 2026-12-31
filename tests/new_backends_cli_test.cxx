@@ -1316,6 +1316,191 @@ end
                 "hooked d\n");
         });
 
+        it("read numbers and convert between types", []() {
+            programPrints(
+                R"KEX(main do
+  IO.printLine("12".to(Integer))
+  IO.printLine(["+7", "-7", "+-7", "", "-", "1 000", "12a", "٣"].map { |t| t.to(Integer) })
+  IO.printLine("123456789012345678901234567890".to(Integer))
+  IO.printLine(["1.5", "+2.25", "-0.0", "1e3", "1.", ".5", "1e999", "2E-3", "abc", "7"].map { |t| t.to(Float) })
+  IO.printLine(["ff", "-FF", "g", ""].map { |t| t.to(Integer, radix: 16) })
+  IO.printLine(255.to(String, radix: 2))
+  IO.printLine((-255).to(String, radix: 16))
+  IO.printLine("7".to(Integer, radix: 40))
+  IO.printLine(Integer.parse("1x"))
+  IO.printLine(Integer.parse("  5"))
+  IO.printLine(Integer.parse("42"))
+  IO.printLine(Integer.parse(""))
+  IO.printLine(Float.parse("3.25"))
+  IO.printLine(Float.parse("3.25kg"))
+  IO.printLine(3.99.to(Integer))
+  IO.printLine(3.to(Float))
+  IO.printLine([200, 256, -1].map { |n| n.to(Byte) })
+  IO.printLine([-128, 127, 128].map { |n| n.to(Int8) })
+  IO.printLine((1..3).to(List))
+  IO.printLine((1, "a").to(List))
+  IO.printLine(:ok.to(String))
+  IO.printLine(true.to(String))
+  IO.printLine(["a", "b"].to([String]))
+  IO.printLine([1, 2].to([String]))
+end
+)KEX",
+                "12\n"
+                "[Just(7), Just(-7), None, None, None, None, None, None]\n"
+                "123456789012345678901234567890\n"
+                "[Just(1.5), Just(2.25), Just(-0.0), Just(1000.0), None, None, None, Just(0.002), "
+                "None, Just(7.0)]\n"
+                "[Just(255), Just(-255), None, None]\n"
+                "11111111\n"
+                "-ff\n"
+                "\n"
+                "Error(Trailing(1, \"x\"))\n"
+                "Error(NoDigits(0))\n"
+                "42\n"
+                "Error(NoDigits(0))\n"
+                "3.25\n"
+                "Error(Trailing(3.25, \"kg\"))\n"
+                "3\n"
+                "3.0\n"
+                "[Just(200), None, None]\n"
+                "[Just(-128), Just(127), None]\n"
+                "[1, 2, 3]\n"
+                "[1, \"a\"]\n"
+                "ok\n"
+                "true\n"
+                "[\"a\", \"b\"]\n"
+                "\n");
+        });
+
+        it("tell the type of a value, and keep what a block reassigns", []() {
+            programPrints(
+                R"KEX(module Shapes do
+  type Kind = Round | Flat(Integer)
+
+  record Box do
+    side: Integer
+  end
+end
+
+record Empty do end
+
+main do
+  let kinds: [Any] = [1, 1.5, "a", 'c', true, (), [1, 2], [], [1, "a"], {"a": 1}, {}, Just(1), None, Ok("x"), Error(2), (1, "b"), 1..3, Shapes.Round, Shapes.Flat(2), Shapes.Box { side: 1 }, Empty {}, :ok]
+  kinds.each do |value|
+    let shown = Type.of(value)
+    IO.printLine("${shown.name} ${shown.args.map(&.name)}")
+  end
+  var seen = 0
+  let doubled = [1, 2, 3].map do |x|
+    seen += x
+    x * 2
+  end
+  IO.printLine("${doubled} ${seen}")
+  var text = ""
+  var count = 0
+  {"a": 1, "b": 2}.map { |k, v| (k, v + 1) }.each do |k, v|
+    text += "${k}${v} "
+    count += 1
+  end
+  IO.printLine("${text}${count}")
+  var evens = 0
+  let found = [5, 6, 7, 8].filter do |x|
+    evens += 1 if x.even?
+    x.even?
+  end
+  IO.printLine("${found} ${evens}")
+  IO.printLine(Math.pow(2, 10))
+  IO.printLine(Math.pow(2, 0.5))
+  IO.printLine(Math.exp(1))
+  IO.printLine(Math.log(10))
+  IO.printLine(Math.log(8, 2))
+  IO.printLine(Math.log2(8))
+  IO.printLine(Math.log10(1000))
+  IO.printLine(Math.log(10 ^ 400))
+  IO.printLine(Math.log10(10 ^ 400))
+  IO.printLine(Math.hypot(3, 4))
+  IO.printLine(Math.hypot(1.0e200, 1.0e200))
+  IO.printLine(Math.cbrt(27))
+  IO.printLine(Math.asin(1))
+  IO.printLine(Math.acos(0.5))
+  IO.printLine(Math.atan(1))
+  IO.printLine(Math.atan2(1, -1))
+  IO.printLine(Math.tan(1))
+  IO.printLine(Math.sinh(1))
+  IO.printLine(Math.cosh(1))
+  IO.printLine(Math.tanh(1))
+end
+)KEX",
+                "Integer []\n"
+                "Float []\n"
+                "String []\n"
+                "Char []\n"
+                "Bool []\n"
+                "Void []\n"
+                "List [\"Integer\"]\n"
+                "List [\"?\"]\n"
+                "List [\"Any\"]\n"
+                "Map [\"String\", \"Integer\"]\n"
+                "Map []\n"
+                "Optional [\"Integer\"]\n"
+                "Optional [\"?\"]\n"
+                "Result [\"String\", \"?\"]\n"
+                "Result [\"?\", \"Integer\"]\n"
+                "Tuple [\"Integer\", \"String\"]\n"
+                "Range []\n"
+                "Shapes.Kind []\n"
+                "Shapes.Kind []\n"
+                "Shapes.Box []\n"
+                "Empty []\n"
+                "Atom []\n"
+                "[2, 4, 6] 6\n"
+                "a2 b3 2\n"
+                "[6, 8] 2\n"
+                "1024.0\n"
+                "1.4142135623730951\n"
+                "2.718281828459045\n"
+                "2.302585092994046\n"
+                "3.0\n"
+                "3.0\n"
+                "3.0\n"
+                "921.0340371976183\n"
+                "400.0\n"
+                "5.0\n"
+                "1.414213562373095e200\n"
+                "3.0\n"
+                "1.5707963267948966\n"
+                "1.0471975511965979\n"
+                "0.7853981633974483\n"
+                "2.356194490192345\n"
+                "1.5574077246549023\n"
+                "1.1752011936438014\n"
+                "1.5430806348152437\n"
+                "0.7615941559557649\n");
+        });
+
+        it("write a number by a pattern", []() {
+            programPrints(
+                R"KEX(main do
+  [0.5, 1.5, 2.5, 0.125, 1.005, 1.115, 2.675, -0.004, -1.25, 1.0e22, 99.995, 0.0].each do |n|
+    IO.printLine([n.to(String, Number.format`#.00`), n.to(String, Number.format`#0`), n.to(String, Number.format`#0.0`), n.to(String, Number.format`#,##0.###`)])
+  end
+end
+)KEX",
+                "[Just(\"0.50\"), Just(\"1\"), Just(\"0.5\"), Just(\"0.5\")]\n"
+                "[Just(\"1.50\"), Just(\"2\"), Just(\"1.5\"), Just(\"1.5\")]\n"
+                "[Just(\"2.50\"), Just(\"3\"), Just(\"2.5\"), Just(\"2.5\")]\n"
+                "[Just(\"0.13\"), Just(\"0\"), Just(\"0.1\"), Just(\"0.125\")]\n"
+                "[Just(\"1.00\"), Just(\"1\"), Just(\"1.0\"), Just(\"1.005\")]\n"
+                "[Just(\"1.11\"), Just(\"1\"), Just(\"1.1\"), Just(\"1.115\")]\n"
+                "[Just(\"2.67\"), Just(\"3\"), Just(\"2.7\"), Just(\"2.675\")]\n"
+                "[Just(\"0.00\"), Just(\"0\"), Just(\"0.0\"), Just(\"-0.004\")]\n"
+                "[Just(\"-1.25\"), Just(\"-1\"), Just(\"-1.3\"), Just(\"-1.25\")]\n"
+                "[Just(\"10000000000000000000000.00\"), Just(\"10000000000000000000000\"), "
+                "Just(\"10000000000000000000000.0\"), Just(\"10,000,000,000,000,000,000,000\")]\n"
+                "[Just(\"100.00\"), Just(\"100\"), Just(\"100.0\"), Just(\"99.995\")]\n"
+                "[Just(\"0.00\"), Just(\"0\"), Just(\"0.0\"), Just(\"0\")]\n");
+        });
+
         it("write a Float with the fewest digits that say it", []() {
             programPrints(
                 R"KEX(let twice(x: Float) -> Float = x * 2.0
@@ -1552,6 +1737,7 @@ end
         // takes: it goes into a list of its own here, with the reason.
         it("have the intrinsics listed here", []() {
             const std::set<std::string> both{
+                "atom.name/1",
                 "char.codepoint/1",
                 "char.is_alpha/1",
                 "char.is_digit/1",
@@ -1568,8 +1754,15 @@ end
                 "env.has?/1",
                 "env.keys/0",
                 "env.values/0",
+                "float.formatFixed/2",
+                "float.fromDigits/1",
                 "fun.applyItem/2",
+                "fun.convertTo/2",
+                "fun.convertTo/3",
                 "fun.patternMismatch/2",
+                "fun.threadState/3",
+                "fun.threadStates/3",
+                "integer.fromDigits/2",
                 "integer.modulo/2",
                 "integer.text/1",
                 "io.call_field_or_fail/5",
@@ -1635,10 +1828,26 @@ end
                 "maps.is_key/2",
                 "maps.put/3",
                 "math.abs/1",
+                "math.acos/1",
+                "math.asin/1",
+                "math.atan/1",
+                "math.atan2/2",
+                "math.cbrt/1",
                 "math.cos/1",
+                "math.cosh/1",
+                "math.exp/1",
                 "math.floor/1",
+                "math.hypot/2",
+                "math.log/1",
+                "math.log/2",
+                "math.log10/1",
+                "math.log2/1",
+                "math.pow/2",
                 "math.sin/1",
+                "math.sinh/1",
                 "math.sqrt/1",
+                "math.tan/1",
+                "math.tanh/1",
                 "number.abs/1",
                 "number.add/2",
                 "number.ceil/1",
@@ -1657,16 +1866,8 @@ end
                 "number.toInteger/1",
                 "prelude.==/2",
                 "prelude.compare/2",
-                "prelude.contains?/2",
-                "prelude.contains?/Range/2",
-                "prelude.drop/2",
                 "prelude.inspectValue/2",
-                "prelude.items/1",
                 "prelude.showValue/1",
-                "prelude.size/2",
-                "prelude.take/2",
-                "prelude.to/2",
-                "prelude.to/Showable/3",
                 "range.bounds/1",
                 "range.by/2",
                 "range.items/1",
@@ -1695,6 +1896,7 @@ end
                 "string.trimStart/1",
                 "string.upperCase/1",
                 "system.exit/1",
+                "type.ofValue/1",
                 "type.updateRecord/3",
                 "value.error/1",
             };
@@ -1782,7 +1984,7 @@ end
         it("refuse what they cannot compile, and write nothing", []() {
             refuses("main do\n  IO.printLine(\"a\".graphemeCount)\nend\n", "", "KEXEB-0041");
             refuses("main do\n  IO.printLine(\"a b\".graphemes)\nend\n", "", "graphemes");
-            refuses("main do\n  IO.printLine(Math.tan(2.0))\nend\n", "", "tan");
+            refuses("main do\n  IO.printLine(\"a\".bytes)\nend\n", "", "bytes");
             refuses("main do\n  IO.printLine(1 + \"a\")\nend\n", "", "KEXET-");
             refuses("main do\n  IO.printLine(1)\nend\n", "--no-check", "--no-check cannot be used");
         });

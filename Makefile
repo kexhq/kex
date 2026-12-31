@@ -836,9 +836,11 @@ install:
 	@if [ -d "$(BUILD_DIR)/runtime/beam" ]; then \
 		mkdir -p "$(PREFIX)/share/kex/runtime"; \
 		install -m 644 "$(BUILD_DIR)"/runtime/beam/*.beam "$(PREFIX)/share/kex/runtime/"; \
-		if [ -f "$(BUILD_DIR)/runtime/beam/kex_stdlib_interfaces.bin" ]; then \
-			install -m 644 "$(BUILD_DIR)/runtime/beam/kex_stdlib_interfaces.bin" "$(PREFIX)/share/kex/runtime/"; \
-		fi; \
+		for file in kex_stdlib_interfaces.bin kex_stdlib_functions.bin; do \
+			if [ -f "$(BUILD_DIR)/runtime/beam/$$file" ]; then \
+				install -m 644 "$(BUILD_DIR)/runtime/beam/$$file" "$(PREFIX)/share/kex/runtime/"; \
+			fi; \
+		done; \
 	fi
 	@echo "Installed kex to $(BINDIR) and standard library to $(STDLIBDIR)"
 
@@ -847,6 +849,7 @@ uninstall:
 	@rm -rf "$(STDLIBDIR)"
 	@rm -f "$(PREFIX)/share/kex/runtime"/*.beam
 	@rm -f "$(PREFIX)/share/kex/runtime/kex_stdlib_interfaces.bin"
+	@rm -f "$(PREFIX)/share/kex/runtime/kex_stdlib_functions.bin"
 	@rmdir "$(STDLIBDIR)" 2>/dev/null || true
 	@echo "Removed kex from $(BINDIR) and standard library from $(STDLIBDIR)"
 

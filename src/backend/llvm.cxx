@@ -149,12 +149,13 @@ private:
                          (names.empty() ? "zeroinitializer" : "[" + names + "]") + "\n";
             all += (all.empty() ? "" : ", ") + std::string("%Shape { ") + text(tag) + ", i64 " +
                    std::to_string(arity) + ", " + text(made.shape->type) + ", " +
-                   text(made.shape->shown) + ", ptr " + (made.shape->fields ? fields : "null") +
-                   ", ptr " + own(made.show, 1) + ", ptr " + own(made.compare, 2) + " }";
+                   text(made.shape->owner) + ", " + text(made.shape->shown) + ", ptr " +
+                   (made.shape->fields ? fields : "null") + ", ptr " + own(made.show, 1) +
+                   ", ptr " + own(made.compare, 2) + " }";
         }
         const auto count = std::to_string(program.shapes.size());
         m_globals = "%Text = type { ptr, i64 }\n"
-                    "%Shape = type { %Text, i64, %Text, %Text, ptr, ptr, ptr }\n" +
+                    "%Shape = type { %Text, i64, %Text, %Text, %Text, ptr, ptr, ptr }\n" +
                     m_globals + "@kex_shapes = constant [" + count + " x %Shape] " +
                     (all.empty() ? "zeroinitializer" : "[" + all + "]") +
                     "\n@kex_shape_count = constant i64 " + count + "\n";

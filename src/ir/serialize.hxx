@@ -23,6 +23,16 @@ namespace kex::ir {
 
 auto encodeFunctionTable(const std::vector<FunDef>& functions) -> std::vector<uint8_t>;
 
+// What a backend that takes the whole program compiles a library from, as one
+// file holds it: the table of each module by its name, and how the values of
+// the library's types are written.
+struct LibraryIr {
+    std::map<std::string, std::vector<uint8_t>> tables;
+    std::vector<ValueShape> shapes;
+};
+auto encodeLibrary(const LibraryIr& library) -> std::vector<uint8_t>;
+auto decodeLibrary(const std::vector<uint8_t>& bytes) -> LibraryIr;
+
 class FunctionTable {
 public:
     FunctionTable() = default;

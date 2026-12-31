@@ -671,7 +671,8 @@ auto emitWholeProgram(
     }
     const auto stem = std::filesystem::path(filepath).stem().string();
     try {
-        const auto whole = kex::backend::gather(modules, libraryFunction, backend);
+        const auto whole =
+            kex::backend::gather(modules, {libraryFunction, libraryShapes()}, backend);
         std::vector<kex::ir::EmitResult> out;
         for (auto& [name, text] : backend.emit(whole, stem)) {
             out.push_back({std::move(text), std::move(name)});
@@ -679,8 +680,10 @@ auto emitWholeProgram(
         return out;
     } catch (const kex::ir::LowerError& error) {
         std::cerr << kex::build::formatLowerError(filepath, error);
-        return std::nullopt;
+    } catch (const std::runtime_error& error) {
+        std::cerr << "error: " << error.what() << "\n";
     }
+    return std::nullopt;
 }
 
 auto buildModules(

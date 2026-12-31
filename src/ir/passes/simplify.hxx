@@ -42,6 +42,10 @@ auto simplifyModule(Module& mod) -> void;
 // `return`, a `.try`, a `receive`). Taken as lowered, before any module pass.
 auto inlinableFunctions(const Module& mod) -> std::vector<FunDef>;
 
+// Every function of `mod`, as lowered: what a backend that takes the whole
+// program compiles the standard library from.
+auto everyFunction(const Module& mod) -> std::vector<FunDef>;
+
 // Of a simplified module, the small functions that cannot fail whatever they
 // are passed, but where they touch Erlang's state, constants of a literal
 // value among them: what a unit of the program lets the units above it inline.

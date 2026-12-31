@@ -1276,7 +1276,7 @@ auto defaultProgramPipeline() -> std::string {
 // theirs as they are gathered (src/backend/whole_program.cxx).
 auto wholeProgramPipeline() -> std::string {
     return "load-dependencies,"
-           "unit(assemble,check,lower,link-inlinable,module(" +
+           "unit(assemble,check,lower,companion-forwards,receiver-forwards,link-inlinable,module(" +
            std::string(ir::kSimplifyPipeline) + "),record-inlinable,module(" +
            std::string(ir::kNeutralPipeline) +
            "),emit-core,describe,return-items),merge-dependencies";
