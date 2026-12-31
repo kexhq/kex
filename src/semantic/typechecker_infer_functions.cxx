@@ -219,9 +219,9 @@ auto TypeChecker::inferKind(const ast::Expr& expr, const ast::Lambda& node) -> T
     auto resultType = resolve(bodyType);
     if (node.returnAnnotation) {
         auto declared = resolveTypeExpr(**node.returnAnnotation, genericVars);
-        if (!isUndetermined(resultType) && !argMatchesParam(resultType, declared)) {
-            typeMismatch(expr.location, declared, resultType);
-        }
+        expect(
+            node.body.empty() ? nullptr : node.body.back().get(), resultType, declared,
+            expr.location);
         resultType = declared;
     }
     resultType = blockFailingResult(node, blockTries.tries, resultType);
@@ -268,9 +268,8 @@ auto TypeChecker::inferKind(const ast::Expr& expr, const ast::CurryExpr& node) -
             if (slot) {
                 for (std::size_t i = 0; i < argTypes.size(); ++i) {
                     const auto& param = slot->params[i + 1];
-                    if (!containsOpenType(argTypes[i]) && !argMatchesParam(argTypes[i], param)) {
-                        typeMismatch(node.argGroups.front()[i]->location, param, argTypes[i]);
-                    }
+                    const auto& value = node.argGroups.front()[i];
+                    expect(value.get(), argTypes[i], param, value->location);
                 }
             } else {
                 error(
