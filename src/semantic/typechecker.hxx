@@ -1811,6 +1811,21 @@ private:
     // statement, but it has no value, so a place that needs one reports
     // IfWithoutElseHasNoValue instead of a Void mismatch (#809).
     static auto hasNoValue(const ast::Expr* expr) -> bool;
+    // The one place where a value meets the type it must have: a result, an
+    // assignment, a field, a default, a branch. True when `type` fits, or is
+    // not known well enough to say; what it leaves open is then filled from
+    // `expected`. False once the mismatch is reported, by `mismatch` where the
+    // place words it itself. `value` is the expression, where there is one: a
+    // literal takes the type of its place. With `firstOwnVar`, a type holding a
+    // variable from before it is not filled: that one is someone else's.
+    using MismatchReport = std::function<void(const TypePtr& actual)>;
+    auto expect(
+        const ast::Expr* value,
+        const TypePtr& type,
+        const TypePtr& expected,
+        SourceLocation loc,
+        const MismatchReport& mismatch = nullptr,
+        int firstOwnVar = 0) -> bool;
     // True, and the check is left until the body answers, when `actual` is a
     // make-block function's result its body has not decided yet
     // (m_pendingResults): `main` above the make block cannot know it.

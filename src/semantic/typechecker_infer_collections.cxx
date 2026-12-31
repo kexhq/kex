@@ -36,42 +36,17 @@ auto TypeChecker::inferKind(const ast::Expr&, const ast::ListExpr& node) -> Type
     for (const auto& [element, type] : written) {
         fillBranchHoles(type, elemType, firstOwnVar);
     }
-    // An element of a distinct type held as a trait it implements itself (`[Labeled]` holding a
-    // `BookId`): what dispatches on it later finds its backing's implementation (§14 item 4).
-    if (const auto* wantedList =
-            expected ? std::get_if<ListType>(&resolve(expected)->kind) : nullptr) {
-        for (const auto& [element, type] : written) {
-            if (const auto trait = distinctTraitClash(type, wantedList->element); !trait.empty()) {
-                typeMismatch(element->location, wantedList->element, type);
-            }
-        }
-    }
     // Where the list's type is expected (a typed `let`, a declared result), each element is checked
     // against the element type and a wrong one is reported where it is, rather than the whole list
     // as `[Integer | String]` (decision 3). A literal element is left to the literal rules (a
     // Byte's range, a Float).
     if (const auto* wanted =
             expected && !node.rest ? std::get_if<ListType>(&resolve(expected)->kind) : nullptr;
-        wanted && isConcreteValue(resolve(wanted->element))) {
-        // A literal another rule types: a number where a number is wanted (a Byte's range, an
-        // integer literal as a Float).
-        const auto literalRule = [&](const ast::Expr& e) {
-            const auto* negated = std::get_if<ast::UnaryOp>(&e.kind);
-            const ast::Expr& inner = negated && negated->operand ? *negated->operand : e;
-            const bool number = std::holds_alternative<ast::IntLiteral>(inner.kind) ||
-                                std::holds_alternative<ast::FloatLiteral>(inner.kind);
-            return literalCoercesTo(e, wanted->element) ||
-                   (number && isNumericType(resolve(wanted->element)));
-        };
+        wanted && !containsUnsolved(resolve(wanted->element))) {
         bool mismatched = false;
         for (const auto& [element, type] : written) {
-            const auto actual = resolve(type);
-            if (literalRule(*element) || !isConcreteValue(actual) ||
-                argMatchesParam(actual, wanted->element)) {
-                continue;
-            }
-            typeMismatch(element->location, wanted->element, actual);
-            mismatched = true;
+            mismatched |=
+                !expect(element, type, wanted->element, element->location, nullptr, firstOwnVar);
         }
         if (mismatched) {
             return expected;
@@ -382,25 +357,14 @@ auto TypeChecker::inferKind(const ast::Expr& expr, const ast::RecordConstruction
             aliasArgs.empty() ? declared->second
                               : substituteInterfaceGenerics(declared->second, aliasArgs));
         bindRecordTypeParams(expected, valueType, typeParamSlots, joinSlot);
-        // A field written `Float` is a bound, so open: the note comes first (decision 2: `Point {
-        // x: 2 }` builds a Float).
-        settleLiterals(*val, expected);
-        // Stay quiet where either side is open ANYWHERE inside it: a type variable, a type the
-        // checker could not pin down, or a trait constraint, which names a set rather than a
-        // concrete type. Two cases this must not reject: `make Integer do … Duration { seconds:
-        // this * 1.0 }` infers `Number` for the value, and a `Map<Any, String>` field takes `{"k":
-        // "v"}` — there the openness is nested, not at the top.
-        if (leavesTypeOpen(valueType) || containsOpenType(expected)) {
-            continue;
-        }
-        if (!argMatchesParam(valueType, expected) && !literalCoercesTo(*val, expected)) {
+        expect(val.get(), valueType, expected, val->location, [&](const TypePtr& actual) {
             error(
                 diag::Code::RecordFieldMismatch, val->location,
                 {{"record", sourceName},
                  {"field", fieldName},
                  {"expected", typeToString(expected)},
-                 {"actual", typeToString(valueType)}});
-        }
+                 {"actual", typeToString(actual)}});
+        });
     }
     if (!hasSpread) {
         std::vector<std::string> missing;
