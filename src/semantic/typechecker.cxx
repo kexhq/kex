@@ -7280,9 +7280,9 @@ auto TypeChecker::comparesConstant(const ast::Pattern& pattern) const -> bool {
 
 auto TypeChecker::checkPatternConstructorOwner(const ast::Pattern& pattern, const TypePtr& expected)
     -> void {
-    std::string ctorName;
-    if (const auto* ctor = std::get_if<ast::ConstructorPattern>(&pattern.kind)) {
-        ctorName = ctor->name;
+    const auto* ctor = std::get_if<ast::ConstructorPattern>(&pattern.kind);
+    const auto ctorName = ctor ? ctor->name : std::string{};
+    if (ctor) {
         // `Shades.Light`: the module written must be the one declaring it.
         if (!ctor->module.empty()) {
             const auto module = resolveModulePath(ctor->module, ctor->name);
@@ -7326,11 +7326,10 @@ auto TypeChecker::checkPatternConstructorOwner(const ast::Pattern& pattern, cons
         // So can an opaque type a library declares without a body
         // (`type UnixConnection`): a handle, never a Result. Anything still
         // open (a type variable, a union, a trait, unknown) is left alone.
-        const auto& ctor = std::get<ast::ConstructorPattern>(pattern.kind);
         const auto* owner =
-            ctor.module.empty()
-                ? resolveConstructor(ctorName, ctor.args.size()).constructor
-                : m_constructors.inModule(resolveModulePath(ctor.module, ctorName), ctorName);
+            ctor->module.empty()
+                ? resolveConstructor(ctorName, ctor->args.size()).constructor
+                : m_constructors.inModule(resolveModulePath(ctor->module, ctorName), ctorName);
         if (owner) {
             m_patternConstructors[&pattern] = owner->adt;
         }
@@ -7347,15 +7346,15 @@ auto TypeChecker::checkPatternConstructorOwner(const ast::Pattern& pattern, cons
             std::holds_alternative<ListType>(kind) || std::holds_alternative<MapType>(kind) ||
             std::holds_alternative<RecordType>(kind) ||
             (named && (named->typeArgs.empty() || !owner) && m_recordFields.count(named->name)) ||
-            (named && declaredWithoutConstructors(named->name));
+            // `M.On`: a library type read from source may have its short name here.
+            (named && ctor->module.empty() && declaredWithoutConstructors(named->name));
         if (!closed) {
             return;
         }
         // No constructor, constant or type at all (`LIMTI =>`): the arm could
         // never match, and nothing said so.
         if (!owner) {
-            const auto& written = std::get<ast::ConstructorPattern>(pattern.kind);
-            if (written.module.empty() && ctorName.size() > 1 && !namesKnownType(ctorName) &&
+            if (ctor->module.empty() && ctorName.size() > 1 && !namesKnownType(ctorName) &&
                 builtinType(ctorName) == nullptr && !isTrait(ctorName) &&
                 !constructorArityInScope(ctorName) && !bareTypeDeclared(ctorName)) {
                 reportUndefined(UndefinedKind::ConstructorOrType, ctorName, pattern.location);
@@ -7375,16 +7374,14 @@ auto TypeChecker::checkPatternConstructorOwner(const ast::Pattern& pattern, cons
         std::find(variants->second.begin(), variants->second.end(), ctorName) !=
             variants->second.end()) {
         m_patternConstructors[&pattern] = adt;
-        const auto& written = std::get<ast::ConstructorPattern>(pattern.kind);
-        const bool leftToHere =
-            !written.module.empty() || m_constructors.named(ctorName).size() > 1;
+        const bool leftToHere = !ctor->module.empty() || m_constructors.named(ctorName).size() > 1;
         if (const auto arity = constructorArityOf(adt, ctorName);
-            leftToHere && arity && *arity != written.args.size()) {
+            leftToHere && arity && *arity != ctor->args.size()) {
             error(
                 diag::Code::ConstructorPatternArity, pattern.location,
                 {{"name", ctorName},
                  {"count", std::to_string(*arity)},
-                 {"given", std::to_string(written.args.size())}});
+                 {"given", std::to_string(ctor->args.size())}});
         }
         return;
     }
