@@ -16,9 +16,9 @@ using beam::TermPtr;
 
 constexpr int kMagic = 0x4b584852; // "KXHR"
 // Bump with any change to the shape below.
-constexpr int kVersion = 19;
+constexpr int kVersion = 20;
 // How many parts the saved tuple has, the four of its header included.
-constexpr std::size_t kParts = 18;
+constexpr std::size_t kParts = 19;
 
 auto none() -> TermPtr {
     return Term::atom("none");
@@ -388,6 +388,14 @@ auto save(
             constants.push_back(Term::integer(static_cast<int64_t>(i)));
         }
     }
+    // The types whose constructors patterns match, by the patterns' positions.
+    std::vector<TermPtr> constructors;
+    for (std::size_t i = 0; i < patterns.size(); ++i) {
+        if (const auto type = program.patternConstructorOf(*patterns[i]); !type.empty()) {
+            constructors.push_back(
+                Term::tuple({Term::integer(static_cast<int64_t>(i)), Term::binary(type)}));
+        }
+    }
     // The types of the named parameters and of the names patterns bind, by
     // their positions.
     const auto params = paramsOf(ast);
@@ -493,6 +501,7 @@ auto save(
             Term::list(std::move(typeSelectors)),
             Term::list(std::move(formOnly)),
             Term::list(std::move(constants)),
+            Term::list(std::move(constructors)),
             Term::list(std::move(parameterTypes)),
             Term::list(std::move(boundTypes)),
             Term::list(std::move(clauseTypes)),
@@ -629,6 +638,16 @@ auto load(
                 return nullptr;
             }
             answers->constantPatterns.insert(patterns[index]);
+        }
+        sax.endList();
+        const auto constructors = sax.beginList();
+        for (size_t i = 0; i < constructors; ++i) {
+            sax.beginTuple();
+            const auto index = static_cast<std::size_t>(sax.readInt());
+            if (index >= patterns.size()) {
+                return nullptr;
+            }
+            answers->patternConstructors.emplace(patterns[index], sax.readBinary());
         }
         sax.endList();
         const auto params = paramsOf(ast);

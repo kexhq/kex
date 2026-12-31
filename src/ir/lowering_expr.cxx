@@ -314,7 +314,7 @@ auto Lowering::lowerNode(const ast::ExprPtr& e) -> ExprPtr {
                 // Bare capitalized name = nullary ADT constructor / None-like
                 // tag → the atom 'Name' (e.g. JsonNull, Less).
                 auto ex = std::make_unique<Expr>();
-                if (auto tag = qualifiedVariantTag(n.name); !tag.empty()) {
+                if (const auto tag = constructorTag(*e, n.name); tag != n.name) {
                     ex->node = Construct{tag, {}};
                     return ex;
                 }

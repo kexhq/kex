@@ -1,0 +1,21 @@
+# A module's constructors and functions are its own: the file's top level may
+# declare `Done`, `Wait` and `text` too, and each call reaches its own.
+type Outer = Done | Wait(String)
+module Work do
+  type State = Done | Wait(Integer)
+  let start -> State = Wait(3)
+  let text(s: State) -> String = match s do
+    Done => "done"
+    Wait(n) => "wait ${n + 1}"
+  end
+end
+let text(o: Outer) -> String = match o do
+  Done => "outer done"
+  Wait(s) => "outer ${s}"
+end
+main do
+  IO.printLine(Work.text(Work.start))
+  IO.printLine(Work.text(Work.Done))
+  IO.printLine(text(Wait("x")))
+  IO.printLine(text(Done))
+end

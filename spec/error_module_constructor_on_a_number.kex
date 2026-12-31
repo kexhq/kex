@@ -1,0 +1,11 @@
+# A pattern written with its module can never match a number either.
+module Lamps do
+  type Lamp = On | Off
+end
+
+main do
+  match 3 do
+    Lamps.On => IO.printLine("on")
+    _ => IO.printLine("other")
+  end
+end

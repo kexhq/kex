@@ -79,14 +79,14 @@ pth(P) -> kex_io:to_string_bin(P).
 %% Why a filesystem operation failed, as an FS.FileErrorReason: the POSIX
 %% error the file module reports, named as the walker names errno
 %% (fileErrorReason in file.cxx), so both backends answer the same value.
-reason(enoent) -> 'NotFound';
-reason(eacces) -> 'PermissionDenied';
-reason(eperm) -> 'PermissionDenied';
-reason(eisdir) -> 'IsDirectory';
-reason(eexist) -> 'Exists';
-reason(enotempty) -> 'NotEmpty';
-reason(Reason) when is_atom(Reason) -> {'Other', atom_to_binary(Reason)};
-reason(_) -> {'Other', <<"eio">>}.
+reason(enoent) -> 'FS.NotFound';
+reason(eacces) -> 'FS.PermissionDenied';
+reason(eperm) -> 'FS.PermissionDenied';
+reason(eisdir) -> 'FS.IsDirectory';
+reason(eexist) -> 'FS.Exists';
+reason(enotempty) -> 'FS.NotEmpty';
+reason(Reason) when is_atom(Reason) -> {'FS.Other', atom_to_binary(Reason)};
+reason(_) -> {'FS.Other', <<"eio">>}.
 
 %% Ok(Value) or Error(Reason) from a file-module answer.
 result(ok, Value) -> {'Ok', Value};
@@ -131,7 +131,7 @@ read(Path) ->
         undefined ->
             case file:read_file(pth(Path)) of
                 {ok, Bin} -> file_text_result(Path, Bin);
-                {error, Reason} -> {'Error', {'ReadFailed', pth(Path), reason(Reason)}}
+                {error, Reason} -> {'Error', {'FS.ReadFailed', pth(Path), reason(Reason)}}
             end;
         C -> file_text_result(Path, C)
     end.
@@ -139,14 +139,14 @@ read(Path) ->
 file_text_result(Path, Bin) ->
     case unicode:characters_to_binary(Bin, utf8, utf8) of
         Valid when is_binary(Valid) -> {'Ok', Valid};
-        {_, _, Rest} -> {'Error', {'InvalidUtf8', pth(Path), byte_size(Bin) - byte_size(Rest)}}
+        {_, _, Rest} -> {'Error', {'FS.InvalidUtf8', pth(Path), byte_size(Bin) - byte_size(Rest)}}
     end.
 
 read_bytes(Path) ->
     case mock_content(Path) of
         undefined -> case file:read_file(pth(Path)) of
             {ok, Bin} -> {'Ok', {'Binary', Bin}};
-            {error, Reason} -> {'Error', {'ReadFailed', pth(Path), reason(Reason)}}
+            {error, Reason} -> {'Error', {'FS.ReadFailed', pth(Path), reason(Reason)}}
         end;
         Bin -> {'Ok', {'Binary', Bin}}
     end.
@@ -168,7 +168,7 @@ write_result(Path, Bin) ->
         undefined ->
             case file:write_file(pth(Path), Bin) of
                 ok -> {'Ok', 'Kex.Unit'};
-                {error, Reason} -> {'Error', {'WriteFailed', pth(Path), reason(Reason)}}
+                {error, Reason} -> {'Error', {'FS.WriteFailed', pth(Path), reason(Reason)}}
             end;
         _ ->
             put({kex_mock_file, pth(Path)}, Bin),
@@ -193,7 +193,7 @@ size(Path) ->
             case file:read_file_info(pth(Path)) of
                 %% #file_info.size is index 2, .type 3: a directory has no
                 %% file size, as the walker reports.
-                {ok, Info} when element(3, Info) =:= directory -> {'Error', 'IsDirectory'};
+                {ok, Info} when element(3, Info) =:= directory -> {'Error', 'FS.IsDirectory'};
                 {ok, Info} -> {'Ok', element(2, Info)};
                 Failed -> result(Failed, none)
             end;
@@ -207,7 +207,7 @@ delete(Path) ->
     case mock_content(Path) of
         undefined ->
             case file:read_link_info(pth(Path), [raw]) of
-                {ok, Info} when element(3, Info) =:= directory -> {'Error', 'IsDirectory'};
+                {ok, Info} when element(3, Info) =:= directory -> {'Error', 'FS.IsDirectory'};
                 _ -> unit_result(file:delete(pth(Path)))
             end;
         _ ->
@@ -262,22 +262,22 @@ open(Path, Mode) ->
         undefined ->
             %% `ReadWrite` opens an existing file, as `r+` does: file:open's
             %% [read, write] would create a missing one.
-            Missing = Mode =:= 'ReadWrite' andalso not filelib:is_regular(pth(Path)),
+            Missing = Mode =:= 'FS.ReadWrite' andalso not filelib:is_regular(pth(Path)),
             case Missing orelse file:open(pth(Path), mode_flags(Mode)) of
-                true -> {'Error', {'OpenFailed', pth(Path), missing_reason(Path)}};
+                true -> {'Error', {'FS.OpenFailed', pth(Path), missing_reason(Path)}};
                 {ok, Dev} -> {'Ok', {'FileHandle', Dev, pth(Path)}};
-                {error, Reason} -> {'Error', {'OpenFailed', pth(Path), reason(Reason)}}
+                {error, Reason} -> {'Error', {'FS.OpenFailed', pth(Path), reason(Reason)}}
             end;
         _ ->
             prepare_mock_open(Path, Mode),
             {'Ok', {'FileHandle', mock, pth(Path)}}
     end.
 
-prepare_mock_open(Path, 'Write') ->
+prepare_mock_open(Path, 'FS.Write') ->
     P = pth(Path),
     put({kex_mock_file, P}, <<>>),
     put({kex_mock_pos, P}, 0);
-prepare_mock_open(Path, 'Append') ->
+prepare_mock_open(Path, 'FS.Append') ->
     P = pth(Path),
     put({kex_mock_pos, P}, byte_size(mock_content(P)));
 prepare_mock_open(Path, _) ->
@@ -286,15 +286,15 @@ prepare_mock_open(Path, _) ->
 %% Why a path that is not a regular file cannot be opened ReadWrite.
 missing_reason(Path) ->
     case file:read_file_info(pth(Path)) of
-        {ok, Info} when element(3, Info) =:= directory -> 'IsDirectory';
-        {ok, _} -> {'Other', <<"einval">>};
+        {ok, Info} when element(3, Info) =:= directory -> 'FS.IsDirectory';
+        {ok, _} -> {'FS.Other', <<"einval">>};
         Failed -> element(2, result(Failed, none))
     end.
 
-mode_flags('Read')      -> [read, binary];
-mode_flags('Write')     -> [write, binary];
-mode_flags('Append')    -> [append, binary];
-mode_flags('ReadWrite') -> [read, write, binary];
+mode_flags('FS.Read')      -> [read, binary];
+mode_flags('FS.Write')     -> [write, binary];
+mode_flags('FS.Append')    -> [append, binary];
+mode_flags('FS.ReadWrite') -> [read, write, binary];
 mode_flags(_)           -> [read, binary].
 
 %% ── FileHandle functions (receiver-first UFCS) ──────────────────────────
@@ -577,7 +577,7 @@ canonical(P) ->
     Path = pth(P),
     case real_walk(filename:split(filename:absname(Path)), [], 0) of
         {ok, Parts} -> {'Ok', to_bin(filename:join(Parts))};
-        {error, Reason} -> {'Error', {'ReadFailed', Path, reason(Reason)}}
+        {error, Reason} -> {'Error', {'FS.ReadFailed', Path, reason(Reason)}}
     end.
 
 %% Done holds the resolved components so far, innermost first.
@@ -704,7 +704,7 @@ dir_delete(P) ->
             {'Ok', 'Kex.Unit'};
         false ->
             case file:del_dir(Path) of
-                {error, eexist} -> {'Error', 'NotEmpty'};
+                {error, eexist} -> {'Error', 'FS.NotEmpty'};
                 Answer -> unit_result(Answer)
             end
     end.

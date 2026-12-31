@@ -1,0 +1,4 @@
+wait 4
+done
+outer x
+outer done

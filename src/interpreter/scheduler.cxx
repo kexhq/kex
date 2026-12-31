@@ -436,7 +436,9 @@ auto Scheduler::startServer(ValuePtr initialState) -> ProcessId {
                     // A slot that crashes ends the server, and its waiting
                     // sender is told so rather than left to time out.
                     if (isCall) {
-                        answer(Value::error(Value::variant("ServerCrashed", "MessageError")));
+                        answer(
+                            Value::error(
+                                Value::variant("ServerCrashed", "MessageError.MessageError")));
                     }
                     // `stopping` sees the state the crashing message arrived
                     // with, and why: the error, as a Crash.
@@ -534,7 +536,7 @@ auto Scheduler::callServer(
                         {Value::atom("server_call"), Value::integer(ref),
                          Value::string(std::move(function)), Value::list(std::move(args)),
                          Value::process(caller, this)}))) {
-        return Value::error(Value::variant("NoProcess", "MessageError"));
+        return Value::error(Value::variant("NoProcess", "MessageError.MessageError"));
     }
     auto it = m_processes.find(caller);
     if (it == m_processes.end()) {

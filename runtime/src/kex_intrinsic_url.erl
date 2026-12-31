@@ -8,10 +8,10 @@ parse(Text) ->
         {'Ok', _} ->
             {ok, Parts} = kex_intrinsic_uri:components(Text),
             case Parts of
-                #{scheme := undefined} -> error_value('NotAbsolute', <<"URL requires a scheme">>);
+                #{scheme := undefined} -> error_value('URI.NotAbsolute', <<"URL requires a scheme">>);
                 #{authority := undefined} ->
-                    error_value('MissingAuthority', <<"URL requires an authority">>);
-                #{host := <<>>} -> error_value('MissingAuthority', <<"URL requires a host">>);
+                    error_value('URI.MissingAuthority', <<"URL requires an authority">>);
+                #{host := <<>>} -> error_value('URI.MissingAuthority', <<"URL requires a host">>);
                 _ -> {'Ok', {'URI.URL', Text}}
             end;
         Error -> Error
@@ -21,10 +21,10 @@ parse(Text) ->
 %% An international host name is converted with IDNA, as URI.fromIRI
 %% converts one: `münich.example` is `xn--mnich-kva.example`.
 build(Scheme, Host, _Path, _Query) when Scheme =:= <<>>; Host =:= <<>> ->
-    error_value('MissingAuthority', <<"URL requires scheme and host">>);
+    error_value('URI.MissingAuthority', <<"URL requires scheme and host">>);
 build(Scheme, Host, Path, Query) ->
     case ascii_host(string:lowercase(Host)) of
-        error -> error_value('InvalidAuthority', <<"invalid internationalized hostname">>);
+        error -> error_value('URI.InvalidAuthority', <<"invalid internationalized hostname">>);
         {ok, ASCII} -> build_url(string:lowercase(Scheme), ASCII, Path, Query)
     end.
 
@@ -47,8 +47,8 @@ resolve({'URI.URL', Base}, Ref) ->
     case kex_intrinsic_uri:resolvedParts({'URI.URI', Base}, Ref) of
         {ok, #{host := Host} = Parts} when is_binary(Host), Host =/= <<>> ->
             {'Ok', {'URI.URL', kex_intrinsic_uri:composed(Parts)}};
-        {ok, _} -> error_value('MissingAuthority', <<"resolved URL has no authority">>);
-        error -> error_value('InvalidSyntax', <<"malformed URI">>)
+        {ok, _} -> error_value('URI.MissingAuthority', <<"resolved URL has no authority">>);
+        error -> error_value('URI.InvalidSyntax', <<"malformed URI">>)
     end.
 %% The scheme is case-insensitive and reported lower-cased (RFC 3986 3.1).
 scheme({'URI.URL', Text}) ->

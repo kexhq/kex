@@ -101,9 +101,13 @@ struct Lowering {
         bool hasDefault = false;
     };
     std::map<std::string, std::vector<FieldLayout>> recordLayouts;
-    std::
-        map<std::string, std::vector<std::pair<std::string, std::vector<semantic::StructuredType>>>>
-            adtLayouts;
+    struct VariantLayout {
+        std::string name;
+        std::vector<semantic::StructuredType> argTypes;
+        // What it is at run time: `Lamps.On` for the `On` of module Lamps.
+        std::string tag;
+    };
+    std::map<std::string, std::vector<VariantLayout>> adtLayouts;
 
     auto traitIdentityOf(const std::string& written) const -> std::string;
     // field name → the record slots holding it. A field can live in several
@@ -410,7 +414,15 @@ struct Lowering {
     std::unordered_map<std::string, std::vector<std::pair<std::string, bool>>> externalTypeVariants;
     // Every variant tag of every ADT (flat).
     std::unordered_set<std::string> variantTagSet;
-    auto qualifiedVariantTag(const std::string& name) const -> std::string;
+    // What the constructor `name` written at `site`, a call or a name, is at run
+    // time: with the module of the type the checker decided it builds.
+    template <class Site>
+    auto constructorTag(const Site& site, const std::string& name) const -> std::string {
+        const auto& target = hir->targetOf(site);
+        return target.kind == hir::TargetKind::Constructor
+                   ? kex::mangle::constructorTag(target.owner, name)
+                   : name;
+    }
     auto structuredTypeLiteral(const semantic::StructuredType& type) -> ExprPtr;
 
     auto runtimeError(const std::string& msg) -> ExprPtr;

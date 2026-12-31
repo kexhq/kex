@@ -277,8 +277,8 @@ public:
     // recover the declared order from here rather than invent one.
     auto recordFieldOrder() const -> std::unordered_map<std::string, std::vector<std::string>>;
 
-    // The module that declared each sum type the program knows, by the
-    // type's bare name — the name its values carry as their `parentType`.
+    // The module that declared each sum type the program knows, by the type's
+    // identity, which its values carry as their `parentType`.
     // Prelude types are not here. Code writing a value back as source for
     // another module (src/compiled/) qualifies its constructors with this,
     // so that `Characters` reads `Harmat.Column.Characters` where Harmat.Column

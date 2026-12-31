@@ -494,12 +494,13 @@ auto Lowering::registryOf(
         std::vector<ExprPtr> adtEntries;
         for (const auto& [owner, variants] : adtLayouts) {
             std::vector<ExprPtr> described;
-            for (const auto& [tag, argTypes] : variants) {
+            for (const auto& [name, argTypes, tag] : variants) {
                 std::vector<ExprPtr> types;
                 for (const auto& type : argTypes) {
                     types.push_back(structuredTypeLiteral(type));
                 }
-                described.push_back(tupleOf(two(binaryLit(tag), listOf(std::move(types)))));
+                described.push_back(
+                    tupleOf(three(binaryLit(name), listOf(std::move(types)), atomLit(tag))));
             }
             adtEntries.push_back(tupleOf(two(atomLit(owner), listOf(std::move(described)))));
         }

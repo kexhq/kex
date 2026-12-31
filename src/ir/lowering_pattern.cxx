@@ -575,7 +575,7 @@ auto Lowering::lowerPattern(const ast::PatternPtr& p) -> PatternPtr {
                     return out;
                 }
                 out->kind = PatKind::Construct;
-                out->tag = pn.name;
+                out->tag = kex::mangle::constructorTag(hir->patternConstructorOf(*p), pn.name);
                 for (const auto& a : pn.args) {
                     out->args.push_back(lowerPattern(a));
                 }

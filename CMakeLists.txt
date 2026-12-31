@@ -898,6 +898,8 @@ add_test(NAME module_resolver_test COMMAND module_resolver_test)
 add_executable(stdlib_interface_test tests/stdlib_interface_test.cxx ${KEX_DRIVER_SOURCES})
 target_link_libraries(stdlib_interface_test PRIVATE kex_lib)
 target_include_directories(stdlib_interface_test PRIVATE tests)
+target_compile_definitions(stdlib_interface_test PRIVATE
+    KEX_RUNTIME_SOURCE_DIR="${CMAKE_SOURCE_DIR}/runtime/src")
 if(TARGET kex_prelude_beam)
     target_compile_definitions(stdlib_interface_test PRIVATE
         KEX_RUNTIME_BEAM_DIR="${KEX_RUNTIME_BEAM_DIR}")

@@ -1,0 +1,50 @@
+# Two modules may each declare a constructor `On`. At run time each is its
+# module's own: another `make` function, another overload, never equal.
+module Alpha do
+  type Light = On | Dim(Integer)
+  make Light do
+    let label = match this do
+      On => "light on"
+      Dim(n) => "dim ${n}"
+    end
+  end
+  let glow(l: Light) -> String = "glow"
+end
+module Beta do
+  type Power = On | Dim(Integer)
+  make Power do
+    let label = match this do
+      On => "power on"
+      Dim(n) => "low ${n + 1}"
+    end
+  end
+end
+let show(l: Alpha.Light) -> String = "light"
+let show(p: Beta.Power) -> String = "power"
+
+let kind(v: Any) -> String = match v do
+  p: Beta.Power => "power"
+  l: Alpha.Light => "light"
+end
+
+let same(a: Any, b: Any) -> Bool = a == b
+
+main do
+  IO.printLine(Alpha.On.label)
+  IO.printLine(Beta.On.label)
+  IO.printLine(Alpha.Dim(1).label)
+  IO.printLine(Beta.Dim(1).label)
+  IO.printLine([Alpha.On, Alpha.Dim(2)].map(&.label))
+  IO.printLine(Alpha.glow(Alpha.On))
+  let states = { on: Beta.On }
+  IO.printLine(states)
+  IO.printLine("${Alpha.On} ${Beta.Dim(3)}")
+  IO.printLine(show(Alpha.On))
+  IO.printLine(show(Beta.On))
+  IO.printLine(kind(Alpha.Dim(1)))
+  IO.printLine(kind(Beta.Dim(1)))
+  IO.printLine(Type.of(Alpha.On).name)
+  IO.printLine(Type.of(Beta.On).name)
+  IO.printLine(same(Alpha.On, Beta.On))
+  IO.printLine(same(Alpha.On, Alpha.On))
+end

@@ -337,11 +337,7 @@ auto Lowering::lowerFunctionCall(const ast::Expr& e, const ast::FunctionCall& n)
     }() || zeroArgFns.count(n.name) || topLevelConstants.count(n.name));
     // Capitalized name = ADT constructor with a payload → tagged tuple.
     if (!n.name.empty() && kex::startsUppercase(n.name) && !zeroArgThunk) {
-        if (auto tag = qualifiedVariantTag(n.name); !tag.empty()) {
-            ex->node = Construct{tag, std::move(args)};
-            return wrapLets(binds, std::move(ex));
-        }
-        ex->node = Construct{n.name, std::move(args)};
+        ex->node = Construct{constructorTag(n, n.name), std::move(args)};
     } else if (zeroArgThunk && (!args.empty() || topLevelConstants.count(n.name))) {
         // A `let` constant holding a fun: `name(...)` resolves the
         // constant, then applies — including `thunk()` with NO args (the
@@ -752,7 +748,9 @@ auto Lowering::lowerDotCall(const ast::DotCall& n) -> ExprPtr {
             // A record's token is its qualified tag, as for the bare name
             // (`Complex.Complex.fromNumber(3)` passes 'Complex.Complex',
             // kexhq/kex#1492).
-            if (records.count(qualified) || adtLayouts.count(n.name)) {
+            // `Shapes.Leaf` of `type Leaf = | Leaf` is the constructor.
+            if (hir->targetOf(n).kind != hir::TargetKind::Constructor &&
+                (records.count(qualified) || adtLayouts.count(n.name))) {
                 auto ex = std::make_unique<Expr>();
                 ex->node = Construct{records.count(qualified) ? qualified : n.name, {}};
                 return ex;

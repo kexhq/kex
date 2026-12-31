@@ -17,19 +17,19 @@ parse(Text) when is_binary(Text) ->
 
 check_text(Text) ->
     case ascii(Text) of
-        false -> uri_error('NonASCII', <<"URI contains non-ASCII text">>);
+        false -> uri_error('URI.NonASCII', <<"URI contains non-ASCII text">>);
         true -> check_bytes(Text, 0)
     end.
 
 check_bytes(<<>>, _) -> ok;
 check_bytes(<<C, _/binary>>, I) when C < 16#20; C =:= 16#7f; C =:= $  ->
-    uri_error('InvalidSyntax', <<"invalid URI text">>, I);
+    uri_error('URI.InvalidSyntax', <<"invalid URI text">>, I);
 check_bytes(<<$%, A, B, Rest/binary>>, I) ->
     case hex(A) andalso hex(B) of
         true -> check_bytes(Rest, I + 3);
-        false -> uri_error('InvalidEscape', <<"invalid URI text">>, I)
+        false -> uri_error('URI.InvalidEscape', <<"invalid URI text">>, I)
     end;
-check_bytes(<<$%, _/binary>>, I) -> uri_error('InvalidEscape', <<"invalid URI text">>, I);
+check_bytes(<<$%, _/binary>>, I) -> uri_error('URI.InvalidEscape', <<"invalid URI text">>, I);
 check_bytes(<<_, Rest/binary>>, I) -> check_bytes(Rest, I + 1).
 
 %% The parts of a URI reference, read as the walker's parseURI reads them,
@@ -42,7 +42,7 @@ check_bytes(<<_, Rest/binary>>, I) -> check_bytes(Rest, I + 1).
 %% reports a rejection by returning {error, _, _} rather than by raising.
 components(Text) ->
     case ascii(Text) andalso check_bytes(Text, 0) =:= ok of
-        false -> {error, 'InvalidSyntax', <<"malformed URI reference">>, 0};
+        false -> {error, 'URI.InvalidSyntax', <<"malformed URI reference">>, 0};
         true ->
             try {ok, read_components(Text)}
             catch throw:{uri_rejected, Kind, Message, Position} -> {error, Kind, Message, Position}
@@ -154,11 +154,11 @@ split_port(HostPort, HostStart) ->
         {ColonAt, 1} -> reject_authority(HostStart + ColonAt)
     end.
 
-reject_scheme(At) -> throw({uri_rejected, 'InvalidSyntax', <<"invalid URI scheme">>, At}).
+reject_scheme(At) -> throw({uri_rejected, 'URI.InvalidSyntax', <<"invalid URI scheme">>, At}).
 reject_authority(At) ->
-    throw({uri_rejected, 'InvalidAuthority', <<"invalid URI authority">>, At}).
+    throw({uri_rejected, 'URI.InvalidAuthority', <<"invalid URI authority">>, At}).
 reject_port(At) ->
-    throw({uri_rejected, 'InvalidPort', <<"URI port must be a number from 0 to 65535">>, At}).
+    throw({uri_rejected, 'URI.InvalidPort', <<"URI port must be a number from 0 to 65535">>, At}).
 
 
 fromIRI(Text) when is_binary(Text) ->
@@ -170,9 +170,9 @@ fromIRI(Text) when is_binary(Text) ->
         ASCII = iri_to_uri(unicode:characters_to_nfc_binary(Text)),
         case components(ASCII) of
             {ok, _} -> {'Ok', {'URI.URI', ASCII}};
-            {error, _, _, _} -> uri_error('InvalidSyntax', <<"malformed IRI reference">>)
+            {error, _, _, _} -> uri_error('URI.InvalidSyntax', <<"malformed IRI reference">>)
         end
-    catch _:_ -> uri_error('InvalidSyntax', <<"malformed IRI reference">>) end.
+    catch _:_ -> uri_error('URI.InvalidSyntax', <<"malformed IRI reference">>) end.
 
 normalize(Value) -> {'URI.URI', normalized(source(Value))}.
 
@@ -182,9 +182,9 @@ resolve(Base, Reference) ->
         {ok, #{scheme := Scheme}} when Scheme =/= undefined ->
             case resolvedParts(Base, Reference) of
                 {ok, Parts} -> {'Ok', {'URI.URI', composed(Parts)}};
-                error -> uri_error('NotAbsolute', <<"base URI must be absolute">>)
+                error -> uri_error('URI.NotAbsolute', <<"base URI must be absolute">>)
             end;
-        _ -> uri_error('NotAbsolute', <<"base URI must be absolute">>)
+        _ -> uri_error('URI.NotAbsolute', <<"base URI must be absolute">>)
     end.
 
 %% The parts of Reference resolved against Base, for URI.resolve and
@@ -317,7 +317,7 @@ formFrom(Entries) -> {'URI.Form', [{K, {'Just', V}} || {K, V} <- Entries]}.
 parse_pairs(Text, Form, Type) ->
     %% An empty piece (an empty query, or "&&") is no entry, as on the walker.
     try {'Ok', {Type, [parse_pair(P, Form) || P <- binary:split(Text, <<"&">>, [global]), P =/= <<>>]}}
-    catch _:_ -> uri_error('InvalidEscape', <<"invalid percent escape in query">>) end.
+    catch _:_ -> uri_error('URI.InvalidEscape', <<"invalid percent escape in query">>) end.
 
 parse_pair(Pair, Form) ->
     case binary:split(Pair, <<"=">>) of

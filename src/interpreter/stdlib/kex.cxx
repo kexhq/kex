@@ -128,12 +128,6 @@ auto termToValue(const beam::TermPtr& term) -> ValuePtr {
 } // namespace
 
 auto Evaluator::registerKexBuiltins() -> void {
-    auto makeVariant = [](const std::string& tag) -> ValuePtr {
-        auto v = std::make_shared<Value>();
-        v->data = VariantValue{tag, "", {}};
-        return v;
-    };
-
     // Kex.backend is source-owned. These implementations
     // are reachable only through the private Kex.Intrinsic.Kex boundary.
     // inspect(value) -> String — the pretty-printed representation, exposed as
@@ -244,8 +238,8 @@ auto Evaluator::registerKexBuiltins() -> void {
                 "interpreter cannot call compiled modules"));
     });
 
-    defineIntrinsic("Kex.backend", [makeVariant](std::vector<ValuePtr>) -> ValuePtr {
-        return makeVariant("Interpreter");
+    defineIntrinsic("Kex.backend", [](std::vector<ValuePtr>) -> ValuePtr {
+        return Value::variant("Interpreter", "Kex.Backend");
     });
 
     // The BEAM's JSON fast path (kex_intrinsic_json.erl). The interpreter has

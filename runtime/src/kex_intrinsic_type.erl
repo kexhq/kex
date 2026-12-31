@@ -155,7 +155,7 @@ element_type([H | T]) ->
 %% register_layouts/2 — called when a module loads, with each record's fields
 %% (#{Tag => [{Name, Type, Optional, HasDefault, Default}, …]}, Default a
 %% zero-argument fun computing the declared default, or `none`) and each sum type's
-%% variants (#{Owner => [{Tag, [ArgType, …]}, …]}), in declaration order and
+%% variants (#{Owner => [{Name, [ArgType, …], Tag}, …]}), in declaration order and
 %% with the declared types as `Type` records. Only the compiler knows these;
 %% they are what `Type.fields` and `Type.constructors` answer with.
 register_layouts(Records, Adts) ->
@@ -182,7 +182,7 @@ distinct_backing(_) -> none.
             <- field_layouts(layout(kex_record_layouts, Name))].
 
 'constructorLayoutsOf'(Name) ->
-    layout(kex_adt_layouts, Name).
+    [{Ctor, ArgTypes} || {Ctor, ArgTypes, _Tag} <- layout(kex_adt_layouts, Name)].
 
 %% A type's layout by the name `Type.of` reports. A type declared inside a
 %% module is registered under one spelling ('Kex.Version') while a value may
@@ -313,14 +313,9 @@ construct_fields(Tag, _Name, [], _Values, Acc) ->
 construct_fields(Tag, Name, [{Field, Type, Optional, _HasDefault, Default} | Rest],
                  Values, Acc) ->
     %% JSON's `null` (JSON.Null) in an optional field is as good as a field the
-    %% document leaves out. The run time registers a sum type by its own name
-    %% (kex_display_variants), so JSON.Null is the nullary `Null` of `Null`.
+    %% document leaves out.
     Found = case maps:find(Field, Values) of
-                {ok, 'Null' = Null} when Optional ->
-                    case type_of(Null) =:= named(<<"Null">>) of
-                        true -> error;
-                        false -> {ok, Null}
-                    end;
+                {ok, 'JSON.Null'} when Optional -> error;
                 Other -> Other
             end,
     case Found of
@@ -353,7 +348,7 @@ field_mismatch(Field, Name, Type, Value) ->
                 (type_name(type_of(Value)))/binary>>}.
 
 %% constructVariant/3 — the constructor Ctor of the sum type named Name,
-%% applied to Args (kexhq/kex#509). Variant tags are bare at run time.
+%% applied to Args (kexhq/kex#509).
 'constructVariant'(Name, Ctor, Args) when is_list(Args) ->
     case layout_entry(kex_adt_layouts, Name) of
         none -> {'Error', <<"not a sum type: ", Name/binary>>};
@@ -361,19 +356,19 @@ field_mismatch(Field, Name, Type, Value) ->
             case lists:keyfind(Ctor, 1, Variants) of
                 false ->
                     {'Error', <<Name/binary, " has no constructor ", Ctor/binary>>};
-                {Ctor, ArgTypes} when length(ArgTypes) =/= length(Args) ->
+                {Ctor, ArgTypes, _} when length(ArgTypes) =/= length(Args) ->
                     {'Error', <<Ctor/binary, " takes ",
                                 (integer_to_binary(length(ArgTypes)))/binary,
                                 " argument(s), got ",
                                 (integer_to_binary(length(Args)))/binary>>};
-                {Ctor, ArgTypes} ->
+                {Ctor, ArgTypes, Tag} ->
                     case [{T, A} || {T, A} <- lists:zip(ArgTypes, Args),
                                     not accepts(T, A)] of
                         [{T, A} | _] ->
                             {'Error', <<Ctor/binary, " expects ", (type_name(T))/binary,
                                         ", got ", (type_name(type_of(A)))/binary>>};
-                        [] when Args =:= [] -> {'Ok', binary_to_atom(Ctor, utf8)};
-                        [] -> {'Ok', list_to_tuple([binary_to_atom(Ctor, utf8) | Args])}
+                        [] when Args =:= [] -> {'Ok', Tag};
+                        [] -> {'Ok', list_to_tuple([Tag | Args])}
                     end
             end
     end.

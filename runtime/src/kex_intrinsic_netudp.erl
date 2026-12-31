@@ -16,9 +16,9 @@ bindWith({'Net.Socket.UDP.Endpoint', Host, {'Net.Port', Port}},
                        {broadcast,Broadcast}, {multicast_ttl,Ttl},
                        {multicast_loop,Loopback}],
             start(fun() -> gen_udp:open(Port, Options) end, timeout_ms(Timeout));
-        _ -> net_error('Parse', <<"invalid UDP bind address">>)
+        _ -> net_error('Net.Parse', <<"invalid UDP bind address">>)
     end;
-bindWith(_, _) -> net_error('Parse', <<"invalid UDP bind options">>).
+bindWith(_, _) -> net_error('Net.Parse', <<"invalid UDP bind options">>).
 sendTo({'Net.Socket.UDP.Socket', Owner}, {'Net.Socket.UDP.Endpoint', Host, {'Net.Port', Port}}, {'Binary', Data}) ->
     call(Owner, {send, Host, Port, Data}).
 receiveFrom({'Net.Socket.UDP.Socket', Owner}, Limit) -> call(Owner, {'receive', Limit}).
@@ -31,29 +31,29 @@ leaveMulticast({'Net.Socket.UDP.Socket', Owner}, Group, Interface) ->
     membership(Owner, drop_membership, Group, Interface).
 
 start(Open, Timeout) -> Parent=self(), Ref=make_ref(), Pid=kex_owned:spawn(fun()->case Open() of {ok,S}->Parent!{Ref,ok,self()},loop(S,Timeout);{error,R}->Parent!{Ref,error,R} end end),
-    receive {Ref,ok,Pid}->{'Ok',{'Net.Socket.UDP.Socket',Pid}}; {Ref,error,R}->net_error(kex_intrinsic_net:failure_kind('Backend',R),diag(R)) after 10000->kex_owned:kill(Pid),net_error('Timeout',<<"UDP bind timed out">>) end.
+    receive {Ref,ok,Pid}->{'Ok',{'Net.Socket.UDP.Socket',Pid}}; {Ref,error,R}->net_error(kex_intrinsic_net:failure_kind('Net.Backend',R),diag(R)) after 10000->kex_owned:kill(Pid),net_error('Net.Timeout',<<"UDP bind timed out">>) end.
 loop(Socket, Timeout) -> receive
     {call,From,Ref,{send,Host,Port,Data}} ->
-        Reply=case gen_udp:send(Socket,kex_intrinsic_net:host_address(Host),Port,Data) of ok->{'Ok',byte_size(Data)};{error,R}->net_error(kex_intrinsic_net:failure_kind('Backend',R),diag(R)) end,
+        Reply=case gen_udp:send(Socket,kex_intrinsic_net:host_address(Host),Port,Data) of ok->{'Ok',byte_size(Data)};{error,R}->net_error(kex_intrinsic_net:failure_kind('Net.Backend',R),diag(R)) end,
         From!{Ref,Reply},loop(Socket,Timeout);
     {call,From,Ref,{'receive',Limit}} ->
         Reply=case is_integer(Limit) andalso Limit>0 andalso Limit=<65535 of
-            false->net_error('Limit',<<"invalid UDP receive limit">>);
+            false->net_error('Net.Limit',<<"invalid UDP receive limit">>);
             true->case gen_udp:recv(Socket,65535,Timeout) of
-                {ok,{_,_,Data}} when byte_size(Data)>Limit->{'Error',{'Net.NetError','Limit','UDP',<<"datagram exceeds receive limit">>,'None',{'Just',byte_size(Data)}}};
+                {ok,{_,_,Data}} when byte_size(Data)>Limit->{'Error',{'Net.NetError','Net.Limit','Net.UDP',<<"datagram exceeds receive limit">>,'None',{'Just',byte_size(Data)}}};
                 {ok,{IP,Port,Data}}->{'Ok',{'Net.Socket.UDP.Datagram',{'Net.Socket.UDP.Endpoint',iolist_to_binary(inet:ntoa(IP)),{'Net.Port',Port}},{'Binary',Data}}};
-                {error,R}->net_error(kex_intrinsic_net:failure_kind('Backend',R),diag(R)) end end,
+                {error,R}->net_error(kex_intrinsic_net:failure_kind('Net.Backend',R),diag(R)) end end,
         From!{Ref,Reply},loop(Socket,Timeout);
     {call,From,Ref,{membership,Action,Group,Interface}} ->
         Reply=case inet:setopts(Socket,[{Action,{Group,Interface}}]) of
             ok->{'Ok','Kex.Unit'};
-            {error,R}->net_error('UnsupportedOption',diag(R))
+            {error,R}->net_error('Net.UnsupportedOption',diag(R))
         end,
         From!{Ref,Reply},loop(Socket,Timeout);
     {call,From,Ref,local_address} ->
         Reply=case inet:sockname(Socket) of
             {ok,{IP,Port}}->{'Ok',{'Net.Socket.UDP.Endpoint',iolist_to_binary(inet:ntoa(IP)),{'Net.Port',Port}}};
-            {error,R}->net_error('Backend',diag(R))
+            {error,R}->net_error('Net.Backend',diag(R))
         end,
         From!{Ref,Reply},loop(Socket,Timeout);
     close -> gen_udp:close(Socket),ok;
@@ -65,12 +65,12 @@ membership(Owner, Action, {'Net.IP.Address', GroupText},
           inet:parse_ipv4_address(binary_to_list(InterfaceText))} of
         {{ok,Group={First,_,_,_}},{ok,Interface}} when First >= 224, First =< 239 ->
             call(Owner,{membership,Action,Group,Interface});
-        {{ok,_},{ok,_}} -> net_error('UnsupportedOption', <<"address is not an IPv4 multicast group">>);
-        _ -> net_error('UnsupportedOption', <<"IPv4 multicast requires an IPv4 interface">>)
+        {{ok,_},{ok,_}} -> net_error('Net.UnsupportedOption', <<"address is not an IPv4 multicast group">>);
+        _ -> net_error('Net.UnsupportedOption', <<"IPv4 multicast requires an IPv4 interface">>)
     end;
-membership(_, _, _, _) -> net_error('Parse', <<"invalid multicast membership">>).
+membership(_, _, _, _) -> net_error('Net.Parse', <<"invalid multicast membership">>).
 %% A Duration's Integer nanoseconds as milliseconds.
 timeout_ms(Nanos) -> kex_intrinsic_time:nanos_ms(Nanos).
-call(Owner,Req)->case is_process_alive(Owner) of false->net_error('Closed',<<"UDP socket is closed">>);true->Ref=make_ref(),Owner!{call,self(),Ref,Req},receive{Ref,R}->R after 31000->net_error('Timeout',<<"UDP operation timed out">>)end end.
+call(Owner,Req)->case is_process_alive(Owner) of false->net_error('Net.Closed',<<"UDP socket is closed">>);true->Ref=make_ref(),Owner!{call,self(),Ref,Req},receive{Ref,R}->R after 31000->net_error('Net.Timeout',<<"UDP operation timed out">>)end end.
 diag(R)->kex_intrinsic_net:failure_message(R).
-net_error(K,M)->{'Error',{'Net.NetError',K,'UDP',M,'None','None'}}.
+net_error(K,M)->{'Error',{'Net.NetError',K,'Net.UDP',M,'None','None'}}.

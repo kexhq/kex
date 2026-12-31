@@ -1760,10 +1760,11 @@ auto Evaluator::execTypeDef(const ast::TypeDef& def, const std::string& moduleSc
             !m_env->get(key) && !m_env->get(def.name)) {
             m_env->define(key, Value::record(def.name, {}));
         }
+        const auto identity = kex::mangle::qualify(moduleScope, def.name);
         if (!moduleScope.empty()) {
-            m_typeModules[def.name] = moduleScope;
+            m_typeModules[identity] = moduleScope;
         }
-        auto& declared = m_adtVariants[def.name];
+        auto& declared = m_adtVariants[identity];
         declared.clear();
         for (const auto& variant : *def.variants) {
             if (!variant) {
@@ -1787,24 +1788,24 @@ auto Evaluator::execTypeDef(const ast::TypeDef& def, const std::string& moduleSc
                 continue;
             }
 
-            m_variantParent[variantName] = def.name;
+            m_variantParent[variantName] = identity;
 
             if (arity == 0) {
                 const auto binding = moduleScope.empty()
                                          ? variantName
                                          : kex::mangle::qualify(moduleScope, variantName);
-                m_env->define(binding, Value::variant(variantName, def.name));
+                m_env->define(binding, Value::variant(variantName, identity));
                 continue;
             }
             auto val = std::make_shared<Value>();
             val->data = FunctionValue{
                 variantName,
-                [variantName, defName = def.name, arity](std::vector<ValuePtr> args) -> ValuePtr {
+                [variantName, identity, arity](std::vector<ValuePtr> args) -> ValuePtr {
                     std::vector<ValuePtr> varArgs;
                     for (size_t i = 0; i < arity; i++) {
                         varArgs.push_back(i < args.size() ? args[i] : Value::none());
                     }
-                    return Value::variant(variantName, defName, std::move(varArgs));
+                    return Value::variant(variantName, identity, std::move(varArgs));
                 }};
             const auto binding =
                 moduleScope.empty() ? variantName : kex::mangle::qualify(moduleScope, variantName);
@@ -2974,6 +2975,14 @@ auto Evaluator::execMakeDef(const ast::MakeDef& def, const std::string& enclosin
                 !identity.starts_with(enclosingModule + ".")) {
                 targetNames.push_back(identity);
             }
+        }
+    }
+    // A sum type of the module, whose values carry its identity.
+    for (size_t i = 0, written = targetNames.size(); i < written; ++i) {
+        const auto identity = kex::mangle::qualify(enclosingModule, targetNames[i]);
+        if (m_adtVariants.count(identity) &&
+            std::ranges::find(targetNames, identity) == targetNames.end()) {
+            targetNames.push_back(identity);
         }
     }
     if (targetNames.empty()) {
@@ -4514,7 +4523,9 @@ auto Evaluator::evalNode(const ast::Expr& expr) -> ValuePtr {
                     auto result = server->scheduler->callServer(
                         server->pid, node.name, std::move(slotArgs), timeout);
                     auto answer =
-                        result ? *result : Value::error(Value::variant("Timeout", "MessageError"));
+                        result
+                            ? *result
+                            : Value::error(Value::variant("Timeout", "MessageError.MessageError"));
                     // A slot that can refuse answers its sender in one level:
                     // `T or! SlotError<E>` (kex_intrinsic_process:flatten_slot).
                     if (target && target->servingRefusable) {
@@ -4522,14 +4533,16 @@ auto Evaluator::evalNode(const ast::Expr& expr) -> ValuePtr {
                         if (outer && !outer->args.empty()) {
                             if (outer->tag == kex::names::kErrorConstructor) {
                                 return Value::error(
-                                    Value::variant("Failed", "SlotError", {outer->args.front()}));
+                                    Value::variant(
+                                        "Failed", "SlotError.SlotError", {outer->args.front()}));
                             }
                             const auto* inner =
                                 std::get_if<VariantValue>(&outer->args.front()->data);
                             if (inner && inner->tag == kex::names::kErrorConstructor &&
                                 !inner->args.empty()) {
                                 return Value::error(
-                                    Value::variant("Refused", "SlotError", {inner->args.front()}));
+                                    Value::variant(
+                                        "Refused", "SlotError.SlotError", {inner->args.front()}));
                             }
                             if (inner && !inner->args.empty()) {
                                 return Value::ok(inner->args.front());
@@ -6896,7 +6909,10 @@ auto Evaluator::receiverArgumentOffset(
     }
 
     auto scope = kex::mangle::scopeOf(functionName);
-    auto receiverType = dispatchTypeName(args[0]);
+    auto receiverType = declaredTypeName(args[0]);
+    if (receiverType.empty()) {
+        receiverType = dispatchTypeName(args[0]);
+    }
     if (scope == receiverType) {
         return 1;
     }
@@ -7070,6 +7086,9 @@ auto Evaluator::passes(
             if (const auto* record = std::get_if<RecordValue>(&value->data)) {
                 return record->typeName == test.name;
             }
+            if (const auto declared = declaredTypeName(value); !declared.empty()) {
+                return declared == test.name;
+            }
             ast::TypeName name;
             for (std::size_t from = 0; from <= test.name.size();) {
                 const auto dot = std::min(test.name.find('.', from), test.name.size());
@@ -7231,7 +7250,7 @@ auto Evaluator::matchesWrittenType(const ValuePtr& value, const ast::TypeExpr& t
                 if (expected == "Number" && (actual == "Integer" || actual == "Float")) {
                     return true;
                 }
-                if (isVariantOf(value, expected)) {
+                if (matchesName(declaredTypeName(value), expected)) {
                     return true;
                 }
                 // An alias is whatever it stands for: `handler: CommandHandler`
@@ -7262,7 +7281,8 @@ auto Evaluator::matchesWrittenType(const ValuePtr& value, const ast::TypeExpr& t
                     return actual == "None" || actual == "Just" ||
                            isVariantOf(value, names::kOptionalType);
                 }
-                if (matchesName(actual, expected) || isVariantOf(value, expected)) {
+                if (matchesName(actual, expected) ||
+                    matchesName(declaredTypeName(value), expected)) {
                     return true;
                 }
                 // An APPLIED alias stands for its right-hand side just as a bare
@@ -7473,6 +7493,9 @@ auto Evaluator::resolveFunctionName(
         if (!m_env->get(qualified) && !m_functionValues.count(qualified) &&
             !semantic::isPrimitiveTypeName(shortType)) {
             receiverType = std::move(shortType);
+            if (isVariant) {
+                variantTypes.push_back(receiverType);
+            }
         }
     }
     const auto supertypes =
@@ -7715,7 +7738,8 @@ auto Evaluator::resolveFunctionName(
         // `TCP`, so neither lookup above found it and the walker reported
         // "Undefined function: close for Shop.Socket.TCP.Conn". Ahead of an
         // import: the receiver's own module is the more specific answer.
-        if (const auto full = dispatchTypeName(receiver); full.rfind('.') != std::string::npos) {
+        if (const auto full = isVariant ? variantTypes.front() : dispatchTypeName(receiver);
+            full.rfind('.') != std::string::npos) {
             auto own = kex::mangle::qualify(full.substr(0, full.rfind('.')), function);
             if (matches(own)) {
                 return own;
@@ -8045,6 +8069,14 @@ auto Evaluator::matchPattern(const ast::Pattern& pattern, const ValuePtr& value,
                 // Match None
                 if (pat.name == "None") {
                     return value->isNone();
+                }
+                // A constructor of the type the checker decided, not of another
+                // with one of that name.
+                const auto* built = std::get_if<VariantValue>(&value->data);
+                if (const auto type = m_programs.patternConstructorOf(pattern);
+                    built && !type.empty() && !built->parentType.empty() &&
+                    built->parentType != type) {
+                    return false;
                 }
 
                 if (pat.args.empty()) {

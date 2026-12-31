@@ -24,9 +24,9 @@ open(Options = {'Net.HTTP.ClientOptions', {'Net.HTTP.PoolOptions', PerOrigin, To
        is_integer(Queued), Queued >= 0, is_integer(IdleNanos), IdleNanos >= 0 ->
     case request_limits(Request) of
         {ok, _} -> {'Ok', Options};
-        error -> error_value('Parse', <<"invalid HTTP request options">>)
+        error -> error_value('Net.Parse', <<"invalid HTTP request options">>)
     end;
-open(_) -> error_value('Parse', <<"invalid HTTP client options">>).
+open(_) -> error_value('Net.Parse', <<"invalid HTTP client options">>).
 
 %% A `Net.HTTP.RequestOptions` record as limits, or `error` for a value no
 %% request could keep to.
@@ -46,7 +46,7 @@ request(Client, Method, URL, Headers, Body) ->
 request(Client, Method, URL, Headers, Body, Options) ->
     case request_limits(Options) of
         {ok, _} -> send_request(Client, Method, URL, Headers, Body, {'Just', Options});
-        error -> error_value('Parse', <<"invalid HTTP request options">>)
+        error -> error_value('Net.Parse', <<"invalid HTTP request options">>)
     end.
 
 %% The deadline counts from here, so time spent waiting for a connection is
@@ -56,25 +56,25 @@ send_request(Client = {'Server', _, _}, Method, URL, {'Net.HTTP.Headers', Header
   when is_binary(Method), is_binary(URL), is_list(Headers), is_binary(Body) ->
     Sent = now(),
     case valid_method(Method) andalso lists:all(fun valid_header/1, Headers) of
-        false -> error_value('Parse', <<"invalid HTTP method or headers">>);
+        false -> error_value('Net.Parse', <<"invalid HTTP method or headers">>);
         true ->
             case parse_url(URL) of
                 {ok, Origin, Target, Host} ->
                     case lend(Client, origin_key(Origin), Sent, Options) of
-                        {'Granted', {'Net.HTTP.Grant', Loan, Pooled, Granted}} ->
+                        {'Net.HTTP.Granted', {'Net.HTTP.Grant', Loan, Pooled, Granted}} ->
                             {ok, Limits} = request_limits(Granted),
                             borrow(Client, Loan, Origin, Pooled,
                                    {Method, Target, Host, Headers, Body},
                                    Limits#{deadline => Sent + maps:get(timeout, Limits)});
-                        'Overloaded' ->
-                            error_value('Limit', <<"HTTP client has too many requests waiting">>);
-                        'Late' -> error_value('Timeout', <<"HTTP request timed out">>);
-                        closed -> error_value('Closed', <<"HTTP client is closed">>)
+                        'Net.HTTP.Overloaded' ->
+                            error_value('Net.Limit', <<"HTTP client has too many requests waiting">>);
+                        'Net.HTTP.Late' -> error_value('Net.Timeout', <<"HTTP request timed out">>);
+                        closed -> error_value('Net.Closed', <<"HTTP client is closed">>)
                     end;
                 {error, Error} -> Error
             end
     end;
-send_request(_, _, _, _, _, _) -> error_value('Parse', <<"invalid HTTP request values">>).
+send_request(_, _, _, _, _, _) -> error_value('Net.Parse', <<"invalid HTTP request values">>).
 
 %% The client's `lend` slot, called as any OTP process calls a Kex slot.
 lend({'Server', Server, _}, Origin, Sent, Options) ->
@@ -150,18 +150,18 @@ parse_url(URL) ->
                          false -> <<AuthorityHost/binary, ":", (integer_to_binary(Port))/binary>>
                      end,
         {ok, {Scheme, Host, Port}, Target, HostHeader}
-    catch _:_ -> {error, error_value('Parse', <<"HTTP requires an absolute http or https URL">>)} end.
+    catch _:_ -> {error, error_value('Net.Parse', <<"HTTP requires an absolute http or https URL">>)} end.
 default_port(<<"http">>) -> 80; default_port(<<"https">>) -> 443.
 
 connect(Origin, Limits) ->
     case min(maps:get(connect, Limits), remaining(Limits)) of
-        0 -> {error, error_value('Timeout', <<"HTTP request timed out">>)};
+        0 -> {error, error_value('Net.Timeout', <<"HTTP request timed out">>)};
         Timeout -> connect_within(Origin, Timeout)
     end.
 connect_within({<<"http">>, Host, Port}, Timeout) ->
     case gen_tcp:connect(kex_intrinsic_net:host_address(Host), Port, [binary, {active, false}, {packet, raw}, {nodelay, true}], Timeout) of
         {ok, Socket} -> {ok, {tcp, Socket}};
-        {error, Reason} -> {error, native_error('Connect', Reason)}
+        {error, Reason} -> {error, native_error('Net.Connect', Reason)}
     end;
 connect_within({<<"https">>, Host, Port}, Timeout) ->
     ssl:start(),
@@ -172,7 +172,7 @@ connect_within({<<"https">>, Host, Port}, Timeout) ->
                {versions, ['tlsv1.2', 'tlsv1.3']}, {alpn_advertised_protocols, [<<"http/1.1">>]}],
     case ssl:connect(kex_intrinsic_net:host_address(Host), Port, Options, Timeout) of
         {ok, Socket} -> {ok, {tls, Socket}};
-        {error, Reason} -> {error, native_error('Connect', Reason)}
+        {error, Reason} -> {error, native_error('Net.Connect', Reason)}
     end.
 
 exchange(Transport, Method, Target, Host, Headers0, Body, Limits) ->
@@ -183,12 +183,12 @@ exchange(Transport, Method, Target, Host, Headers0, Body, Limits) ->
                [[Name, <<": ">>, Value, <<"\r\n">>] || {Name, Value} <- Headers], <<"\r\n">>, Body],
     case transport_send(Transport, Request) of
         ok -> read_response(Transport, Method, Limits);
-        {error, Reason} -> {error, native_error('Connect', Reason)}
+        {error, Reason} -> {error, native_error('Net.Connect', Reason)}
     end.
 
 read_response(Transport, Method, Limits) -> read_response(Transport, Method, <<>>, 0, Limits).
 read_response(_, _, _, Interim, _) when Interim >= 8 ->
-    {error, error_value('Protocol', <<"too many informational HTTP responses">>)};
+    {error, error_value('Net.Protocol', <<"too many informational HTTP responses">>)};
 read_response(Transport, Method, Initial, Interim, Limits) ->
     case recv_until(Transport, Initial, <<"\r\n\r\n">>, Limits) of
         {ok, Block, Buffered} ->
@@ -196,7 +196,7 @@ read_response(Transport, Method, Initial, Interim, Limits) ->
                 {ok, _, Code, _} when Code >= 100, Code < 200, Code =/= 101 ->
                     read_response(Transport, Method, Buffered, Interim + 1, Limits);
                 {ok, _, 101, _} ->
-                    {error, error_value('Protocol', <<"HTTP protocol upgrades are unsupported by this client">>)};
+                    {error, error_value('Net.Protocol', <<"HTTP protocol upgrades are unsupported by this client">>)};
                 {ok, Version, Code, Headers} ->
                     case response_body(Transport, Method, Code, Headers, Buffered, Limits) of
                         {ok, Body, Framing, Extra} ->
@@ -210,8 +210,8 @@ read_response(Transport, Method, Initial, Interim, Limits) ->
                 {error, Error} -> {error, Error}
             end;
         {error, header_limit} ->
-            {error, error_value('Limit', <<"HTTP response headers exceed limit">>)};
-        {error, Reason} -> {error, native_error('Protocol', Reason)}
+            {error, error_value('Net.Limit', <<"HTTP response headers exceed limit">>)};
+        {error, Reason} -> {error, native_error('Net.Protocol', Reason)}
     end.
 
 parse_response_head(Block) ->
@@ -224,10 +224,10 @@ parse_response_head(Block) ->
                         true = Code >= 100 andalso Code =< 599,
                         true = length(Lines) =< 100,
                         {ok, Version, Code, parse_headers(Lines, [])}
-                    catch _:_ -> {error, error_value('Protocol', <<"invalid HTTP status line or headers">>)} end;
-                _ -> {error, error_value('Protocol', <<"invalid HTTP status line">>)}
+                    catch _:_ -> {error, error_value('Net.Protocol', <<"invalid HTTP status line or headers">>)} end;
+                _ -> {error, error_value('Net.Protocol', <<"invalid HTTP status line">>)}
             end;
-        _ -> {error, error_value('Protocol', <<"missing HTTP status line">>)}
+        _ -> {error, error_value('Net.Protocol', <<"missing HTTP status line">>)}
     end.
 parse_headers([], Acc) -> lists:reverse(Acc);
 parse_headers([Line | Rest], Acc) ->
@@ -246,17 +246,17 @@ response_body(_, _, Code, _, Buffered, _) when Code =:= 204; Code =:= 304 -> {ok
 response_body(Transport, _, _, Headers, Buffered, Limits) ->
     case {values(<<"transfer-encoding">>, Headers), lists:usort(values(<<"content-length">>, Headers))} of
         {[Transfer], []} ->
-            case lower(Transfer) of <<"chunked">> -> read_chunks(Transport, Buffered, <<>>, Limits); _ -> {error, error_value('Protocol', <<"unsupported transfer encoding">>)} end;
+            case lower(Transfer) of <<"chunked">> -> read_chunks(Transport, Buffered, <<>>, Limits); _ -> {error, error_value('Net.Protocol', <<"unsupported transfer encoding">>)} end;
         {[], [LengthText]} ->
             try
                 Length = digits(LengthText, 10),
                 case Length =< maps:get(body, Limits) of
-                    true -> case ensure(Transport, Buffered, Length, Limits) of {ok, Data, Rest} -> {ok, Data, fixed, Rest}; {error, R} -> {error, native_error('Protocol', R)} end;
+                    true -> case ensure(Transport, Buffered, Length, Limits) of {ok, Data, Rest} -> {ok, Data, fixed, Rest}; {error, R} -> {error, native_error('Net.Protocol', R)} end;
                     false -> {error, body_limit()}
                 end
-            catch _:_ -> {error, error_value('Protocol', <<"invalid Content-Length">>)} end;
+            catch _:_ -> {error, error_value('Net.Protocol', <<"invalid Content-Length">>)} end;
         {[], []} -> read_eof(Transport, Buffered, Limits);
-        _ -> {error, error_value('Protocol', <<"ambiguous HTTP response framing">>)}
+        _ -> {error, error_value('Net.Protocol', <<"ambiguous HTTP response framing">>)}
     end.
 
 read_chunks(Transport, Buffer, Acc, Limits = #{body := BodyLimit}) when byte_size(Acc) =< BodyLimit ->
@@ -272,17 +272,17 @@ read_chunks(Transport, Buffer, Acc, Limits = #{body := BodyLimit}) when byte_siz
                         {ok, <<Data:Size/binary, "\r\n">>, Tail} ->
                             read_chunks(Transport, Tail, <<Acc/binary, Data/binary>>, Limits);
                         {ok, _, _} -> {error, chunk_framing()};
-                        {error, R} -> {error, native_error('Protocol', R)}
+                        {error, R} -> {error, native_error('Net.Protocol', R)}
                     end;
                 _ -> {error, body_limit()}
             catch _:_ -> {error, chunk_framing()} end;
-        {error, R} -> {error, native_error('Protocol', R)}
+        {error, R} -> {error, native_error('Net.Protocol', R)}
     end;
 read_chunks(_, _, _, _) -> {error, body_limit()}.
 
 consume_trailers(_, <<"\r\n">>, Acc, _) -> {ok, Acc, chunked, <<>>};
 consume_trailers(_, <<"\r\n", _/binary>>, _, _) ->
-    {error, error_value('Protocol', <<"unexpected bytes after chunked response">>)};
+    {error, error_value('Net.Protocol', <<"unexpected bytes after chunked response">>)};
 consume_trailers(Transport, Buffer, Acc, Limits) ->
     case recv_until(Transport, Buffer, <<"\r\n\r\n">>, Limits) of
         {ok, TrailerBlock, <<>>} ->
@@ -291,11 +291,11 @@ consume_trailers(Transport, Buffer, Acc, Limits) ->
                     case values(<<"content-length">>, Trailers) ++
                          values(<<"transfer-encoding">>, Trailers) of
                         [] -> {ok, Acc, chunked, <<>>};
-                        _ -> {error, error_value('Protocol', <<"framing fields are forbidden in trailers">>)}
+                        _ -> {error, error_value('Net.Protocol', <<"framing fields are forbidden in trailers">>)}
                     end
-            catch _:_ -> {error, error_value('Protocol', <<"invalid HTTP trailers">>)} end;
-        {ok, _, _} -> {error, error_value('Protocol', <<"unexpected bytes after chunked response">>)};
-        {error, Reason} -> {error, native_error('Protocol', Reason)}
+            catch _:_ -> {error, error_value('Net.Protocol', <<"invalid HTTP trailers">>)} end;
+        {ok, _, _} -> {error, error_value('Net.Protocol', <<"unexpected bytes after chunked response">>)};
+        {error, Reason} -> {error, native_error('Net.Protocol', Reason)}
     end.
 
 read_line(Transport, Buffer, Limits = #{header := HeaderLimit}) ->
@@ -317,10 +317,10 @@ ensure(_, Buffer, Count, _) when byte_size(Buffer) >= Count ->
 ensure(Transport, Buffer, Count, Limits) ->
     case transport_recv(Transport, Count - byte_size(Buffer), Limits) of {ok, Data} -> ensure(Transport, <<Buffer/binary, Data/binary>>, Count, Limits); Error -> Error end.
 read_eof(Transport, Acc, Limits = #{body := BodyLimit}) when byte_size(Acc) =< BodyLimit ->
-    case transport_recv(Transport, 0, Limits) of {ok, Data} -> read_eof(Transport, <<Acc/binary, Data/binary>>, Limits); {error, closed} -> {ok, Acc, eof, <<>>}; {error, R} -> {error, native_error('Protocol', R)} end;
+    case transport_recv(Transport, 0, Limits) of {ok, Data} -> read_eof(Transport, <<Acc/binary, Data/binary>>, Limits); {error, closed} -> {ok, Acc, eof, <<>>}; {error, R} -> {error, native_error('Net.Protocol', R)} end;
 read_eof(_, _, _) -> {error, body_limit()}.
 
-chunk_framing() -> error_value('Protocol', <<"invalid chunk framing">>).
+chunk_framing() -> error_value('Net.Protocol', <<"invalid chunk framing">>).
 
 %% A length as RFC 9110 and 9112 write one: digits only. binary_to_integer
 %% takes a sign too, `+3`, which a proxy in front may read otherwise.
@@ -333,7 +333,7 @@ digit(C, _) when C >= $0, C =< $9 -> true;
 digit(C, 16) -> (C >= $a andalso C =< $f) orelse (C >= $A andalso C =< $F);
 digit(_, _) -> false.
 
-body_limit() -> error_value('Limit', <<"HTTP response body exceeds limit">>).
+body_limit() -> error_value('Net.Limit', <<"HTTP response body exceeds limit">>).
 
 remove_managed(Headers) -> [Pair || Pair = {Name, _} <- Headers,
                                     not lists:member(lower(Name), [<<"host">>, <<"connection">>, <<"content-length">>, <<"transfer-encoding">>])].
@@ -369,10 +369,10 @@ remaining(#{deadline := Deadline}) ->
 %% A Duration's Integer nanoseconds as milliseconds, at least one.
 milliseconds(Nanos) -> max(1, kex_intrinsic_time:nanos_ms(Nanos)).
 %% Running out of time is a Timeout whichever step it happened in.
-native_error(_, timeout) -> error_value('Timeout', <<"HTTP request timed out">>);
-native_error(_, header_limit) -> error_value('Limit', <<"HTTP response headers exceed limit">>);
-native_error('Connect', Reason) ->
-    error_value(kex_intrinsic_net:failure_kind('Connect', Reason),
+native_error(_, timeout) -> error_value('Net.Timeout', <<"HTTP request timed out">>);
+native_error(_, header_limit) -> error_value('Net.Limit', <<"HTTP response headers exceed limit">>);
+native_error('Net.Connect', Reason) ->
+    error_value(kex_intrinsic_net:failure_kind('Net.Connect', Reason),
                 kex_intrinsic_net:failure_message(Reason));
 native_error(Kind, Reason) -> error_value(Kind, kex_intrinsic_net:failure_message(Reason)).
-error_value(Kind, Message) -> {'Error', {'Net.NetError', Kind, 'HTTPClient', Message, 'None', 'None'}}.
+error_value(Kind, Message) -> {'Error', {'Net.NetError', Kind, 'Net.HTTPClient', Message, 'None', 'None'}}.

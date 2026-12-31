@@ -1211,7 +1211,7 @@ private:
     }
 
     auto nodeVariant(std::string tag, std::vector<Value> args) -> Value {
-        return m_builder.variant(std::move(tag), "Node", std::move(args));
+        return m_builder.variant(std::move(tag), "Kex.AST.Node", std::move(args));
     }
 
     auto variant(std::string tag, std::vector<Value> args) -> Value {

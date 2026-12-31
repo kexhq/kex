@@ -1,5 +1,6 @@
 #include "value.hxx"
 #include "../common/stack_guard.hxx"
+#include "../common/mangle.hxx"
 #include "../common/well_known.hxx"
 #include "../common/color.hxx"
 #include "../common/name_case.hxx"
@@ -858,7 +859,8 @@ auto Value::typeName() const -> std::string {
             } else if constexpr (std::is_same_v<T, AtomValue>) {
                 return "Atom";
             } else if constexpr (std::is_same_v<T, VariantValue>) {
-                std::string base = v.parentType.empty() ? v.tag : v.parentType;
+                std::string base =
+                    v.parentType.empty() ? v.tag : kex::mangle::memberOf(v.parentType);
                 if (v.typeParams.empty()) {
                     return base;
                 }
@@ -998,7 +1000,7 @@ auto keyAtom(const Value& key) -> std::optional<std::string> {
     }
     if (const auto* variant = std::get_if<VariantValue>(&key.data);
         variant && variant->args.empty()) {
-        return variant->tag;
+        return kex::mangle::constructorTag(variant->parentType, variant->tag);
     }
     return std::nullopt;
 }
@@ -1093,7 +1095,8 @@ auto compareKeys(const ValuePtr& a, const ValuePtr& b) -> std::partial_ordering 
             if (const auto size = av->args.size() <=> bv->args.size(); size != 0) {
                 return size;
             }
-            const auto tag = av->tag <=> bv->tag;
+            const auto tag = kex::mangle::constructorTag(av->parentType, av->tag) <=>
+                             kex::mangle::constructorTag(bv->parentType, bv->tag);
             return tag != 0 ? tag : compareElements(av->args, bv->args);
         }
     }
@@ -1305,7 +1308,8 @@ auto valuesEqual(const ValuePtr& a, const ValuePtr& b) -> bool {
                 }
                 return true;
             } else if constexpr (std::is_same_v<AT, VariantValue>) {
-                if (av.tag != bv->tag) {
+                if (av.tag != bv->tag || (!av.parentType.empty() && !bv->parentType.empty() &&
+                                          av.parentType != bv->parentType)) {
                     return false;
                 }
                 if (av.args.size() != bv->args.size()) {

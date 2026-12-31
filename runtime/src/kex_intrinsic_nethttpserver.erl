@@ -16,7 +16,7 @@ start({'Net.Socket.TCP.Endpoint', Host, {'Net.Port', Port}},
     start({'Net.Socket.TCP.Endpoint', Host, {'Net.Port', Port}}, Router,
           {'Net.HTTP.ServerOptions', 1024, 1024, kex_intrinsic_time:seconds(10.0), 10485760,
            kex_intrinsic_time:seconds(30.0)});
-start(_, _) -> net_error('Parse', <<"invalid HTTP server configuration">>).
+start(_, _) -> net_error('Net.Parse', <<"invalid HTTP server configuration">>).
 
 %% `MaximumBody` is the request body limit of every route that does not set
 %% its own (kexhq/kex#488). `HeaderNanos` is how long a request's head may
@@ -29,17 +29,17 @@ start({'Net.Socket.TCP.Endpoint', Host, {'Net.Port', Port}},
        is_integer(Backlog), Backlog > 0, is_number(GraceNanos), GraceNanos >= 0,
        is_integer(MaximumBody), MaximumBody >= 0, is_number(HeaderNanos), HeaderNanos > 0 ->
     case valid_route_limits(Router) of
-        false -> net_error('Parse', <<"a route's maximumBodyBytes must not be negative">>);
+        false -> net_error('Net.Parse', <<"a route's maximumBodyBytes must not be negative">>);
         true ->
             case parse_address(Host) of
                 {ok, Address} -> open(Address, Port,
                                       {Router, MaximumBody, kex_intrinsic_time:nanos_ms(HeaderNanos)},
                                       MaximumHandlers,
                                       Backlog, kex_intrinsic_time:nanos_ms(GraceNanos));
-                {error, Reason} -> net_error('Parse', Reason)
+                {error, Reason} -> net_error('Net.Parse', Reason)
             end
     end;
-start(_, _, _) -> net_error('Parse', <<"invalid HTTP server configuration">>).
+start(_, _, _) -> net_error('Net.Parse', <<"invalid HTTP server configuration">>).
 
 valid_route_limits({'Net.HTTP.Router', Routes}) ->
     lists:all(fun({'Net.HTTP.Route', _, _, _, 'None', _, _}) -> true;
@@ -62,7 +62,7 @@ stop({'Net.HTTP.Server.Running', Pid, _, Grace}) -> stop_owner(Pid, Grace);
 stop({'Net.HTTP.Server.Running', Pid, _}) -> stop_owner(Pid, 10000).
 stop({'Net.HTTP.Server.Running', Pid, _, _}, {'Measure', Nanos, _, _})
   when is_integer(Nanos), Nanos >= 0 -> stop_owner(Pid, kex_intrinsic_time:nanos_ms(Nanos));
-stop(_, _) -> net_error('Parse', <<"invalid graceful shutdown duration">>).
+stop(_, _) -> net_error('Net.Parse', <<"invalid graceful shutdown duration">>).
 
 stop_owner(Pid, Grace) ->
     case is_process_alive(Pid) of
@@ -78,7 +78,7 @@ stop_owner(Pid, Grace) ->
                     {'Ok', {'Net.HTTP.ShutdownReport', 0, 0, 0, kex_intrinsic_time:seconds(0)}}
             after Grace + 1000 ->
                 erlang:demonitor(Monitor, [flush]),
-                net_error('Timeout', <<"HTTP server operation timed out">>)
+                net_error('Net.Timeout', <<"HTTP server operation timed out">>)
             end
     end.
 
@@ -118,9 +118,9 @@ open(Address, Port, Router, MaximumHandlers, Backlog, Grace) ->
                               MaximumHandlers, Backlog) end),
     receive
         {Ref, ok, Endpoint} -> {'Ok', {'Net.HTTP.Server.Running', Pid, Endpoint, Grace}};
-        {Ref, error, Reason} -> net_error(kex_intrinsic_net:failure_kind('Connect', Reason), diagnostic(Reason))
+        {Ref, error, Reason} -> net_error(kex_intrinsic_net:failure_kind('Net.Connect', Reason), diagnostic(Reason))
     after 11000 ->
-        kex_owned:kill(Pid), net_error('Timeout', <<"HTTP server bind timed out">>)
+        kex_owned:kill(Pid), net_error('Net.Timeout', <<"HTTP server bind timed out">>)
     end.
 
 init(Parent, Ref, Address, Port, Router, MaximumHandlers, Backlog) ->
@@ -754,4 +754,4 @@ join_methods(Methods) -> iolist_to_binary(lists:join(<<", ">>, Methods)).
 parse_address(Host) -> case inet:parse_address(kex_intrinsic_net:host_text(Host)) of {ok, A} -> {ok, A}; _ -> {error, <<"server endpoint must contain an IP address">>} end.
 address_text(Address) -> list_to_binary(inet:ntoa(Address)).
 diagnostic(Value) -> kex_intrinsic_net:failure_message(Value).
-net_error(Kind, Message) -> {'Error', {'Net.NetError', Kind, 'HTTPServer', Message, 'None', 'None'}}.
+net_error(Kind, Message) -> {'Error', {'Net.NetError', Kind, 'Net.HTTPServer', Message, 'None', 'None'}}.

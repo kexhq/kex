@@ -1781,7 +1781,9 @@ int main() {
                 "module Paint do\n  type Colour = Red | Mixed(Integer)\nend\n\n"
                 "let COLOURS = [Paint.Red, Paint.Mixed(1)]\nmain do\n  IO.inspect(COLOURS)\nend\n");
             const auto colours = bodyOf(out, "COLOURS");
-            assertTrue(contains(colours, "{'Mixed', 1}") && contains(colours, "'Red'"), colours);
+            assertTrue(
+                contains(colours, "{'Paint.Mixed', 1}") && contains(colours, "'Paint.Red'"),
+                colours);
             assertTrue(!contains(colours, "call ") && !contains(colours, "apply "), colours);
         });
     });

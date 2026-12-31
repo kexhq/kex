@@ -1614,7 +1614,7 @@ void collectFromTypeDef(
                 if (!tn->parts.empty()) {
                     KexiConstructor ctor;
                     ctor.name = tn->parts.back();
-                    ctor.tagAtom = ctor.name;
+                    ctor.tagAtom = kex::mangle::constructorTag(adt.name, ctor.name);
                     ctor.arity = 0;
                     adt.constructors.push_back(std::move(ctor));
                     te.constructors.push_back(tn->parts.back());
@@ -1623,7 +1623,7 @@ void collectFromTypeDef(
                 if (!gt->name.parts.empty()) {
                     KexiConstructor ctor;
                     ctor.name = gt->name.parts.back();
-                    ctor.tagAtom = ctor.name;
+                    ctor.tagAtom = kex::mangle::constructorTag(adt.name, ctor.name);
                     ctor.arity = static_cast<int>(gt->args.size());
                     const auto resolved =
                         analysis ? analysis->checker().constructorPayloads(adt.name, ctor.name)

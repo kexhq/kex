@@ -165,7 +165,7 @@ int main() {
                     "main do Modes.Read end\n");
             const auto& mode = std::get<VariantValue>(qualified->data);
             assertEqual(mode.tag, std::string("Read"));
-            assertEqual(mode.parentType, std::string("OpenMode"));
+            assertEqual(mode.parentType, std::string("Modes.OpenMode"));
 
             bool rejectedBare = false;
             try {

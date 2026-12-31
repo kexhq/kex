@@ -464,9 +464,9 @@ server_call({'Server', Pid, DefaultTimeout}, Function, Args, Timeout) ->
     try gen_server:call(Pid, Request, Effective) of
         Reply -> {'Ok', Reply}
     catch
-        exit:{timeout, _} -> {'Error', 'Timeout'};
-        exit:{noproc, _} -> {'Error', 'NoProcess'};
-        exit:_ -> {'Error', 'ServerCrashed'}
+        exit:{timeout, _} -> {'Error', 'MessageError.Timeout'};
+        exit:{noproc, _} -> {'Error', 'MessageError.NoProcess'};
+        exit:_ -> {'Error', 'MessageError.ServerCrashed'}
     end.
 
 server_cast({'Server', Pid, _DefaultTimeout}, Function, Args) ->
@@ -501,8 +501,8 @@ ended() ->
 %% A slot that can refuse (`T or! E`): its sender sees one level,
 %% `T or! SlotError<E>`, the refusal or a failed message.
 flatten_slot({'Ok', {'Ok', Value}}) -> {'Ok', Value};
-flatten_slot({'Ok', {'Error', Refusal}}) -> {'Error', {'Refused', Refusal}};
-flatten_slot({'Error', Failure}) -> {'Error', {'Failed', Failure}}.
+flatten_slot({'Ok', {'Error', Refusal}}) -> {'Error', {'SlotError.Refused', Refusal}};
+flatten_slot({'Error', Failure}) -> {'Error', {'SlotError.Failed', Failure}}.
 
 %% sender.reply(value): answers a sender a slot kept, after it returned
 %% Deferred.
