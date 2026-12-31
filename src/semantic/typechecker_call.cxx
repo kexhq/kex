@@ -214,7 +214,8 @@ auto TypeChecker::selectedTypeArgument(CallSite& site, std::size_t i, const Type
     return named ? Type::named(kex::names::kTypeRecord, {named}) : nullptr;
 }
 
-auto TypeChecker::argumentFits(CallSite& site, std::size_t i, const TypePtr& writtenParam) -> bool {
+auto TypeChecker::argumentFit(CallSite& site, std::size_t i, const TypePtr& writtenParam)
+    -> ArgFit {
     // A trait default's `This` past the receiver is the receiver's type at this call: `15.clamp(0,
     // 10)` takes Integers, and so does `clamp(15, 0, 10)`, the same call written without the dot.
     auto param = writtenParam;
@@ -225,17 +226,20 @@ auto TypeChecker::argumentFits(CallSite& site, std::size_t i, const TypePtr& wri
             // answers their join.
             if (i < site.argTypes.size() && isNumericType(receiver) &&
                 isNumericType(resolve(site.argTypes[i]))) {
-                return true;
+                return ArgFit::Type;
             }
             param = receiver;
         }
     }
     if (auto selected = selectedTypeArgument(site, i, param)) {
-        return argMatchesParam(selected, param);
+        // A name that is a value of its own (`Parser`) is one before it is the type it names.
+        return !argMatchesParam(selected, param)          ? ArgFit::None
+               : argMatchesParam(site.argTypes[i], param) ? ArgFit::Type
+                                                          : ArgFit::Literal;
     }
     if (i < site.argExprs.size() && site.argExprs[i] &&
         literalOutsideSet(*site.argExprs[i], param)) {
-        return false;
+        return ArgFit::None;
     }
     // An Optional receiver is not the value it may hold: `xs[1].ok?` on a `Result?` reached
     // Result's `ok?`, which the walker then could not run. Its functions are the Optional's own, or
@@ -248,12 +252,14 @@ auto TypeChecker::argumentFits(CallSite& site, std::size_t i, const TypePtr& wri
                                std::holds_alternative<PrimitiveType>(wanted->kind) ||
                                std::holds_alternative<ListType>(wanted->kind);
         if (std::holds_alternative<OptionalType>(receiver->kind) && otherHead) {
-            return false;
+            return ArgFit::None;
         }
     }
-    return argMatchesParam(site.argTypes[i], param) ||
-           (i < site.argExprs.size() && site.argExprs[i] &&
-            literalCoercesTo(*site.argExprs[i], param));
+    return argFit(site.argTypes[i], param, site.argExprs, i);
+}
+
+auto TypeChecker::argumentFits(CallSite& site, std::size_t i, const TypePtr& writtenParam) -> bool {
+    return argumentFit(site, i, writtenParam) != ArgFit::None;
 }
 
 auto TypeChecker::typeFromReceiver(CallSite& site) -> std::optional<TypePtr> {

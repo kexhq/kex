@@ -7,6 +7,7 @@
 #include "../common/source_name.hxx"
 #include "../common/well_known.hxx"
 #include <algorithm>
+#include <iterator>
 #include <set>
 #include <utility>
 
@@ -560,30 +561,6 @@ auto TypeChecker::matchCandidates(CallSite& site) -> void {
 }
 
 auto TypeChecker::narrowMatches(CallSite& site) -> void {
-    // A trait receiver is a fallback for concrete implementations of the
-    // same function.  Once a concrete receiver signature matches, do not let a
-    // universal trait implementation win merely because another parameter in
-    // its signature is more precise.  In particular, Measure.to(String) must
-    // keep precedence over Showable.to(String).
-    if (site.isDotCall && site.fullMatches.size() > 1 && !site.argTypes.empty()) {
-        const auto firstKind = [&](const Signature* signature) {
-            return signature->params.empty() ? ParameterKind::Open
-                                             : parameterKind(signature->params.front());
-        };
-        const bool hasConcreteReceiverMatch = std::any_of(
-            site.fullMatches.begin(), site.fullMatches.end(), [&](const Signature* signature) {
-                return !signature->params.empty() &&
-                       firstKind(signature) == ParameterKind::Concrete;
-            });
-        // A higher-kinded trait's requirement (`map` on any `F<A>`, §8.2) is such a universal one
-        // too: `[1].map` is the list's own.
-        if (hasConcreteReceiverMatch) {
-            std::erase_if(site.fullMatches, [&](const Signature* signature) {
-                return firstKind(signature) == ParameterKind::Bound;
-            });
-        }
-    }
-
     // A lambda passed for a function parameter says how many parameters it takes. Between overloads
     // that differ there (`f: Integer -> Bool`, `f: (Integer, Integer) -> Bool`), the one taking as
     // many as the lambda names is meant: a `{ |x, y| ... }` also fits the one-parameter overload as
@@ -647,89 +624,42 @@ auto TypeChecker::chooseMatch(CallSite& site) -> std::optional<TypePtr> {
     // overlapping union/constrained signatures are ambiguous. Unknown/generic clause sets retain
     // deterministic fallback, and identical signatures remain ordinary multi-clause functions.
     if (site.fullMatches.size() > 1) {
-        auto paramSpec = [&](const TypePtr& p) { return static_cast<int>(parameterKind(p)); };
-        auto dominates = [&](const Signature* a, const Signature* b) {
-            bool aWins = false;
-            // The positions passed: a defaulted parameter leaves one side longer.
-            for (size_t i = 0;
-                 i < site.argTypes.size() && i < a->params.size() && i < b->params.size(); i++) {
-                int sa = paramSpec(a->params[i]);
-                int sb = paramSpec(b->params[i]);
-                if (sb > sa) {
-                    return false;
-                }
-                if (sa > sb) {
-                    aWins = true;
-                }
-            }
-            return aWins;
-        };
-        std::vector<const Signature*> undominated;
-        for (const auto* cand : site.fullMatches) {
-            bool dominated = false;
-            for (const auto* other : site.fullMatches) {
-                if (other == cand) {
-                    continue;
-                }
-                if (dominates(other, cand)) {
-                    dominated = true;
-                    break;
-                }
-            }
-            if (!dominated) {
-                undominated.push_back(cand);
-            }
-        }
-        // Overloads that take blocks of different shapes (`times` with the index or without) both
-        // accept a block of no parameters: the block as written says which one it is for.
-        {
-            const auto* functionCall =
-                site.callExpr ? std::get_if<ast::FunctionCall>(&site.callExpr->kind) : nullptr;
-            const auto* blockExpr = functionCall && functionCall->block ? functionCall->block->get()
-                                    : site.dotCall && site.dotCall->block
-                                        ? site.dotCall->block->get()
-                                        : nullptr;
-            if (const auto* written =
-                    blockExpr ? std::get_if<ast::Lambda>(&blockExpr->kind) : nullptr) {
-                const auto takesIt = [&](const Signature* candidate) {
-                    if (candidate->params.empty()) {
+        // The candidates no other one beats: at least as good for every argument passed (a
+        // defaulted parameter leaves one side longer), and better for one.
+        const auto unbeaten = [&](const std::vector<const Signature*>& candidates,
+                                  const auto& rank) {
+            const auto beats = [&](const Signature* a, const Signature* b) {
+                bool better = false;
+                for (std::size_t i = 0; i < site.argTypes.size(); ++i) {
+                    const auto left = rank(a, i);
+                    const auto right = rank(b, i);
+                    if (left < right) {
                         return false;
                     }
-                    const auto* block =
-                        std::get_if<FuncType>(&resolve(candidate->params.back())->kind);
-                    return block && block->params.size() == written->params.size();
-                };
-                if (std::any_of(undominated.begin(), undominated.end(), takesIt)) {
-                    std::erase_if(undominated, [&](const Signature* candidate) {
-                        return !takesIt(candidate);
-                    });
+                    better = better || left > right;
                 }
-            }
-        }
-        // Matching a candidate can bind an argument's type variable: a tagged literal's `re` result
-        // became `Regex` while the Regex overload of `replace` was tried, after the prelude's
-        // `replace(String, String, String)` had already matched it unbound. Choosing among the
-        // stale matches then sent `text.replace(re`y`, …)` to the String function and BEAM died
-        // with badarg (kexhq/kex#560). Keep only the candidates the arguments still match, as they
-        // now resolve. Every candidate already passed the arity check above, a defaulted trailing
-        // parameter left out included, so only the arguments actually passed are compared, as
-        // there.
-        {
-            std::vector<const Signature*> stillMatching;
-            for (const auto* candidate : undominated) {
-                bool matches = true;
-                for (size_t i = 0; matches && i < site.argTypes.size(); ++i) {
-                    matches =
-                        argMatchesParam(resolve(site.argTypes[i]), resolve(candidate->params[i]));
-                }
-                if (matches) {
-                    stillMatching.push_back(candidate);
-                }
-            }
-            if (!stillMatching.empty() && stillMatching.size() < undominated.size()) {
-                undominated = std::move(stillMatching);
-            }
-        }
+                return better;
+            };
+            std::vector<const Signature*> kept;
+            std::copy_if(
+                candidates.begin(), candidates.end(), std::back_inserter(kept),
+                [&](const Signature* candidate) {
+                    return std::none_of(
+                        candidates.begin(), candidates.end(),
+                        [&](const Signature* other) { return beats(other, candidate); });
+                });
+            return kept;
+        };
+        auto undominated =
+            unbeaten(site.fullMatches, [&](const Signature* candidate, std::size_t i) {
+                return parameterKind(candidate->params[i]);
+            });
+        // Of those that say as much, the one written for these arguments: `show(id: UserId)` before
+        // `show(text: String)` for a UserId, and `1.second` is the Integer's, though a Float takes
+        // a written `1` too. Never the one declared first.
+        undominated = unbeaten(undominated, [&](const Signature* candidate, std::size_t i) {
+            return argumentFit(site, i, candidate->params[i]);
+        });
         std::vector<const Signature*> distinct;
         for (const auto* candidate : undominated) {
             bool duplicate =
@@ -742,20 +672,6 @@ auto TypeChecker::chooseMatch(CallSite& site) -> std::optional<TypePtr> {
         }
         const Signature* best =
             undominated.empty() ? site.fullMatches.front() : undominated.front();
-        // A dot call dispatches on its RECEIVER, so a candidate whose first parameter is exactly
-        // the receiver's type is the one written for it. Equally specific candidates otherwise fall
-        // back to declaration order, which picked `factor : SIUnit -> _` for a `Measure` receiver
-        // as soon as the receiver stopped being inferred as Unknown.
-        if (site.isDotCall && !site.argTypes.empty()) {
-            const auto receiver = resolve(site.argTypes.front());
-            for (const auto* candidate : undominated) {
-                if (!candidate->params.empty() &&
-                    typesEqual(resolve(candidate->params.front()), receiver)) {
-                    best = candidate;
-                    break;
-                }
-            }
-        }
         const bool concreteArguments =
             std::all_of(site.argTypes.begin(), site.argTypes.end(), [&](const TypePtr& argument) {
                 auto resolved = resolve(argument);
@@ -787,6 +703,22 @@ auto TypeChecker::chooseMatch(CallSite& site) -> std::optional<TypePtr> {
                 }
             }
         }
+        // Each says more about another argument: neither is the one meant. A parameter whose type
+        // is not known (read from source, before it is inferred) says nothing either way.
+        const auto saysMore = [&](const Signature* a, const Signature* b) {
+            for (std::size_t i = 0; i < site.argTypes.size(); ++i) {
+                if (!isGap(resolve(a->params[i])) && !isGap(resolve(b->params[i])) &&
+                    parameterKind(a->params[i]) > parameterKind(b->params[i])) {
+                    return true;
+                }
+            }
+            return false;
+        };
+        for (const auto* a : distinct) {
+            for (const auto* b : distinct) {
+                typedCandidates = typedCandidates || (saysMore(a, b) && saysMore(b, a));
+            }
+        }
         if (distinct.size() > 1 && concreteArguments && typedCandidates) {
             std::string signatures;
             for (const auto* candidate : distinct) {
@@ -795,6 +727,7 @@ auto TypeChecker::chooseMatch(CallSite& site) -> std::optional<TypePtr> {
             error(
                 diag::Code::AmbiguousOverload, site.loc,
                 {{"name", sourceName(site.name)}, {"signatures", signatures}});
+            return Type::unknown();
         }
         // An unconstrained shorthand receiver (for example `&.kilo`) can match several concrete
         // receiver overloads. Picking the first one would permanently specialize the closure to
