@@ -432,6 +432,13 @@ private:
     // Whether a bare call, tagged literal or bare zero-parameter function
     // runs a foul function, by the declaration the checker chose for it.
     auto callsFoul(const ast::Expr& call) const -> bool;
+    // The foul function a dot call names through a module (`IO.printLine`), or
+    // the backend's own it calls (`BEAM.lists.reverse`), "" for any other
+    // call. A direct backend call is always foul: nothing says what an Erlang
+    // function does.
+    auto foulModuleCall(const ast::Expr& expr) const -> std::string;
+    // The backend function `BEAM.x.y` calls, "" for any other expression.
+    auto foreignCall(const ast::Expr& expr) const -> std::string;
     auto recordPureBlocks(const ast::Program& program) -> void;
     // A record declared twice in one module (or at top level), or under a
     // type's name.

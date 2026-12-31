@@ -1,0 +1,31 @@
+# kex: check-only
+# A direct `BEAM.x.y` call is foul, whatever it names: nothing tells the checker
+# what an Erlang function does. `.module` asks the compiler, and is no call.
+let backwards(xs: [Integer]) -> [Integer] = BEAM.lists.reverse(xs)
+
+let inBlock(xs: [Integer]) -> [Integer] = xs.map { |x| BEAM.erlang.abs(x) }
+
+let reverses? -> Bool = BEAM.lists.module.supports?(:reverse)
+
+foul allowed(xs: [Integer]) -> [Integer] = BEAM.lists.reverse(xs)
+
+let throughFoul(xs: [Integer]) -> [Integer] = allowed(xs)
+
+module Colors do
+  let bucket(id: Integer) -> Integer = BEAM.erlang.phash2(id, 8)
+end
+
+record Point do
+  x : Integer
+end
+
+make Point do
+  let far -> Integer = BEAM.erlang.abs(@x)
+end
+
+main do
+  match 3 do
+    n when BEAM.erlang.is_integer(n) => IO.printLine("whole")
+    _ => IO.printLine(backwards([1, 2]).to(String))
+  end
+end

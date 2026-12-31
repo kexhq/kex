@@ -7,7 +7,7 @@
 using Net.Socket
 
 module App.Server do
-  let backwards(xs: [Integer]) -> [Integer] = BEAM.lists.reverse(xs)
+  foul backwards(xs: [Integer]) -> [Integer] = BEAM.lists.reverse(xs)
   foul serveSecurely(endpoint: TCP.Endpoint, config: TLS.ClientConfig) = TLS.connect(endpoint, config)
   let plain(n: Integer) -> Integer = n
 end

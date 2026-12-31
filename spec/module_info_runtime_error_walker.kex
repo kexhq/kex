@@ -5,7 +5,7 @@
 # (#856), rather than as "undefined intrinsic": here interop, which is the
 # BEAM's own. The checker warned of nothing: interop names its backend on
 # purpose. An intrinsic the walker lacks fails the same way.
-let backwards(xs: [Integer]) -> [Integer] = BEAM.lists.reverse(xs)
+foul backwards(xs: [Integer]) -> [Integer] = BEAM.lists.reverse(xs)
 
 main do
   IO.printLine("before")

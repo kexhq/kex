@@ -231,6 +231,26 @@ auto Analyzer::callsFoul(const ast::Expr& call) const -> bool {
            isQualifiedCallFoul(named.substr(0, dot), named.substr(dot + 1));
 }
 
+auto Analyzer::foulModuleCall(const ast::Expr& expr) const -> std::string {
+    const auto* call = std::get_if<ast::DotCall>(&expr.kind);
+    if (!call || !call->receiver) {
+        return {};
+    }
+    if (const auto foreign = foreignCall(expr); !foreign.empty()) {
+        return foreign;
+    }
+    const auto module = receiverModuleName(*call->receiver);
+    return !module.empty() && isQualifiedCallFoul(module, call->name) ? module + "." + call->name
+                                                                      : std::string{};
+}
+
+auto Analyzer::foreignCall(const ast::Expr& expr) const -> std::string {
+    const auto& decided = m_checker.decidedCalls();
+    const auto found = decided.find(&expr);
+    return found != decided.end() && found->second.kind == CallKind::Foreign ? found->second.owner
+                                                                             : std::string{};
+}
+
 template <typename Items>
 auto Analyzer::reportDuplicateRecords(const Items& items) -> void {
     // A type may be reopened; a record may not, nor share a type's name.
@@ -374,11 +394,8 @@ auto Analyzer::analyzeExpr(const ast::Expr& expr) -> void {
         }
     } else if (const auto* function = std::get_if<ast::DotCall>(&expr.kind)) {
         // `IO.inspect` is the documented purity-exempt escape hatch.
-        const auto module =
-            function->receiver ? receiverModuleName(*function->receiver) : std::string{};
-        if (function->name != "inspect" && !module.empty() &&
-            isQualifiedCallFoul(module, function->name)) {
-            foulCall(diag::Code::FoulCallFromPure, module + "." + function->name);
+        if (const auto foul = foulModuleCall(expr); function->name != "inspect" && !foul.empty()) {
+            foulCall(diag::Code::FoulCallFromPure, foul);
         }
     } else if (const auto* capture = std::get_if<ast::CurryExpr>(&expr.kind)) {
         // `~shout` names a foul function as a call of it would: pure code may
@@ -589,12 +606,8 @@ auto Analyzer::computeTransitiveEffects(const ast::Program& program) -> void {
                 if (allFns.count(function->name)) {
                     calls.insert(function->name);
                 }
-                if (function->receiver) {
-                    auto receiverName = receiverModuleName(*function->receiver);
-                    if (!receiverName.empty() &&
-                        isQualifiedCallFoul(receiverName, function->name)) {
-                        hasFoulOp = true;
-                    }
+                if (!foulModuleCall(e).empty()) {
+                    hasFoulOp = true;
                 }
             } else if (
                 std::holds_alternative<ast::SpawnExpr>(e.kind) ||
@@ -755,13 +768,9 @@ auto Analyzer::computeTransitiveEffects(const ast::Program& program) -> void {
                     }
                 } else if constexpr (std::is_same_v<T, ast::DotCall>) {
                     if (n.receiver) {
-                        auto receiverName = receiverModuleName(*n.receiver);
-                        bool isInspect = (n.name == "inspect");
-                        if (!isInspect && !receiverName.empty() &&
-                            isQualifiedCallFoul(receiverName, n.name)) {
-                            error(
-                                diag::Code::FoulCallInGuard, e.location,
-                                {{"name", receiverName + "." + n.name}});
+                        if (const auto foul = foulModuleCall(e);
+                            n.name != "inspect" && !foul.empty()) {
+                            error(diag::Code::FoulCallInGuard, e.location, {{"name", foul}});
                         }
                         checkGuard(*n.receiver);
                     }
@@ -852,9 +861,7 @@ auto Analyzer::recordPureBlocks(const ast::Program& program) -> void {
                 found != resolved.end() && found->second.isFoul) {
                 return true;
             }
-            const auto module =
-                function->receiver ? receiverModuleName(*function->receiver) : std::string{};
-            if (!module.empty() && isQualifiedCallFoul(module, function->name)) {
+            if (!foulModuleCall(e).empty()) {
                 return true;
             }
         }
@@ -922,8 +929,7 @@ auto Analyzer::enrichEffectsFromResolvedCalls(const ast::Program& program) -> vo
                 // case, which `receiverModuleName` alone cannot identify
                 // (it returns the name of any lowercase identifier, so a
                 // plain value receiver `b` looks module-qualified).
-                bool alreadyReported =
-                    n.receiver && isQualifiedCallFoul(receiverModuleName(*n.receiver), n.name);
+                bool alreadyReported = !foulModuleCall(e).empty();
                 if (!foulValueCall && !alreadyReported && n.name != "inspect") {
                     foulValueCall = &e;
                     foulValueFunction = n.name;
@@ -1273,47 +1279,68 @@ auto Analyzer::computeCapabilityRequirements(const ast::Program& program) -> voi
         }
     }
     const auto& selected = m_checker.selectedCallSignatures();
+    // What one call needs, in a function of `ownCapability`: `need(name, via)`
+    // for a capability it reaches, `follow(def)` for this program's function
+    // it runs, whose own needs are the caller's too.
+    const auto needsOfCall = [&](const ast::Expr& e, const std::string& ownCapability,
+                                 const auto& need, const auto& follow) {
+        const auto needOther = [&](const std::string& capability, const std::string& via) {
+            if (!capability.empty() && capability != ownCapability) {
+                need(capability, via);
+            }
+        };
+        if (const auto found = selected.find(&e); found != selected.end()) {
+            const auto& signature = found->second;
+            const auto clause = signature.clause ? ofClause.find(signature.clause) : ofClause.end();
+            if (clause != ofClause.end()) {
+                const auto* callee = clause->second;
+                if (const auto& capability = functions.at(callee);
+                    !capability.empty() && capability != ownCapability) {
+                    need(capability, "");
+                } else {
+                    follow(callee);
+                }
+            } else {
+                // Another unit's function: its module, when a capability.
+                for (const auto* module : {&signature.declaringModule, &signature.makeModule}) {
+                    if (m_capabilityModules.count(*module)) {
+                        need(*module, "");
+                    }
+                }
+                // and what its interface says it needs, carried in by it.
+                for (const auto& capability : signature.requiredCapabilities) {
+                    needOther(capability, signature.name);
+                }
+            }
+        }
+        // A call into a capability by its name (`Clock.now()`), as written.
+        if (const auto* function = std::get_if<ast::DotCall>(&e.kind);
+            function && function->receiver) {
+            if (const auto receiver = receiverModuleName(*function->receiver);
+                m_capabilityModules.count(receiver)) {
+                needOther(receiver, "");
+            }
+        }
+        // `BEAM.x.y`: what the backend itself can do.
+        if (!foreignCall(e).empty()) {
+            need(names::kForeignRoot, "");
+        }
+    };
     std::unordered_map<const ast::FunctionDef*, std::set<const ast::FunctionDef*>> callees;
     for (const auto& [def, ownCapability] : functions) {
         auto& needs = m_requiredCapabilities[def];
         auto& calls = callees[def];
         std::function<void(const ast::Expr&)> visit = [&](const ast::Expr& e) {
-            if (const auto found = selected.find(&e); found != selected.end()) {
-                const auto& signature = found->second;
-                const auto clause =
-                    signature.clause ? ofClause.find(signature.clause) : ofClause.end();
-                if (clause != ofClause.end()) {
-                    const auto* callee = clause->second;
-                    if (const auto& capability = functions.at(callee);
-                        !capability.empty() && capability != ownCapability) {
-                        needs.emplace(capability, CapabilityReason{});
-                    } else if (callee != def) {
+            needsOfCall(
+                e, ownCapability,
+                [&](const std::string& capability, const std::string& via) {
+                    needs.emplace(capability, CapabilityReason{via, nullptr});
+                },
+                [&](const ast::FunctionDef* callee) {
+                    if (callee != def) {
                         calls.insert(callee);
                     }
-                } else {
-                    // Another unit's function: its module, when a capability.
-                    for (const auto* module : {&signature.declaringModule, &signature.makeModule}) {
-                        if (!module->empty() && m_capabilityModules.count(*module)) {
-                            needs.emplace(*module, CapabilityReason{});
-                        }
-                    }
-                    // and what its interface says it needs, carried in by it.
-                    for (const auto& capability : signature.requiredCapabilities) {
-                        if (capability != ownCapability) {
-                            needs.emplace(capability, CapabilityReason{signature.name, nullptr});
-                        }
-                    }
-                }
-            }
-            // A call into a capability by its name (`Clock.now()`), as written.
-            if (const auto* function = std::get_if<ast::DotCall>(&e.kind);
-                function && function->receiver) {
-                const auto receiver = receiverModuleName(*function->receiver);
-                if (!receiver.empty() && receiver != ownCapability &&
-                    m_capabilityModules.count(receiver)) {
-                    needs.emplace(receiver, CapabilityReason{});
-                }
-            }
+                });
             ast::forEachChild(e, [&](const ast::ExprPtr& child) {
                 if (child) {
                     visit(*child);
@@ -1352,40 +1379,14 @@ auto Analyzer::computeCapabilityRequirements(const ast::Program& program) -> voi
     const auto& types = m_checker.typeMap();
     for (const auto& [def, ownCapability] : functions) {
         const auto direct = [&](const ast::Expr& e, std::set<std::string>& into) {
-            if (const auto found = selected.find(&e); found != selected.end()) {
-                const auto& signature = found->second;
-                const auto clause =
-                    signature.clause ? ofClause.find(signature.clause) : ofClause.end();
-                if (clause != ofClause.end()) {
-                    const auto* callee = clause->second;
-                    if (const auto& capability = functions.at(callee);
-                        !capability.empty() && capability != ownCapability) {
-                        into.insert(capability);
-                    }
+            needsOfCall(
+                e, ownCapability,
+                [&](const std::string& capability, const std::string&) { into.insert(capability); },
+                [&](const ast::FunctionDef* callee) {
                     for (const auto& [capability, _] : m_requiredCapabilities.at(callee)) {
                         into.insert(capability);
                     }
-                } else {
-                    for (const auto* module : {&signature.declaringModule, &signature.makeModule}) {
-                        if (!module->empty() && m_capabilityModules.count(*module)) {
-                            into.insert(*module);
-                        }
-                    }
-                    for (const auto& capability : signature.requiredCapabilities) {
-                        if (capability != ownCapability) {
-                            into.insert(capability);
-                        }
-                    }
-                }
-            }
-            if (const auto* function = std::get_if<ast::DotCall>(&e.kind);
-                function && function->receiver) {
-                const auto receiver = receiverModuleName(*function->receiver);
-                if (!receiver.empty() && receiver != ownCapability &&
-                    m_capabilityModules.count(receiver)) {
-                    into.insert(receiver);
-                }
-            }
+                });
         };
         std::function<void(const ast::Expr&, std::set<std::string>*)> walk =
             [&](const ast::Expr& e, std::set<std::string>* outer) {
@@ -1488,9 +1489,7 @@ auto Analyzer::checkEffectFlow(const ast::Program& program) -> void {
                 m_transitivelyFoul.count(function->name)) {
                 return true;
             }
-            const auto module =
-                function->receiver ? receiverModuleName(*function->receiver) : std::string{};
-            if (!module.empty() && isQualifiedCallFoul(module, function->name)) {
+            if (!foulModuleCall(e).empty()) {
                 return true;
             }
         }
