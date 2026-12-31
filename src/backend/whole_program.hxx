@@ -36,6 +36,8 @@ struct WholeProgram {
     // Call without a module uses, with its arity.
     std::vector<ir::FunDef> functions;
     std::string main;
+    // One where it takes the program's arguments, a list of Strings; else none.
+    int mainArity = 0;
     // Of the values the functions make, by tag and number of fields.
     std::map<std::pair<std::string, int>, ProgramShape> shapes;
 };

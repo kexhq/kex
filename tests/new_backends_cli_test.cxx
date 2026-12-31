@@ -1447,14 +1447,24 @@ end
                 "char.is_space/1",
                 "char.is_upper/1",
                 "console.enabled?/0",
+                "env.count/0",
+                "env.each/1",
+                "env.entries/0",
+                "env.get/1",
+                "env.getWithDefault/2",
+                "env.has?/1",
+                "env.keys/0",
+                "env.values/0",
                 "fun.applyItem/2",
                 "fun.patternMismatch/2",
                 "integer.modulo/2",
                 "integer.text/1",
                 "io.call_field_or_fail/5",
+                "io.env_map/0",
                 "io.inspectRendered/2",
                 "io.inspect_plain/1",
                 "io.print/1",
+                "io.printError/1",
                 "io.printLine/1",
                 "io.value_type_name/1",
                 "kex.inspect/2",
@@ -1571,6 +1581,7 @@ end
                 "string.trimEnd/1",
                 "string.trimStart/1",
                 "string.upperCase/1",
+                "system.exit/1",
                 "type.updateRecord/3",
                 "value.error/1",
             };
@@ -1603,6 +1614,38 @@ end
                     " " + file);
             assertEqual(without.status, 1, "without clang");
             assertTrue(without.output.find("KEX_CLANG") != std::string::npos, without.output);
+        });
+
+        it("give main its arguments and the environment", []() {
+            const Folder out;
+            const auto folder = out.path.string();
+            const auto file = out.write("given.kex", R"KEX(main(args, env) do
+  IO.printLine(args)
+  IO.printLine(env.get("KEX_GIVEN"))
+  IO.printLine(ENV.get("KEX_GIVEN", "unset"))
+  IO.printLine(ENV.has?("KEX_NOT_GIVEN"))
+  IO.printLine(ENV.keys.contains?("KEX_GIVEN"))
+  ENV.each { |name, value| IO.printLine(value) if name == "KEX_GIVEN" }
+  IO.printError("leaving")
+  System.exit(3)
+  IO.printLine("not reached")
+end
+)KEX");
+            const std::string expected =
+                "[\"a\", \"b é\"]\nyes=no\nyes=no\nfalse\ntrue\nyes=no\nleaving\n";
+            const std::string setting = "KEX_GIVEN=yes=no ";
+            const std::string arguments = " a \"b é\"";
+            if (has("node")) {
+                assertEqual(run(kKex + "-c -P browser -o " + folder + " " + file).status, 0, "");
+                const auto ran = run(setting + "node " + folder + "/given.mjs" + arguments);
+                assertEqual(ran.output, expected, "JavaScript");
+                assertEqual(ran.status, 3, "JavaScript");
+            }
+            if (has("clang")) {
+                const auto ran = run(setting + kKex + "-P native " + file + arguments);
+                assertEqual(ran.output, expected, "native");
+                assertEqual(ran.status, 3, "native");
+            }
         });
 
         it("say what is wrong with a --platform", []() {

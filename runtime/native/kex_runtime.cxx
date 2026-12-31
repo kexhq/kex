@@ -34,6 +34,10 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
+
+// Not declared by every system's headers.
+extern "C" char** environ;
 
 static_assert(sizeof(void*) == 8 && sizeof(long) == 8 && GMP_NUMB_BITS == 64);
 
@@ -3289,6 +3293,82 @@ extern "C" auto kex_start() -> void {
     known.less = atomNamed("Less");
     known.equal = atomNamed("Equal");
     known.greater = atomNamed("Greater");
+}
+
+// What the program was started with, after its own name.
+extern "C" auto kex_arguments(int count, const char* const* arguments) -> Value {
+    ListWriter given;
+    for (int i = 1; i < count; i++) {
+        given.add(stringOf(text(arguments[i])));
+    }
+    return given.before(known.nil);
+}
+
+// intrinsic io.env_map/0
+extern "C" auto kex_io_env_map() -> Value {
+    auto map = known.emptyMap;
+    for (auto* const* each = environ; *each; each++) {
+        const auto entry = text(*each);
+        const auto name = offsetOf(entry, text("="));
+        if (name > 0) {
+            map = kex_map_put(map, stringOf({entry.bytes, name}), stringOf(after(entry, name + 1)));
+        }
+    }
+    return map;
+}
+
+// intrinsic env.get/1
+extern "C" auto kex_env_get(Value name) -> Value {
+    return kex_map_get(kex_io_env_map(), name);
+}
+
+// intrinsic env.getWithDefault/2
+extern "C" auto kex_env_getWithDefault(Value name, Value otherwise) -> Value {
+    return kex_map_getWithDefault(kex_io_env_map(), name, otherwise);
+}
+
+// intrinsic env.has?/1
+extern "C" auto kex_env_has_(Value name) -> Value {
+    return kex_map_has_(kex_io_env_map(), name);
+}
+
+// intrinsic env.keys/0
+extern "C" auto kex_env_keys() -> Value {
+    return kex_map_keys(kex_io_env_map());
+}
+
+// intrinsic env.values/0
+extern "C" auto kex_env_values() -> Value {
+    return kex_map_values(kex_io_env_map());
+}
+
+// intrinsic env.count/0
+extern "C" auto kex_env_count() -> Value {
+    return kex_map_count(kex_io_env_map());
+}
+
+// intrinsic env.entries/0
+extern "C" auto kex_env_entries() -> Value {
+    return kex_map_entries(kex_io_env_map());
+}
+
+// intrinsic env.each/1
+extern "C" auto kex_env_each(Value block) -> Value {
+    return kex_list_each(kex_env_entries(), block);
+}
+
+// intrinsic io.printError/1
+extern "C" auto kex_io_printError(Value value) -> Value {
+    fflush(stdout);
+    write(textOf(kex_kex_show(value)), stderr);
+    write(text("\n"), stderr);
+    return known.voidValue;
+}
+
+// intrinsic system.exit/1
+extern "C" [[noreturn]] auto kex_system_exit(Value status) -> Value {
+    fflush(stdout);
+    exit(static_cast<int>(howMany(status)));
 }
 
 extern "C" auto kex_finish() -> void {

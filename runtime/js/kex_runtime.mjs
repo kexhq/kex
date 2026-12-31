@@ -1530,10 +1530,62 @@ export function io_print(text) {
   return voidValue;
 }
 
-/** Runs a program's `main`. */
+// intrinsic io.env_map/0
+/** The environment, which a page does not have. */
+export const io_env_map = () => Object.entries(globalThis.process?.env ?? {})
+  .reduce((map, [name, value]) => map_put(map, name, value), emptyMap);
+
+// intrinsic env.get/1
+export const env_get = (name) => map_get(io_env_map(), name);
+
+// intrinsic env.getWithDefault/2
+export const env_getWithDefault = (name, otherwise) => map_getWithDefault(io_env_map(), name, otherwise);
+
+// intrinsic env.has?/1
+export const env_has_ = (name) => map_has_(io_env_map(), name);
+
+// intrinsic env.keys/0
+export const env_keys = () => map_keys(io_env_map());
+
+// intrinsic env.values/0
+export const env_values = () => map_values(io_env_map());
+
+// intrinsic env.count/0
+export const env_count = () => map_count(io_env_map());
+
+// intrinsic env.entries/0
+export const env_entries = () => map_entries(io_env_map());
+
+// intrinsic env.each/1
+export const env_each = (block) => list_each(env_entries(), block);
+
+// intrinsic io.printError/1
+export function io_printError(text) {
+  console.error(show(text));
+  return voidValue;
+}
+
+/** What `System.exit` ends a program with: the host is told by `start`. */
+class Exit {
+  /** @param {number} status */
+  constructor(status) {
+    this.status = status;
+  }
+}
+
+// intrinsic system.exit/1
+export function system_exit(status) {
+  throw new Exit(Number(status));
+}
+
+/** Runs a program's `main`, with its arguments if it takes them; a page gives none. */
 export function start(main) {
   try {
-    main();
+    main(...(main.length === 1 ? [listOf(globalThis.process?.argv.slice(2) ?? [])] : []));
+  } catch (ended) {
+    if (!(ended instanceof Exit)) throw ended;
+    if (globalThis.process) process.exitCode = ended.status;
+    else if (ended.status !== 0) fail(`the program ended with the status ${ended.status}`);
   } finally {
     if (pending !== "") {
       writeLine(pending);
