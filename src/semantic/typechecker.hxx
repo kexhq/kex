@@ -1010,6 +1010,39 @@ private:
     std::unordered_set<std::string> m_capabilities;
     auto registerLocalConformances(const ast::Program& program) -> void;
     auto checkFunctionDef(const ast::FunctionDef& def) -> void;
+    // The steps of check and checkFunctionDef, in order
+    // (typechecker_program.cxx, _definition.cxx, _clause.cxx).
+    struct DefinitionCheck;
+    struct ClauseCheck;
+    auto resetForCheck() -> void;
+    auto noteFileLocalNames(const ast::Program& program) -> void;
+    auto collectImports(const ast::Program& program) -> void;
+    auto collectModulesAndConstructors(const ast::Program& program) -> void;
+    auto notePreludeShadows(const ast::Program& program) -> void;
+    auto declareTypesAndFunctions(const ast::Program& program) -> void;
+    auto importAliases() -> void;
+    auto noteTopLevelValueNames(const ast::Program& program) -> void;
+    auto checkInOrder(const ast::Program& program) -> void;
+    auto decideCaptures() -> void;
+    auto settleTypes() -> void;
+    auto checkDefinitionShape(const ast::FunctionDef& def) -> void;
+    auto checkDefinitionHeader(DefinitionCheck& definition) -> void;
+    auto definedWithArity(const ast::FunctionDef& def, std::size_t arity) const -> bool;
+    auto isMakeTarget(const TypePtr& receiver) -> bool;
+    auto findContract(DefinitionCheck& definition) -> void;
+    auto findRequirement(DefinitionCheck& definition) -> void;
+    auto findClauseContracts(DefinitionCheck& definition) -> void;
+    auto compareClauseResults(DefinitionCheck& definition) -> void;
+    auto registerMakeFunction(DefinitionCheck& definition) -> void;
+    auto publishFreeFunction(DefinitionCheck& definition) -> void;
+    auto enterClause(DefinitionCheck& definition, ClauseCheck& body) -> void;
+    auto bindClauseParameters(DefinitionCheck& definition, ClauseCheck& body) -> void;
+    auto checkClauseBody(DefinitionCheck& definition, ClauseCheck& body) -> void;
+    auto checkClauseExits(DefinitionCheck& definition, ClauseCheck& body) -> void;
+    auto checkClauseReturns(DefinitionCheck& definition, ClauseCheck& body) -> void;
+    auto checkClauseResult(DefinitionCheck& definition, ClauseCheck& body) -> void;
+    auto recordClause(DefinitionCheck& definition, ClauseCheck& body) -> void;
+    auto checkClause(DefinitionCheck& definition, std::size_t ci) -> void;
     auto declaredParameterTypes(
         const ast::FunctionDef& def, const std::vector<const Signature*>& contracts)
         -> std::vector<std::vector<TypePtr>>;

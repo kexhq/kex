@@ -506,4 +506,14 @@ private:
     int m_savedDepth;
 };
 
+// Where a function is declared, as its signatures record it: the first
+// clause at the written name, each other at the clause. The provisional
+// signatures a caller checked before the definition binds to carry it too,
+// so tooling shows every call's declaration (kexhq/kex#1596).
+inline auto declarationSite(const ast::FunctionDef& def, const ast::FunctionClause& clause)
+    -> SourceLocation {
+    return &clause == &def.clauses.front() && def.nameLocation.line > 0 ? def.nameLocation
+                                                                        : clause.location;
+}
+
 } // namespace kex::semantic::detail

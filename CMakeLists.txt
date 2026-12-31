@@ -285,6 +285,9 @@ add_library(kex_lib
     src/semantic/typechecker_call_chosen.cxx
     src/semantic/typechecker_call_match.cxx
     src/semantic/typechecker_call_mismatch.cxx
+    src/semantic/typechecker_clause.cxx
+    src/semantic/typechecker_definition.cxx
+    src/semantic/typechecker_program.cxx
     src/semantic/typechecker_expr.cxx
     src/semantic/typechecker_infer_bindings.cxx
     src/semantic/typechecker_infer_collections.cxx
