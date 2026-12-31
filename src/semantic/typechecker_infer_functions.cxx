@@ -219,9 +219,7 @@ auto TypeChecker::inferKind(const ast::Expr& expr, const ast::Lambda& node) -> T
     auto resultType = resolve(bodyType);
     if (node.returnAnnotation) {
         auto declared = resolveTypeExpr(**node.returnAnnotation, genericVars);
-        if (!std::holds_alternative<UnknownType>(resultType->kind) &&
-            !std::holds_alternative<TypeVar>(resultType->kind) &&
-            !argMatchesParam(resultType, declared)) {
+        if (!isUndetermined(resultType) && !argMatchesParam(resultType, declared)) {
             typeMismatch(expr.location, declared, resultType);
         }
         resultType = declared;

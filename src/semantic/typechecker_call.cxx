@@ -94,7 +94,6 @@ auto TypeChecker::typeOfOpenReceiver(CallSite& site) -> std::optional<TypePtr> {
     if (site.isDotCall && !site.argTypes.empty()) {
         const auto receiver = resolve(site.argTypes.front());
         const auto* var = std::get_if<TypeVar>(&receiver->kind);
-        const auto* unknown = std::get_if<UnknownType>(&receiver->kind);
         // The letters of a generic `make Box<T>` too: its bodies are written for every `T`, and
         // `@item.pretty` failed at run time for a `Box<String>` (kexhq/kex#646).
         std::string makeLetter;
@@ -106,7 +105,7 @@ auto TypeChecker::typeOfOpenReceiver(CallSite& site) -> std::optional<TypePtr> {
             }
         }
         const bool rigid = var && (m_rigidVars.contains(var->id) || !makeLetter.empty());
-        const bool writtenAny = unknown && unknown->written;
+        const bool writtenAny = isAny(receiver);
         if (rigid || writtenAny) {
             const auto takesAny = [&](const Signature& signature) {
                 if (signature.params.empty()) {
@@ -116,8 +115,7 @@ auto TypeChecker::typeOfOpenReceiver(CallSite& site) -> std::optional<TypePtr> {
                 const auto* open = std::get_if<TypeVar>(&first->kind);
                 // A trait bound takes it too: Showable and Inspectable hold of every value
                 // (`"${a}"`, `a.inspected`). `Any` is Unknown.
-                return std::holds_alternative<UnknownType>(first->kind) ||
-                       std::holds_alternative<ConstrainedType>(first->kind) ||
+                return isUnknown(first) || std::holds_alternative<ConstrainedType>(first->kind) ||
                        (open && (isGenericLetter(*open) || (var && open->id == var->id)));
             };
             bool anyTakes = false;

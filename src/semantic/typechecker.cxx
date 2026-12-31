@@ -1012,8 +1012,7 @@ auto TypeChecker::traitOperatorResult(
 
 auto TypeChecker::unaryOperatorResult(const ast::Expr& expr, const TypePtr& operand) -> TypePtr {
     const std::string op = "-";
-    if (std::holds_alternative<TypeVar>(operand->kind) ||
-        std::holds_alternative<UnknownType>(operand->kind) ||
+    if (isUndetermined(operand) ||
         (std::holds_alternative<PrimitiveType>(operand->kind) && isNumericType(operand))) {
         return nullptr;
     }
@@ -1023,9 +1022,7 @@ auto TypeChecker::unaryOperatorResult(const ast::Expr& expr, const TypePtr& oper
             return false;
         }
         const auto receiver = resolve(signature.params.front());
-        return !std::holds_alternative<TypeVar>(receiver->kind) &&
-               !std::holds_alternative<UnknownType>(receiver->kind) &&
-               argMatchesParam(operand, receiver);
+        return !isUndetermined(receiver) && argMatchesParam(operand, receiver);
     };
     const auto decide = [&](const Signature& signature, const ImportedFunction* imported) {
         DecidedCall decided{CallKind::Operator, typeToString(operand), op};
@@ -1073,9 +1070,7 @@ auto TypeChecker::declaresOperatorFor(const TypePtr& type, const std::string& op
             return false;
         }
         const auto receiver = resolve(signature.params[0]);
-        return !std::holds_alternative<TypeVar>(receiver->kind) &&
-               !std::holds_alternative<UnknownType>(receiver->kind) &&
-               argMatchesParam(type, signature.params[0]);
+        return !isUndetermined(receiver) && argMatchesParam(type, signature.params[0]);
     };
     if (auto local = m_receiverSignatures.find(op); local != m_receiverSignatures.end()) {
         if (std::any_of(local->second.begin(), local->second.end(), owns)) {
@@ -1957,7 +1952,7 @@ auto TypeChecker::declaredPayload(const Constructor& info, std::size_t i) -> Typ
     m_currentModulePath = previousModule;
     m_declarationImports = std::move(previousImports);
     m_importScopeStack = std::move(previousScopes);
-    if (resolved && !std::holds_alternative<UnknownType>(resolved->kind)) {
+    if (resolved && !isUnknown(resolved)) {
         return resolved;
     }
     return payload;
@@ -6206,7 +6201,7 @@ auto TypeChecker::namesConstant(const ast::ConstructorPattern& pattern) -> bool 
         return true;
     }
     const auto bound = lookupVar(pattern.name);
-    return bound && !std::holds_alternative<UnknownType>(resolve(bound)->kind);
+    return bound && !isUnknown(resolve(bound));
 }
 
 auto TypeChecker::comparesConstant(const ast::Pattern& pattern) const -> bool {
@@ -7123,8 +7118,7 @@ auto TypeChecker::checkRecordDef(const ast::RecordDef& def) -> void {
         }
         auto declared = resolveTypeExpr(*field.type, generics);
         auto actual = resolve(inferExpr(**field.defaultValue));
-        if (!std::holds_alternative<UnknownType>(actual->kind) &&
-            !std::holds_alternative<TypeVar>(actual->kind) && !argMatchesParam(actual, declared) &&
+        if (!isUndetermined(actual) && !argMatchesParam(actual, declared) &&
             !literalCoercesTo(**field.defaultValue, declared)) {
             typeMismatch((*field.defaultValue)->location, declared, actual);
         }
@@ -7437,8 +7431,7 @@ auto TypeChecker::settleVoidResult(const ast::Expr& result) -> void {
         last(block->body);
     } else if (std::holds_alternative<ast::DotCall>(result.kind)) {
         const auto typed = m_typeMap.find(&result);
-        if (typed == m_typeMap.end() ||
-            std::holds_alternative<UnknownType>(resolve(typed->second)->kind)) {
+        if (typed == m_typeMap.end() || isUnknown(resolve(typed->second))) {
             m_typeMap[&result] = Type::voidType();
         }
     }
@@ -8779,7 +8772,7 @@ auto TypeChecker::zeroArgBindingResult(const std::string& name) -> TypePtr {
         }
         return false;
     };
-    if (containsOpenType(result) || mentionsTypeParameter(result)) {
+    if (leavesTypeOpen(result) || mentionsTypeParameter(result)) {
         return nullptr;
     }
     return result;
@@ -10304,9 +10297,7 @@ auto TypeChecker::inferredFailingResult(
     }
     // A value of a letter the signature writes (`xs: [A]`) is plain, whatever
     // the letter becomes.
-    const auto letter = typeVariableId(resolve(body));
-    const bool ofLetter = letter && m_rigidVars.contains(*letter);
-    if (isUndetermined(body) && !ofLetter) {
+    if (isUndetermined(body) && !isRigidLetter(resolve(body))) {
         return body;
     }
     const auto holder =
@@ -11357,8 +11348,7 @@ auto TypeChecker::boundTypeCall(const TypePtr& variable, const ast::DotCall& cal
                             return mine && mine->id == var->id;
                         });
                         if (own && wanted != actual && !anyType(actual, [](const TypePtr& part) {
-                                return std::holds_alternative<UnknownType>(part->kind) ||
-                                       std::holds_alternative<TypeVar>(part->kind);
+                                return isUndetermined(part);
                             })) {
                             unifyVar(var->id, actual);
                         }

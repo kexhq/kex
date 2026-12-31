@@ -542,12 +542,7 @@ auto TypeChecker::bindLetters(CallSite& site, const Signature& matched)
     // anything there.
     const auto hasHole = [&](const TypePtr& type) {
         return anyType(
-            resolvedThroughout(type),
-            [](const TypePtr& part) {
-                const auto* unknown = std::get_if<UnknownType>(&part->kind);
-                return std::holds_alternative<TypeVar>(part->kind) ||
-                       (unknown && !unknown->written);
-            },
+            resolvedThroughout(type), [](const TypePtr& part) { return isNotKnownYet(part); },
             NullType::Unknown);
     };
     bool insideFunction = false;
@@ -751,8 +746,7 @@ auto TypeChecker::applyLetters(
     // String, and so is `repeat("x", 3)`.
     if (isThisPlaceholder(type) && !kex::mangle::hasScope(site.name) && !site.argTypes.empty()) {
         auto receiver = resolve(site.argTypes.front());
-        if (!std::holds_alternative<UnknownType>(receiver->kind) &&
-            !std::holds_alternative<TypeVar>(receiver->kind)) {
+        if (!isUndetermined(receiver)) {
             // A number's `This` joins every number in a `This` slot.
             if (isNumericType(receiver)) {
                 for (std::size_t i = 1; i < site.argTypes.size() && i < matched.params.size();

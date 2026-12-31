@@ -401,8 +401,7 @@ auto TypeChecker::reportMismatch(CallSite& site) -> TypePtr {
     // The value a dot call goes through is an `Any` the program has not narrowed: that is the
     // mistake, not which overload it missed.
     if (argumentOff && site.isDotCall && offIndex == 0 && !site.argTypes.empty()) {
-        if (const auto* top = std::get_if<UnknownType>(&resolve(site.argTypes[0])->kind);
-            top && top->written) {
+        if (isAny(resolve(site.argTypes[0]))) {
             error(diag::Code::AnyNotNarrowed, site.loc, {{"name", sourceName(site.name)}});
             return Type::unknown();
         }

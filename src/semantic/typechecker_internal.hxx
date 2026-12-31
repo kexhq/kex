@@ -270,8 +270,7 @@ auto bindRecordTypeParams(
         // An open actual says nothing about the slot — `Box { items: [] }`
         // must stay `Box<Any>` rather than pinning A to the empty list's
         // placeholder variable.
-        if (std::holds_alternative<UnknownType>(actual->kind) ||
-            std::holds_alternative<TypeVar>(actual->kind)) {
+        if (isUndetermined(actual)) {
             return;
         }
         if (const auto [slot, fresh] = slots.try_emplace(var->id, actual); !fresh) {

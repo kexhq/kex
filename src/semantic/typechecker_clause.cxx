@@ -257,9 +257,7 @@ auto TypeChecker::bindClauseParameters(DefinitionCheck& definition, ClauseCheck&
         }
         if (param.defaultValue && *param.defaultValue) {
             auto actual = resolve(inferExpr(**param.defaultValue));
-            if (!std::holds_alternative<UnknownType>(actual->kind) &&
-                !std::holds_alternative<TypeVar>(actual->kind) &&
-                !argMatchesParam(actual, paramType) &&
+            if (!isUndetermined(actual) && !argMatchesParam(actual, paramType) &&
                 !literalCoercesTo(**param.defaultValue, paramType)) {
                 typeMismatch((*param.defaultValue)->location, paramType, actual);
             }
@@ -568,7 +566,7 @@ auto TypeChecker::checkClauseReturns(DefinitionCheck& definition, ClauseCheck& b
                 (declaredNamed && declaredNamed->name != kex::names::kResultType &&
                  !isTrait(declaredNamed->name));
             const bool resultActual = actualNamed && actualNamed->name == kex::names::kResultType;
-            const bool judged = !containsOpenType(actual) || (plainDeclared && shapedActual) ||
+            const bool judged = !leavesTypeOpen(actual) || (plainDeclared && shapedActual) ||
                                 (resultActual && shapedDeclared);
             if (returned != clause.body.back().get() && judged &&
                 !body.explainedExits.contains(returned) &&
@@ -600,12 +598,9 @@ auto TypeChecker::checkClauseResult(DefinitionCheck& definition, ClauseCheck& bo
         !clause.body.empty() && clause.body.back()) {
         settleVoidResult(*clause.body.back());
     }
-    if (body.effectiveReturnType &&
-        !std::holds_alternative<TypeVar>(body.effectiveReturnType->kind) &&
-        !std::holds_alternative<UnknownType>(body.effectiveReturnType->kind) &&
+    if (body.effectiveReturnType && !isUndetermined(body.effectiveReturnType) &&
         !deferIfPending(body.bodyType, body.effectiveReturnType, def.location) &&
-        !std::holds_alternative<UnknownType>(body.bodyType->kind) &&
-        !std::holds_alternative<TypeVar>(body.bodyType->kind) &&
+        !isNotKnownYet(body.bodyType) &&
         !argMatchesParam(body.bodyType, body.effectiveReturnType) &&
         !(!clause.body.empty() && body.explainedExits.contains(clause.body.back().get())) &&
         // `foul first() -> BookId = 1`: a literal result enters the distinct type it is declared to
@@ -718,8 +713,7 @@ auto TypeChecker::recordClause(DefinitionCheck& definition, ClauseCheck& body) -
     // A written letter (`-> A`) over a body whose type is not known is the contract still: Map's
     // `reduce` answers its accumulator's A.
     auto resultType = (body.effectiveReturnType &&
-                       (concrete(body.effectiveReturnType) ||
-                        std::holds_alternative<UnknownType>(resolve(body.bodyType)->kind)))
+                       (concrete(body.effectiveReturnType) || isUnknown(resolve(body.bodyType))))
                           ? body.effectiveReturnType
                           : resolve(body.bodyType);
     if (!body.effectiveReturnType && !clause.rescue && !body.clauseTries.empty() &&

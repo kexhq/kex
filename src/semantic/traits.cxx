@@ -92,8 +92,7 @@ auto sameParameters(const Signature& left, const Signature& right) -> bool {
     for (std::size_t i = 0; i < left.params.size(); ++i) {
         const auto& a = left.params[i];
         const auto& b = right.params[i];
-        if (a && b && std::holds_alternative<UnknownType>(a->kind) &&
-            std::holds_alternative<UnknownType>(b->kind)) {
+        if (a && b && isUnknown(a) && isUnknown(b)) {
             continue;
         }
         if (!typesEqual(a, b)) {
@@ -279,8 +278,7 @@ auto TraitRegistry::boundsHold(const NamedType& type, const TypeArgBounds& bound
             continue;
         }
         const auto& argument = type.typeArgs[index];
-        if (std::holds_alternative<TypeVar>(argument->kind) ||
-            std::holds_alternative<UnknownType>(argument->kind)) {
+        if (isUndetermined(argument)) {
             continue;
         }
         if (!satisfies(argument, bound)) {

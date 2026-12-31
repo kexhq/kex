@@ -139,7 +139,7 @@ auto Analyzer::displayBindingTypeOf(const ast::Pattern& pattern) const -> TypePt
 }
 
 auto Analyzer::displayTypeText(const TypePtr& type) const -> std::optional<std::string> {
-    if (!type || std::holds_alternative<UnknownType>(type->kind)) {
+    if (!type || isUnknown(type)) {
         return std::nullopt;
     }
     // Nested in a known shape, what inference left open is a `?`: an
@@ -150,8 +150,7 @@ auto Analyzer::displayTypeText(const TypePtr& type) const -> std::optional<std::
         if (!node) {
             return node;
         }
-        if (const auto* unknown = std::get_if<UnknownType>(&node->kind);
-            unknown && !unknown->written) {
+        if (isGap(node)) {
             return Type::named("?");
         }
         auto shown = mapTypeChildren(node, open);

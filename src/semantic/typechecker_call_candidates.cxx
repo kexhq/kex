@@ -680,8 +680,7 @@ auto TypeChecker::mergeCandidates(CallSite& site) -> std::optional<TypePtr> {
     // sufficiently substituted to validate without false positives.
     const bool hasConcreteReceiver = !site.argTypes.empty() && [&] {
         auto receiver = resolve(site.argTypes.front());
-        return !std::holds_alternative<TypeVar>(receiver->kind) &&
-               !std::holds_alternative<UnknownType>(receiver->kind);
+        return !isUndetermined(receiver);
     }();
     bool useLocalFunctions =
         site.hasLocalFunctions &&
@@ -966,8 +965,7 @@ auto TypeChecker::typeWithoutCandidates(CallSite& site) -> TypePtr {
     // invisible here. Uppercase names are namespaced CONSTRUCTORS, not functions.
     const bool concreteReceiver = !site.argTypes.empty() && [&] {
         const auto receiver = resolve(site.argTypes[0]);
-        return !std::holds_alternative<TypeVar>(receiver->kind) &&
-               !std::holds_alternative<UnknownType>(receiver->kind);
+        return !isUndetermined(receiver);
     }();
     if (site.isDotCall && concreteReceiver && !site.name.empty() &&
         !kex::mangle::hasScope(site.name) && !kex::startsUppercase(site.name)) {
@@ -1027,7 +1025,7 @@ auto TypeChecker::typeWithoutCandidates(CallSite& site) -> TypePtr {
         };
         const bool fieldMayExist =
             std::holds_alternative<TypeVar>(optional ? valueType->kind : site.argTypes[0]->kind) ||
-            (optional && std::holds_alternative<UnknownType>(valueType->kind)) || structural ||
+            (optional && isUnknown(valueType)) || structural ||
             (named &&
              !(isPrimitiveTypeName(named->name) || m_adtVariants.count(named->name) ||
                !named->variant.empty() || (findRecordFields(*named) != m_recordFields.end()) ||
