@@ -209,6 +209,8 @@ jobs:
   # display prints the shortest text that round-trips, so such a difference
   # reaches the golden files. Linux-only CI meant a macOS-passing spec could
   # still break on push (and vice versa), with nothing local able to catch it.
+  # macOS runs on main only: GitHub seldom has a Mac free, and the jobs waited
+  # on every pull request only to be cancelled unrun.
   # One native build per OS/architecture supplies all consumers in this run.
   # Consumers use `make -o build` to skip the phony CMake prerequisite.
   # One job per platform rather than a matrix: a job that needs a matrix waits
@@ -289,7 +291,7 @@ jobs:
   native-build-macos:
     name: native-build (macos-latest)
     needs: changes
-    if: needs.changes.outputs.extension-only != 'true'
+    if: github.event_name == 'push' && needs.changes.outputs.extension-only != 'true'
     runs-on: macos-latest
     steps: *native-build-steps
 
@@ -355,20 +357,20 @@ jobs:
   test-macos:
     name: test (macos-latest)
     needs: [changes, native-build-macos]
-    if: needs.changes.outputs.extension-only != 'true'
+    if: github.event_name == 'push' && needs.changes.outputs.extension-only != 'true'
     runs-on: macos-latest
     steps: *test-steps
 
   # Differential fuzzer (tools/fuzz.kex via `make fuzz-differential`): generates
   # correct-by-construction programs and fails on any walker/BEAM
-  # disagreement. PR-only: it is a probabilistic hunt, so it gates pull
-  # requests without also gating the post-merge record on main. Findings
-  # upload as artifacts, with their seed for local replay. Linux-only: the
-  # oracle compares the backends to each other rather than to golden files,
-  # so a second platform adds minutes, not signal.
+  # disagreement. On main too: two pull requests that each passed can still
+  # disagree once both are merged. Findings upload as artifacts, with their
+  # seed for local replay. Linux-only: the oracle compares the backends to each
+  # other rather than to golden files, so a second platform adds minutes, not
+  # signal.
   fuzz:
     needs: [changes, native-build-linux]
-    if: github.event_name == 'pull_request' && needs.changes.outputs.extension-only != 'true'
+    if: needs.changes.outputs.extension-only != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -884,3 +886,37 @@ jobs:
       # documented backend gap).
       - name: Spec suite via wasm (Node)
         run: make spec-wasm
+
+  # One verdict for the whole run, and the check the main ruleset requires.
+  # Required one by one, a job left off that list failed without stopping a
+  # merge (fuzz and format were), and a job skipped because the build it needs
+  # had failed counted as passed. Here a skipped job passes only where the
+  # changed files are the reason. A job added above belongs in `needs`.
+  #
+  # Not the macOS jobs nor `sanitize`, which run only after the merge.
+  all-checks:
+    name: all checks
+    needs:
+      [changes, extension, format, vim-runtime, native-build-linux, test-linux, fuzz, alpine, tey, wasm]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Every job passed, or had nothing to check
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: |
+          set -euo pipefail
+          bad=$(jq -r '
+            .changes.outputs as $changed
+            | to_entries[]
+            | (if .key == "extension" then $changed.vscode != "true"
+               elif .key == "vim-runtime" then $changed.vim != "true"
+               elif .key == "changes" then false
+               else $changed["extension-only"] == "true" end) as $maySkip
+            | select(.value.result != "success" and (.value.result != "skipped" or ($maySkip | not)))
+            | "\(.key): \(.value.result)"' <<< "${NEEDS}")
+          if [ -n "${bad}" ]; then
+            echo "::error::These jobs did not pass: ${bad//$'\n'/, }"
+            exit 1
+          fi
+          echo "Every job passed, or had nothing to check."
