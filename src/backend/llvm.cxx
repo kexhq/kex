@@ -98,14 +98,20 @@ public:
         }
         shapes(program);
         applies();
-        const auto main = symbol(program.main, 0);
-        m_functions += "\ndefine i32 @main(i32 %argc, ptr %argv) {\n"
-                       "  call void @kex_start()\n" +
-                       atomSetup() + "  %result = call tailcc " +
-                       Value{"", m_bareResults.at(main)}.type() + " " + main +
-                       "()\n"
-                       "  call void @kex_finish()\n"
-                       "  ret i32 0\n}\n";
+        const auto main = symbol(program.main, program.mainArity);
+        const bool takesArguments = program.mainArity == 1;
+        if (takesArguments) {
+            m_declarations.insert("i64 @kex_arguments(i32, ptr)");
+        }
+        m_functions +=
+            "\ndefine i32 @main(i32 %argc, ptr %argv) {\n"
+            "  call void @kex_start()\n" +
+            atomSetup() +
+            (takesArguments ? "  %args = call i64 @kex_arguments(i32 %argc, ptr %argv)\n" : "") +
+            "  %result = call tailcc " + Value{"", m_bareResults.at(main)}.type() + " " + main +
+            (takesArguments ? "(i64 %args)\n" : "()\n") +
+            "  call void @kex_finish()\n"
+            "  ret i32 0\n}\n";
     }
 
     auto text() const -> std::string {

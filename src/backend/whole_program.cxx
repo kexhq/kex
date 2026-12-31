@@ -91,9 +91,10 @@ public:
         }
     }
 
-    auto run(const std::string& entry) -> WholeProgram {
+    auto run(const std::string& entry, int mainArity) -> WholeProgram {
         WholeProgram program;
-        program.main = reach(entry, "main", 0);
+        program.main = reach(entry, "main", mainArity);
+        program.mainArity = mainArity;
         while (const auto next = nextFunction()) {
             const auto& [module, function] = *next;
             auto copy = cloneFunction(*function);
@@ -441,10 +442,7 @@ auto gather(
     if (modules.empty() || !modules.front().hasMain) {
         unsupported("a program without `main`", backend.name());
     }
-    if (modules.front().mainArity != 0) {
-        unsupported("a `main` that takes arguments", backend.name());
-    }
-    return Gatherer(modules, library, backend).run(modules.front().name);
+    return Gatherer(modules, library, backend).run(modules.front().name, modules.front().mainArity);
 }
 
 } // namespace kex::backend
