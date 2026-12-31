@@ -86,8 +86,8 @@ with `--allow-mocks`. A stand-in the program writes for itself is not a
 There is deliberately no `Mock.System`. Faking the reported OS only exercises a
 program's branching, not the platform behaviour behind it: the file semantics,
 path rules and process handling that actually differ are unaffected by the
-atom. Testing those means running on the platform, which CI does across macOS,
-Ubuntu and Alpine.
+atom. Testing those means running on the platform, which CI does on Ubuntu and
+Alpine, and the release workflow on macOS.
 
 ## Knowing it is a spec: `KEX_TEST`
 
