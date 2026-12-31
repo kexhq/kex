@@ -262,26 +262,28 @@ auto Lowering::traitFunctionEntries(
 auto Lowering::valueShapes(const std::string& moduleName, const std::vector<FunDef>& functions)
     const -> std::vector<ValueShape> {
     std::vector<ValueShape> shapes;
-    const auto own = [&](const std::string& type,
-                         const std::string& name) -> std::optional<ValueShape::Function> {
-        const auto found = makeFunctionPaths.find({type, name});
-        if (found == makeFunctionPaths.end()) {
-            return std::nullopt;
-        }
-        ValueShape::Function function{mangleReceiverImplementation(name, type), {}};
+    std::set<std::string> emitted;
+    for (const auto& function : functions) {
+        emitted.insert(function.name);
+    }
+    std::map<std::string, std::map<std::string, ValueShape::Function>> byType;
+    for (const auto& [declared, paths] : makeFunctionPaths) {
+        const auto& [type, name] = declared;
         // The only one of its name in a module has the name itself.
-        if (std::ranges::none_of(
-                functions, [&](const FunDef& each) { return each.name == function.name; })) {
-            function.name = name;
-        }
-        for (const auto& path : found->second) {
+        const auto own = mangleReceiverImplementation(name, type);
+        ValueShape::Function function{emitted.contains(own) ? own : name, {}};
+        for (const auto& path : paths) {
             function.modules.push_back(path.empty() ? moduleName : names::moduleAtom(path));
         }
-        return function;
-    };
+        // A trait's default is emitted in the unit's own module.
+        if (!paths.contains("")) {
+            function.modules.push_back(moduleName);
+        }
+        byType[type].emplace(name, std::move(function));
+    }
     const auto add = [&](const std::string& type, ValueShape shape) {
-        shape.showValue = own(type, names::kShowValueFunction);
-        shape.compare = own(type, names::kCompareFunction);
+        shape.owner = type;
+        shape.functions = byType[type];
         shapes.push_back(std::move(shape));
     };
     for (const auto& [record, layout] : recordLayouts) {
@@ -290,15 +292,15 @@ auto Lowering::valueShapes(const std::string& moduleName, const std::vector<FunD
             fields.push_back(field.name);
         }
         const auto arity = static_cast<int>(fields.size());
-        add(record, {record, arity, record, record, std::move(fields), {}, {}});
+        add(record, {record, arity, record, record, {}, std::move(fields), {}});
     }
     for (const auto& constructor : declaredConstructors) {
         add(constructor.type, {constructor.tag,
                                constructor.arity,
                                constructor.typeName,
                                constructor.name,
-                               std::nullopt,
                                {},
+                               std::nullopt,
                                {}});
     }
     return shapes;
