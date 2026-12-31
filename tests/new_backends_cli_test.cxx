@@ -815,6 +815,49 @@ end
             defines(kex::backend::Kind::Native, both, onlyNative);
         });
 
+        it("build an executable, or run it, with --platform native", []() {
+            if (!has("clang")) {
+                return;
+            }
+            const Folder out;
+            const auto file = out.write("say.kex", "main do\n  IO.printLine([1, 2])\nend\n");
+            const auto built = run(kKex + "-c -P native -o " + out.path.string() + " " + file);
+            assertEqual(built.status, 0, built.output);
+            const auto ran = run((out.path / "say").string());
+            assertEqual(ran.output, std::string("[1, 2]\n"), "the executable");
+            assertFalse(std::filesystem::exists(out.path / "say.ll"), "left the LLVM IR");
+            for (const std::string flags : {"-r -P native", "--platform native"}) {
+                const auto direct = run(kKex + flags + " " + file);
+                assertEqual(direct.output, std::string("[1, 2]\n"), flags);
+                assertEqual(direct.status, 0, flags);
+            }
+            const auto failing = out.write("fail.kex", "main do\n  IO.printLine(1 / 0)\nend\n");
+            assertEqual(run(kKex + "-r -P native " + failing).status, 1, "a failure's status");
+            const auto without =
+                run("KEX_CLANG=/nowhere/clang " + kKex + "-c -P native -o " + out.path.string() +
+                    " " + file);
+            assertEqual(without.status, 1, "without clang");
+            assertTrue(without.output.find("KEX_CLANG") != std::string::npos, without.output);
+        });
+
+        it("say what is wrong with a --platform", []() {
+            const Folder out;
+            const auto file = out.write("say.kex", "main do\n  IO.printLine(1)\nend\n");
+            const auto says = [&](const std::string& flags, const std::string& message) {
+                const auto ran = run(kKex + flags + " " + file);
+                assertEqual(ran.status, 2, flags + ": " + ran.output);
+                assertTrue(ran.output.find(message) != std::string::npos, ran.output);
+            };
+            says("-c -P windows", "no platform is called `windows`");
+            says("-R -P native", "interpreter");
+            says("-C -P native", "use it with -c or -r");
+            says("-r -P browser", "compile it with -c");
+            const auto module = run(kKex + "-c -P browser -o " + out.path.string() + " " + file);
+            assertEqual(module.status, 0, module.output);
+            assertTrue(std::filesystem::exists(out.path / "say.mjs"), "no say.mjs");
+            assertEqual(run(kKex + "-P beam " + file).output, std::string("1\n"), "-P beam");
+        });
+
         it("refuse what they cannot compile, and write nothing", []() {
             refuses("main do\n  IO.printLine(1.5 ^ 2.0)\nend\n", "", "KEXEB-0041");
             refuses("main do\n  IO.printLine(\"abc\".upperCase)\nend\n", "", "upperCase");

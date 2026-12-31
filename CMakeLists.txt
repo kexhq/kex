@@ -662,6 +662,7 @@ set(KEX_DRIVER_SOURCES
     src/driver/toolchain.cxx
     src/driver/prelude_build.cxx
     src/driver/compile.cxx
+    src/driver/native_build.cxx
     src/driver/program_support.cxx
     src/driver/build_passes.cxx
     src/driver/stdlib_interfaces.cxx)
