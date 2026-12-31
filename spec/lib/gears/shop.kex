@@ -1,0 +1,12 @@
+module Gears.Shop
+
+using Gears.Parts
+
+let shown(wheel: Wheel) -> String = "wheel of ${wheel.teeth}"
+let shown(move: Move) -> String = "move ${move}"
+let shown(problem: MessageError) -> String = "problem ${problem}"
+let shown(moves: [Move]) -> String = "${moves.count} moves"
+let shown(count: Integer) -> String = "count ${count}"
+
+let everything -> [String]
+  = [shown(Wheel { teeth: 8 }), shown(Turn), shown(Slide(2)), shown(Jammed), shown([Turn, Slide(1)]), shown(5)]

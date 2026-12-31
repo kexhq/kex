@@ -16,7 +16,7 @@ using beam::TermPtr;
 
 constexpr int kMagic = 0x4b584852; // "KXHR"
 // Bump with any change to the shape below.
-constexpr int kVersion = 20;
+constexpr int kVersion = 21;
 // How many parts the saved tuple has, the four of its header included.
 constexpr std::size_t kParts = 19;
 
@@ -214,7 +214,8 @@ auto encodeValueTest(const semantic::ValueTest& test) -> TermPtr {
         {Term::integer(static_cast<int64_t>(test.kind)), Term::binary(test.name),
          Term::binary(test.label), Term::integer(static_cast<int64_t>(test.bits)),
          Term::integer(static_cast<int64_t>(test.isSigned)),
-         Term::integer(static_cast<int64_t>(test.inModule)), Term::integer(test.arity),
+         Term::integer(static_cast<int64_t>(test.inModule)),
+         Term::integer(static_cast<int64_t>(test.settled)), Term::integer(test.arity),
          Term::list(std::move(fields)), Term::list(std::move(members))});
 }
 
@@ -227,6 +228,7 @@ auto decodeValueTest(SaxReader& sax) -> semantic::ValueTestPtr {
     test.bits = static_cast<int>(sax.readInt());
     test.isSigned = sax.readInt() != 0;
     test.inModule = sax.readInt() != 0;
+    test.settled = sax.readInt() != 0;
     test.arity = sax.readInt();
     const auto fields = sax.beginList();
     for (size_t i = 0; i < fields; ++i) {

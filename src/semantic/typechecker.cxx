@@ -8238,7 +8238,11 @@ auto TypeChecker::valueTestOf(const ast::TypeExpr& type) const -> ValueTestPtr {
             },
         .isTrait = [this](const TypePtr& asked) { return !declaredTraitOf(asked).empty(); },
         .inModule =
-            [this](const std::string& name) { return m_moduleTypeIdentities.contains(name); }};
+            [this](const std::string& name) { return m_moduleTypeIdentities.contains(name); },
+        .settled =
+            [this](const std::string& name) {
+                return m_moduleTypeIdentities.contains(name) || !hasErrors(*m_diagnostics);
+            }};
     return m_valueTests.emplace(&type, makeValueTest(written->second, checker)).first->second;
 }
 
@@ -11668,10 +11672,6 @@ auto TypeChecker::typeMismatch(SourceLocation loc, const TypePtr& expected, cons
     }
     error(diag::Code::TypeMismatch, loc, std::move(args));
 }
-
-} // namespace kex::semantic
-
-namespace kex::semantic {
 
 auto TypeChecker::constantType(const std::string& name) const -> TypePtr {
     // A constant of a module is a bare name inside it and under a `using` of

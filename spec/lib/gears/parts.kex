@@ -1,0 +1,10 @@
+module Gears.Parts
+
+record Wheel do
+  teeth : Integer
+end
+
+type Move = Turn | Slide(Integer)
+
+# Named like a type of the prelude, which is another one.
+type MessageError = Jammed | Slipped

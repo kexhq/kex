@@ -49,6 +49,10 @@ struct ValueTest {
     std::string label;
     // Named: a module declares the type, so its values carry its identity.
     bool inModule = false;
+    // Named: whether `name` is surely the type's identity. A module that
+    // compile-time code loads is checked apart from those it uses, and a type
+    // of theirs is then named as written.
+    bool settled = true;
     int bits = 0;
     bool isSigned = false;
     std::int64_t arity = 0;

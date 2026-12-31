@@ -6,6 +6,7 @@
 #include "backend_table.hxx"
 #include "module_info.hxx"
 #include "typechecker.hxx"
+#include <algorithm>
 #include <functional>
 #include <optional>
 #include <map>
@@ -50,6 +51,11 @@ struct Diagnostic {
     std::string label = {};
     std::vector<DiagnosticLabel> labels = {};
 };
+
+inline auto hasErrors(const std::vector<Diagnostic>& diagnostics) -> bool {
+    return std::ranges::any_of(
+        diagnostics, [](const Diagnostic& each) { return each.level == Diagnostic::Level::Error; });
+}
 
 // A check that failed, thrown where the caller reports problems as an
 // exception (the REPL). what() is the first message; the diagnostics keep

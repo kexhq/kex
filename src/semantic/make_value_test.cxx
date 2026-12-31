@@ -77,7 +77,8 @@ auto testOf(
                 return made(
                     {.kind = ValueTestKind::Named,
                      .name = kind.name,
-                     .inModule = checker.inModule(kind.name)});
+                     .inModule = checker.inModule(kind.name),
+                     .settled = checker.settled(kind.name)});
             } else if constexpr (std::is_same_v<T, ListType>) {
                 return all(ValueTestKind::List, {kind.element});
             } else if constexpr (std::is_same_v<T, MapType>) {
