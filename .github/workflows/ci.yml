@@ -203,21 +203,27 @@ jobs:
       - name: Vim
         run: vim -es -u NONE -N -c 'source editors/vim/test/run.vim' < /dev/null
 
-  # Linux only: GitHub seldom has a Mac free, and the macOS jobs that used to
-  # run here were cancelled unrun. macOS is tested on a developer's Mac and by
-  # release.yml, which runs the unit tests and the specs there. The two do
-  # disagree: libm need not round every operation the same (cbrt differs in
-  # the last bit), and float display shows it.
-  # One native build supplies all consumers in this run; they use
-  # `make -o build` to skip the phony CMake prerequisite. The job names are
-  # the ones the main ruleset knows.
+  # Both platforms, because they genuinely disagree. libm is only required to
+  # correctly round some operations (sqrt, the arithmetic operators); for the
+  # rest — cbrt among them — macOS and glibc differ in the last bit, and float
+  # display prints the shortest text that round-trips, so such a difference
+  # reaches the golden files. Linux-only CI meant a macOS-passing spec could
+  # still break on push (and vice versa), with nothing local able to catch it.
+  # macOS runs on main only: GitHub seldom has a Mac free, and the jobs waited
+  # on every pull request only to be cancelled unrun.
+  # One native build per OS/architecture supplies all consumers in this run.
+  # Consumers use `make -o build` to skip the phony CMake prerequisite.
+  # One job per platform rather than a matrix: a job that needs a matrix waits
+  # for every leg of it, so the Linux jobs below sat idle until the macOS
+  # build (often queued for minutes first) had finished too. Both jobs run the
+  # same steps (the anchor below) and keep the names the matrix gave them.
   native-build-linux:
     name: native-build (ubuntu-latest)
     needs: changes
     if: needs.changes.outputs.extension-only != 'true'
     runs-on: ubuntu-latest
 
-    steps:
+    steps: &native-build-steps
       - uses: actions/checkout@v7
 
       # Ubuntu 24.04's erlang-base is OTP 25, and Kex needs OTP 27+
@@ -225,16 +231,29 @@ jobs:
       # the floor on purpose: runtime beams load on the OTP that compiled
       # them and newer, so the artifacts run on any supported OTP.
       - uses: erlef/setup-beam@54075bcc5e249e4758d363f27d099f55d843f124 # v1.24.1
+        if: runner.os == 'Linux'
         with:
           otp-version: "27"
 
-      - name: Install dependencies
+      - name: Install dependencies (Linux)
+        if: runner.os == 'Linux'
         run: |
           # packages.microsoft.com refuses the runners (403, "no longer signed"),
           # which fails the whole update; nothing here comes from it.
           { grep -rl packages.microsoft.com /etc/apt/sources.list.d || true; } | xargs -r sudo rm -f
           sudo apt-get update
           sudo apt-get install -y cmake libgmp-dev libpcre2-dev libreadline-dev libboost-context-dev
+
+      # cmake ships with the macOS runner image. PCRE2 is explicit because,
+      # unlike on the Linux image, it is not preinstalled.
+      #
+      # Unversioned erlang, matching release.yml: Kex targets current OTP and
+      # does not support back-loading its runtime beams into an older one.
+      # kex diagnoses that mismatch at startup (the runtime-version guard in
+      # main.cxx) instead of CI compiling down to an ancient floor for it.
+      - name: Install dependencies (macOS)
+        if: runner.os == 'macOS'
+        run: brew install gmp pcre2 boost erlang readline
 
       # KEX_BOOST_STATIC matches release.yml: the released archives link
       # Boost.Context statically (see CMakeLists.txt), and a static link that
@@ -269,12 +288,21 @@ jobs:
           if-no-files-found: error
           retention-days: 1
 
+  native-build-macos:
+    name: native-build (macos-latest)
+    needs: changes
+    if: github.event_name == 'push' && needs.changes.outputs.extension-only != 'true'
+    runs-on: macos-latest
+    steps: *native-build-steps
+
+  # Split per platform for the same reason as native-build: each waits only
+  # for its own platform's compiler.
   test-linux:
     name: test (ubuntu-latest)
     needs: [changes, native-build-linux]
     if: needs.changes.outputs.extension-only != 'true'
     runs-on: ubuntu-latest
-    steps:
+    steps: &test-steps
       - uses: actions/checkout@v7
       - uses: ./.github/actions/restore-native
 
@@ -325,6 +353,13 @@ jobs:
       # ones, apart from spec/source_interfaces.known (kexhq/kex#1586).
       - name: Source-read interface parity
         run: make -o build spec-source-interfaces
+
+  test-macos:
+    name: test (macos-latest)
+    needs: [changes, native-build-macos]
+    if: github.event_name == 'push' && needs.changes.outputs.extension-only != 'true'
+    runs-on: macos-latest
+    steps: *test-steps
 
   # Differential fuzzer (tools/fuzz.kex via `make fuzz-differential`): generates
   # correct-by-construction programs and fails on any walker/BEAM
@@ -858,7 +893,7 @@ jobs:
   # had failed counted as passed. Here a skipped job passes only where the
   # changed files are the reason. A job added above belongs in `needs`.
   #
-  # Not `sanitize`, which runs only after the merge.
+  # Not the macOS jobs nor `sanitize`, which run only after the merge.
   all-checks:
     name: all checks
     needs:
