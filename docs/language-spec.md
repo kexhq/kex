@@ -3072,8 +3072,8 @@ eight, by default).
 A build keeps what it can for the next one in `$KEX_CACHE` (else
 `$XDG_CACHE_HOME/kex`, else `~/.cache/kex`; `KEX_CACHE=off` turns it off):
 each module's `.beam` by its Core Erlang, template scans, what compile-time
-evaluation decided (see compiled-eval.md), and, for running a file, the whole
-build by its entry. When every file that build read is as it was, `kex
+evaluation decided (see compiled-eval.md), the compiled runtime of native
+programs, and, for running a file, the whole build by its entry. When every file that build read is as it was, `kex
 file.kex` starts it straight away (`Cached build of file.kex`); any one
 changed, added where a module could come from, or a compile-time evaluation
 that read the environment, files or the clock, and it builds as usual.

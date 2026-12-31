@@ -11,6 +11,7 @@
 #include <set>
 #include <sstream>
 #include <string>
+#include <vector>
 #include <sys/wait.h>
 #include <unistd.h>
 #include <utility>
@@ -80,6 +81,24 @@ auto throughJavaScript(const std::string& file) -> Ran {
     return run("node " + (out.path / (stem(file) + ".mjs")).string());
 }
 
+const std::string kClang = "clang -O1 -std=c++20 -Wall -Wextra -Werror -Wno-override-module ";
+
+struct Runtime {
+    Ran ran;
+    std::string object;
+};
+
+// The native runtime, compiled once: each program is given the same one.
+auto compiledRuntime(const std::string& source) -> const Runtime& {
+    static const Folder folder;
+    static const Runtime runtime = [&] {
+        const auto object = (folder.path / "kex_runtime.o").string();
+        return Runtime{
+            run(kClang + "-I\"" KEX_GMP_INCLUDE "\" -c " + source + " -o " + object), object};
+    }();
+    return runtime;
+}
+
 auto throughLlvm(const std::string& file) -> Ran {
     const Folder out;
     const auto emitted = run(kKex + "--emit-llvm -o " + out.path.string() + " " + file);
@@ -87,11 +106,13 @@ auto throughLlvm(const std::string& file) -> Ran {
         return emitted;
     }
     const auto folder = out.path.string();
+    const auto& runtime = compiledRuntime(folder + "/kex_runtime.cxx");
+    if (runtime.ran.status != 0) {
+        return runtime.ran;
+    }
     const auto built =
-        run("clang -O1 -std=c++20 -Wall -Wextra -Werror -Wno-override-module -I\"" KEX_GMP_INCLUDE
-            "\" " +
-            folder + "/" + stem(file) + ".ll " + folder +
-            "/kex_runtime.cxx \"" KEX_GMP_LIB "\" -lm -o " + folder + "/program");
+        run(kClang + folder + "/" + stem(file) + ".ll " + runtime.object +
+            " \"" KEX_GMP_LIB "\" -lm -o " + folder + "/program");
     return built.status == 0 ? run(folder + "/program") : built;
 }
 
@@ -1929,6 +1950,39 @@ end
                     " " + file);
             assertEqual(without.status, 1, "without clang");
             assertTrue(without.output.find("KEX_CLANG") != std::string::npos, without.output);
+        });
+
+        it("compile the native runtime once for all programs", []() {
+            if (!has("clang")) {
+                return;
+            }
+            const Folder out;
+            const auto cache = out.path / "cache";
+            const auto entries = [&] {
+                std::vector<std::filesystem::path> found;
+                for (const auto& entry :
+                     std::filesystem::directory_iterator(cache / "native-runtime")) {
+                    found.push_back(entry.path());
+                }
+                return found;
+            };
+            const auto builds = [&](const std::string& name, const std::string& setting) {
+                const auto file =
+                    out.write(name + ".kex", "main do\n  IO.printLine(\"" + name + "\")\nend\n");
+                const auto built =
+                    run("KEX_CACHE=" + setting + " " + kKex + "-q -c -P native -o " +
+                        out.path.string() + " " + file);
+                assertEqual(built.status, 0, built.output);
+                assertEqual(run((out.path / name).string()).output, name + "\n", name);
+            };
+            builds("first", cache.string());
+            const auto kept = entries();
+            assertEqual(kept.size(), std::size_t{1}, "after the first");
+            const auto written = std::filesystem::last_write_time(kept.front());
+            builds("second", cache.string());
+            assertTrue(entries() == kept, "the second made another");
+            assertTrue(std::filesystem::last_write_time(kept.front()) == written, "compiled again");
+            builds("third", "off");
         });
 
         it("give main its arguments and the environment", []() {
