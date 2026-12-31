@@ -9,6 +9,7 @@
 // tail position never grows the stack, whatever its arguments are.
 #include "emitting.hxx"
 
+#include "../common/utf8.hxx"
 #include "../ir/clone.hxx"
 #include "../ir/walk.hxx"
 #include "generated_runtimes.hxx"
@@ -325,7 +326,8 @@ private:
             case LitKind::None: return {atom("None")};
             case LitKind::Atom: return {atom(l.text)};
             case LitKind::Float: return bareFloat(l.text);
-            case LitKind::Char: unsupported("a Char", kTarget);
+            case LitKind::Char:
+                return {runtime("kex_char", {std::to_string(utf8::codepointOf(l.text))})};
             case LitKind::EmptyMap: return {atom("#{}")};
         }
         return {"0"};
@@ -479,7 +481,8 @@ private:
                 return;
             case PatKind::List: {
                 if (pattern.ofString) {
-                    unsupported("a pattern that takes a String apart", kTarget);
+                    takeString(pattern, subject, next);
+                    return;
                 }
                 auto rest = subject;
                 for (const auto& element : pattern.args) {
@@ -494,6 +497,20 @@ private:
                 }
                 return;
             }
+        }
+    }
+
+    // The first characters of a String, and what follows them.
+    auto takeString(const Pattern& pattern, const std::string& string, const std::string& next)
+        -> void {
+        const auto count = std::to_string(pattern.args.size());
+        require(
+            test(pattern.rest ? "kex_has_characters" : "kex_is_characters", {string, count}), next);
+        for (std::size_t i = 0; i < pattern.args.size(); i++) {
+            take(*pattern.args[i], {runtime("kex_char_at", {string, std::to_string(i)})}, next);
+        }
+        if (pattern.rest) {
+            take(*pattern.rest, {runtime("kex_after_characters", {string, count})}, next);
         }
     }
 

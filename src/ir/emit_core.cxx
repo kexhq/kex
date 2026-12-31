@@ -240,12 +240,6 @@ auto collectConsumed(const ExprPtr& e, bool consumed, std::set<const void*>& out
         e->node);
 }
 
-// The codepoint of a Char literal's text.
-auto charCodepoint(const std::string& text) -> unsigned {
-    const auto codepoints = utf8::decode(text);
-    return codepoints.empty() ? 0u : static_cast<unsigned>(codepoints.front());
-}
-
 // The pairs of a `maps:from_list` call whose keys are distinct literals, as a
 // map literal lowers: Core writes those as its own map, which erlc folds into
 // one literal when the values are constant too. Null for any other call.
@@ -633,7 +627,7 @@ struct Emitter {
             // A Char is a tagged tuple {'Char', Codepoint} — a bare integer
             // is indistinguishable from Int (display, dispatch, [Char] vs
             // [Int]). Works in both expression and pattern position.
-            case LitKind::Char: return "{'Char'," + std::to_string(charCodepoint(l.text)) + "}";
+            case LitKind::Char: return "{'Char'," + std::to_string(utf8::codepointOf(l.text)) + "}";
             case LitKind::String: return erlBinary(l.text);
             case LitKind::Bool: return l.boolValue ? "'true'" : "'false'";
             case LitKind::None: return "'None'";
@@ -1238,7 +1232,7 @@ struct Emitter {
         for (const auto& element : p.args) {
             std::string value;
             if (element->kind == PatKind::Lit) {
-                value = std::to_string(charCodepoint(element->litText));
+                value = std::to_string(utf8::codepointOf(element->litText));
             } else {
                 value = uniq("_Cp");
                 if (element->kind == PatKind::Var) {

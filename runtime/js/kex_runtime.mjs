@@ -6,6 +6,7 @@
 //   Float              a Float, always finite; where the emitted code knows that
 //                      it has one, a bare number
 //   String             a string
+//   Char               a Tagged of its code point, one for each
 //   Bool               true, false
 //   None, an atom, a constructor without fields, ()    an interned Atom
 //   a record, a constructor with fields                a Tagged
@@ -65,6 +66,19 @@ export function atom(name) {
 export const nil = atom("[]");
 export const emptyMap = atom("#{}");
 const voidValue = atom("Kex.Unit");
+
+/** @type {Map<number, Tagged>} */
+const chars = new Map();
+
+/** The Char of a code point, always the same one. @param {number} codePoint @returns {Tagged} */
+export function char(codePoint) {
+  let found = chars.get(codePoint);
+  if (found === undefined) {
+    found = new Tagged("Char", [codePoint]);
+    chars.set(codePoint, found);
+  }
+  return found;
+}
 
 // ── Failures ────────────────────────────────────────────────────────────────
 
@@ -128,6 +142,12 @@ export const isAnyTuple = (value) => value instanceof Tagged || Array.isArray(va
 /** @param {Value} value @param {number} count */
 export const takesArguments = (value, count) =>
   typeof value === "function" && value.length === count;
+
+/** @param {Value} value */
+const isChar = (value) => value instanceof Tagged && value.tag === "Char";
+
+/** A Char's text. @param {Tagged} value @returns {string} */
+const charText = (value) => String.fromCodePoint(value.fields[0]);
 
 /** The tag is counted. @param {Tagged | Value[]} value */
 export const tupleSize = (value) =>
@@ -300,7 +320,6 @@ export const math_sin = (value) => math("sin", Math.sin, value);
 export const math_cos = (value) => math("cos", Math.cos, value);
 
 // intrinsic number.floor/1
-// intrinsic number.floor/1
 export const number_floor = (value) =>
   isInteger(value) ? value : integerFrom(Math.floor(floatValue(value)));
 
@@ -366,13 +385,14 @@ export const sameNumber = (a, b) => equal(a, b, true);
 export const otherNumber = (a, b) => !equal(a, b, true);
 
 /**
- * Of numbers or Strings, below zero where `a` comes first, zero where they are
+ * Of numbers, Strings or Chars, below zero where `a` comes first, zero where they are
  * the same, exactly:
  * JavaScript rounds no BigInt to compare it with a number.
  */
 function compare(a, b) {
   if (typeof a === "string" && typeof b === "string") return compareText(a, b);
-  if (!isNumber(a) || !isNumber(b)) return fail("only numbers and Strings can be ordered with `<` yet");
+  if (isChar(a) && isChar(b)) return a.fields[0] - b.fields[0];
+  if (!isNumber(a) || !isNumber(b)) return fail("only numbers, Strings and Chars can be ordered with `<` yet");
   const left = a instanceof Float ? a.value : a;
   const right = b instanceof Float ? b.value : b;
   return left < right ? -1 : left > right ? 1 : 0;
@@ -401,7 +421,7 @@ const noOrder = () => fail("values of these types cannot be compared yet");
 
 /** Whether only the runtime of the library knows how to compare it. */
 const isForeign = (value) =>
-  value instanceof Tagged && value.tag !== "Range" && !results.has(value.tag) && !shapeOf(value);
+  value instanceof Tagged && value.tag !== "Range" && !isChar(value) && !results.has(value.tag) && !shapeOf(value);
 
 /** An atom is before a value with fields, as Empty is before Node(1). */
 const kindOrder = (value) => (isAtom(value) ? 1 : isAnyTuple(value) ? 2 : fail("values of these types have no order"));
@@ -414,7 +434,9 @@ const kindOrder = (value) => (isAtom(value) ? 1 : isAnyTuple(value) ? 2 : fail("
 function order(a, b) {
   for (;;) {
     if (a === b) return 0;
-    if ((isNumber(a) && isNumber(b)) || (typeof a === "string" && typeof b === "string")) return compare(a, b);
+    if ((isNumber(a) && isNumber(b)) || (typeof a === "string" && typeof b === "string") || (isChar(a) && isChar(b))) {
+      return compare(a, b);
+    }
     const own = ownOrder(a, b);
     if (own !== undefined) return own;
     if (isForeign(a) || isForeign(b)) return noOrder();
@@ -504,13 +526,16 @@ function shapeOf(value) {
 
 const escapes = new Map([
   ["\\", "\\\\"], ["\n", "\\n"], ["\r", "\\r"], ["\t", "\\t"], ["\x1b", "\\e"], ["\0", "\\0"],
-  ['"', '\\"'], ["${", "\\${"],
+  ['"', '\\"'], ["'", "\\'"], ["${", "\\${"],
 ]);
 
+/** Text with what `special` finds in it as a literal writes it. */
+const escaped = (text, special) =>
+  text.replace(special, (found) => escapes.get(found) ??
+    `\\x${found.charCodeAt(0).toString(16).toUpperCase().padStart(2, "0")}`);
+
 /** Text as a String literal writes it. @param {string} text */
-const quoted = (text) =>
-  `"${text.replace(/\$\{|["\\\x00-\x1f\x7f]/g, (found) => escapes.get(found) ??
-    `\\x${found.charCodeAt(0).toString(16).toUpperCase().padStart(2, "0")}`)}"`;
+const quoted = (text) => `"${escaped(text, /\$\{|["\\\x00-\x1f\x7f]/g)}"`;
 
 /** An atom as it is written: `:name`, or `:"two words"`. @param {string} name */
 const atomLiteral = (name) =>
@@ -542,6 +567,7 @@ export function inspect(value) {
   if (value === nil) return "[]";
   if (value === emptyMap) return "{}";
   if (value === voidValue) return "()";
+  if (isChar(value)) return `'${escaped(charText(value), /['\\\x00-\x1f\x7f]/g)}'`;
   if (value instanceof Cons) {
     const elements = [];
     for (let rest = value; rest instanceof Cons; rest = rest.tail) elements.push(rest.head);
@@ -558,7 +584,7 @@ export function inspect(value) {
   if (!(value instanceof Tagged)) return show(value);
   if (value.tag === "Range") {
     const [first, last] = value.fields;
-    const range = `${show(first)}..${show(last)}`;
+    const range = `${inspect(first)}..${inspect(last)}`;
     return value.fields.length === 3 ? `(${range}).by(${show(value.fields[2])})` : range;
   }
   if (results.has(value.tag)) return `${value.tag}(${inspectAll(value.fields)})`;
@@ -573,6 +599,7 @@ export function show(value) {
   if (typeof value === "string") return value;
   if (isInteger(value) || typeof value === "boolean") return String(value);
   if (value instanceof Float) return floatText(value.value);
+  if (isChar(value)) return charText(value);
   return inspect(value);
 }
 
@@ -601,6 +628,7 @@ export function kex_kind(value) {
   if (value === voidValue) return atom("other");
   if (value === emptyMap) return atom("map");
   if (value instanceof Atom) return atom("atom");
+  if (isChar(value)) return atom("char");
   if (value instanceof Tagged) return atom(value.tag === "Range" ? "other" : "tuple");
   return atom(Array.isArray(value) ? "tuple" : "other");
 }
@@ -610,11 +638,18 @@ export function kex_kind(value) {
 // intrinsic range.make/2
 export const range_make = (first, last) => new Tagged("Range", [first, last]);
 
+/** Whether a range between them has steps, which one of Floats does not. */
+const isStepped = (first, last) =>
+  (isInteger(first) && isInteger(last)) || (isChar(first) && isChar(last));
+
+/** What a range counts with: an Integer, or a Char's code point. */
+const placeOf = (value) => (isChar(value) ? value.fields[0] : value);
+
 // intrinsic range.by/2
 export function range_by(range, step) {
   const [first, last] = range_bounds(range);
   if (step === 0) return fail("a range's step cannot be 0");
-  if (!isInteger(first) || !isInteger(last)) return fail("only a range of Integers can be stepped yet");
+  if (!isStepped(first, last)) return fail("Float ranges cannot be stepped");
   return step === 1 ? range_make(first, last) : new Tagged("Range", [first, last, step]);
 }
 
@@ -629,10 +664,24 @@ export const range_step = (range) => (range.fields.length === 3 ? range.fields[2
 export function range_items(range) {
   const [first, last] = range_bounds(range);
   const step = range_step(range);
-  if (!isInteger(first) || !isInteger(last)) return fail("only a range of Integers can be walked yet");
+  if (!isStepped(first, last)) return fail("Float ranges cannot be enumerated");
   const items = [];
-  for (let at = first; step > 0 ? at <= last : at >= last; at = add(at, step, "")) items.push(at);
+  const end = placeOf(last);
+  for (let at = placeOf(first); step > 0 ? at <= end : at >= end; at = add(at, step, "")) {
+    items.push(isChar(first) ? char(at) : at);
+  }
   return listOf(items);
+}
+
+// intrinsic range.member/2
+export function range_member(range, value) {
+  const [first, last] = range_bounds(range);
+  if (!isStepped(first, last)) return atLeast(value, first) && atMost(value, last);
+  if (!isStepped(first, value)) return false;
+  const [start, end, at] = [first, last, value].map(placeOf);
+  const step = range_step(range);
+  if (step > 0 ? at < start || at > end : at > start || at < end) return false;
+  return rem(sub(at, start, ""), step) === 0;
 }
 
 // ── Lists ───────────────────────────────────────────────────────────────────
@@ -768,6 +817,22 @@ export const list_foldLeft = (list, first, block) =>
 /** Whether a block holds for an item. */
 const holds = (block) => (item) => isTruthy(applyItem(block, item));
 
+// intrinsic list.filter/2
+export const list_filter = (list, block) => listOf(elementsOf(list).filter(holds(block)));
+
+// intrinsic list.reject/2
+export const list_reject = (list, block) =>
+  listOf(elementsOf(list).filter((item) => !holds(block)(item)));
+
+// intrinsic list.indexOf/2
+export function list_indexOf(list, value) {
+  const at = elementsOf(list).findIndex((item) => same(value, item));
+  return at < 0 ? atom("None") : just(at);
+}
+
+// intrinsic list.member/2
+export const list_member = (value, list) => list_indexOf(list, value) !== atom("None");
+
 // intrinsic list.partition/2
 export function list_partition(list, block) {
   const [chosen, others] = [[], []];
@@ -809,6 +874,51 @@ export function string_count(string) {
   return count;
 }
 
+// intrinsic string.chars/1
+export const string_chars = (string) => listOf(Array.from(textOf(string), charOf));
+
+/** The Char that a text starts with. @param {string} text */
+const charOf = (text) => char(/** @type {number} */ (text.codePointAt(0)));
+
+// intrinsic string.fromChars/1
+export const string_fromChars = (list) => elementsOf(list).map(charText).join("");
+
+// intrinsic string.fromCodepoint/1
+export const string_fromCodepoint = (value) =>
+  value >= 0 && value <= 0x10ffff && !(value >= 0xd800 && value <= 0xdfff)
+    ? just(String.fromCodePoint(value)) : atom("None");
+
+// intrinsic string.at/2
+export function string_at(string, index) {
+  if (index < 0) return atom("None");
+  const at = after(textOf(string), index);
+  return at < string.length ? just(charAt(string, index)) : atom("None");
+}
+
+/** Whether it is a String of `count` characters or more. */
+export const hasCharacters = (value, count) =>
+  typeof value === "string" && (count === 0 || after(value, count - 1) < value.length);
+
+/** Whether it is a String of `count` characters. */
+export const isCharacters = (value, count) =>
+  hasCharacters(value, count) && after(value, count) === value.length;
+
+/** The Char at `index`, which there is. */
+export const charAt = (string, index) => charOf(string.slice(after(string, index)));
+
+// intrinsic string.find/2
+export function string_find(string, part) {
+  const at = textOf(string).indexOf(textOf(part));
+  return at < 0 ? atom("None") : just(string_count(string.slice(0, at)));
+}
+
+// intrinsic string.lines/1
+export function string_lines(string) {
+  const lines = textOf(string).split("\n").map((line) => (line.endsWith("\r") ? line.slice(0, -1) : line));
+  if (lines[lines.length - 1] === "") lines.pop();
+  return listOf(lines);
+}
+
 // intrinsic string.take/2
 export const string_take = (string, count) => textOf(string).slice(0, after(string, count));
 
@@ -834,8 +944,37 @@ export function string_replace(string, part, by) {
 
 // Unicode's White_Space, where JavaScript's own takes U+FEFF too and not U+0085.
 const space = "[\\t-\\r \\x85\\xa0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000]+";
+const spaces = new RegExp(space);
 const spaceBefore = new RegExp(`^${space}`);
 const isSpace = new RegExp(`^${space}$`);
+
+// intrinsic string.split/1
+/** Its words. */
+export const string_split_1 = (string) =>
+  listOf(textOf(string).split(spaces).filter((word) => word !== ""));
+
+// intrinsic string.split/4
+/** At most `limit` fields if that is above zero, without the empty ones for `trim`. */
+export function string_split_4(string, separator, limit, trim) {
+  const fields = [];
+  let rest = textOf(string);
+  const atMost = limit > 0 ? limit : Infinity;
+  if (textOf(separator) === "") {
+    const each = [...rest];
+    return listOf(each.length > atMost ? [...each.slice(0, atMost - 1), each.slice(atMost - 1).join("")] : each);
+  }
+  const keep = (field) => {
+    if (field !== "" || !trim) fields.push(field);
+  };
+  for (;;) {
+    const at = fields.length < atMost - 1 ? rest.indexOf(separator) : -1;
+    if (at < 0) break;
+    keep(rest.slice(0, at));
+    rest = rest.slice(at + separator.length);
+  }
+  keep(rest);
+  return listOf(fields);
+}
 
 // intrinsic string.trimStart/1
 export const string_trimStart = (string) => textOf(string).replace(spaceBefore, "");
@@ -854,10 +993,49 @@ export const string_trim = (string) => string_trimEnd(string_trimStart(string));
 const eachCharacter = (string, change) => [...textOf(string)].map(change).join("");
 
 // intrinsic string.upperCase/1
-export const string_upperCase = (string) => eachCharacter(string, (each) => each.toUpperCase());
+/** A Char's is one Char, where a String may grow: 'ß' stays, "ß" is "SS". */
+export function string_upperCase(value) {
+  if (!isChar(value)) return eachCharacter(value, (each) => each.toUpperCase());
+  const text = charText(value);
+  const upper = text.toUpperCase();
+  if (isOne(upper)) return charOf(upper);
+  // A Greek letter with an iota below has one with an iota beside it.
+  const beside = [8, 9].map((step) => char(value.fields[0] + step));
+  return beside.find((each) => charText(each).toLowerCase() === text) ?? value;
+}
 
 // intrinsic string.lowerCase/1
-export const string_lowerCase = (string) => eachCharacter(string, (each) => each.toLowerCase());
+export const string_lowerCase = (value) =>
+  isChar(value) ? charOf(charText(value).toLowerCase()) : eachCharacter(value, (each) => each.toLowerCase());
+
+/** Whether it is one character. @param {string} text */
+const isOne = (text) => after(text, 1) === text.length;
+
+// ── Characters ──────────────────────────────────────────────────────────────
+
+// intrinsic char.codepoint/1
+export const char_codepoint = (value) => value.fields[0];
+
+/** Whether a Char is one of those `kind` finds. */
+const isOf = (kind) => (value) => kind.test(charText(value));
+
+// intrinsic char.is_digit/1
+export const char_is_digit = isOf(/^[0-9]$/);
+
+// intrinsic char.is_alpha/1
+export const char_is_alpha = isOf(/^\p{L}$/u);
+
+// intrinsic char.is_letter/1
+export const char_is_letter = char_is_alpha;
+
+// intrinsic char.is_upper/1
+export const char_is_upper = isOf(/^\p{Lu}$/u);
+
+// intrinsic char.is_lower/1
+export const char_is_lower = isOf(/^\p{Ll}$/u);
+
+// intrinsic char.is_space/1
+export const char_is_space = isOf(isSpace);
 
 // ── Records ─────────────────────────────────────────────────────────────────
 
@@ -889,10 +1067,14 @@ export const number_eq = prelude___;
 // intrinsic number.neq/2
 export const number_neq = (a, b) => !prelude___(a, b);
 
+/** Whether it is a String or a Char. */
+const isText = (value) => typeof value === "string" || isChar(value);
+
 // intrinsic number.add/2
 export function number_add(a, b) {
-  if (typeof a === "string" && typeof b === "string") return a + b;
-  return isList(a) && isList(b) ? lists_append(a, b) : add(a, b, "");
+  if (isText(a) && isText(b)) return show(a) + show(b);
+  if (isList(a) && isList(b)) return lists_append(a, b);
+  return add(a, b, "");
 }
 // intrinsic number.sub/3
 export const number_sub = sub;
@@ -908,6 +1090,19 @@ export const number_gt = (a, b, _site) => greater(a, b);
 export const number_lte = (a, b, _site) => atMost(a, b);
 // intrinsic number.gte/3
 export const number_gte = (a, b, _site) => atLeast(a, b);
+
+// intrinsic prelude.contains?/2
+export function prelude_contains_(value, part) {
+  if (typeof value === "string") return string_contains_(value, part);
+  if (!isTagged(value, "Range", 2)) {
+    return value instanceof Tagged && value.tag === "Range" ? range_member(value, part) : list_member(part, value);
+  }
+  const [first, last] = range_bounds(value);
+  return atLeast(part, first) && atMost(part, last);
+}
+
+// intrinsic prelude.contains?/Range/2
+export const prelude_contains__Range = prelude_contains_;
 
 // intrinsic prelude.size/2
 export const prelude_size = () => fail("the size of a value of this type cannot be asked yet");
@@ -932,6 +1127,7 @@ export function prelude_to(value, type) {
     // An atom's is its name, where printing one shows it as it is written.
     return just(typeName(value) === "Atom" ? value.name : prelude_showValue(value));
   }
+  if (isChar(value) && isTagged(type, "Type", 3) && type.fields[0] === "Integer") return just(value.fields[0]);
   if (isNumber(value) && type instanceof Tagged) {
     if (type.fields[0] === "Integer") return just(number_toInteger(value));
     if (type.fields[0] === "Float") {
@@ -987,6 +1183,7 @@ function typeName(value) {
   if (value instanceof Atom) return orderings.has(value.name) ? "Ordering" : "Atom";
   switch (value.tag) {
     case "Range": return "Range";
+    case "Char": return "Char";
     case "Just": return `Optional<${typeName(value.fields[0])}>`;
     case "Ok": return `Result<${typeName(value.fields[0])}, ?>`;
     case "Error": return `Result<?, ${typeName(value.fields[0])}>`;

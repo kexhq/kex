@@ -132,6 +132,12 @@ inline auto decode(std::string_view s) -> std::vector<char32_t> {
     return out;
 }
 
+// The codepoint of a Char literal's text.
+inline auto codepointOf(std::string_view text) -> char32_t {
+    const auto codepoints = decode(text);
+    return codepoints.empty() ? U'\0' : codepoints.front();
+}
+
 // Codepoint count — a String's `length`/`count`.
 inline auto length(std::string_view s) -> std::size_t {
     std::size_t n = 0;

@@ -814,6 +814,227 @@ end
                 "Account { owner: \"ann\", total: 42 }\n");
         });
 
+        it("take Strings apart into characters, and put them together", []() {
+            programPrints(
+                R"KEX(let word([a, 'b' | _]) = "${a} then b"
+let word(['x', y]) = "x and ${y}"
+let word([only]) = "one: ${only}"
+let word(_) = "other"
+word : String -> String
+record Mark do
+  sign : Char
+end
+main do
+  IO.printLine(word("éb!"))
+  IO.printLine(word("x😀"))
+  IO.printLine(word("q"))
+  IO.printLine(word("qqq"))
+  IO.printLine(word(""))
+  IO.printLine(Mark { sign: '\e' })
+  IO.printLine(Just('a'))
+  IO.printLine(('a', 1))
+  IO.printLine('a'..'e')
+  IO.printLine(('a'..'e').items)
+  IO.printLine(('a'..'i').by(3).items)
+  IO.printLine('c'.in?('a'..'e'))
+  IO.printLine('z'.in?('a'..'e'))
+  IO.printLine((1..10).by(3).contains?(7))
+  IO.printLine((1..10).by(3).contains?(8))
+  IO.printLine((1.0..2.0).contains?(1.5))
+  IO.printLine((10.downTo(1)).contains?(10))
+  IO.printLine("  a bc\td ".split)
+  IO.printLine("a\r\nb\n\nc\n".lines)
+  IO.printLine("".lines)
+  IO.printLine("".split(","))
+  IO.printLine("a,b,,".split(","))
+  IO.printLine("añ😀b".split("", limit: 2))
+  IO.printLine("a,,b,c".split(",", limit: 2, trim: true))
+  IO.printLine("añ😀b".indexOf('😀'))
+  IO.printLine("añ😀b".indexOf("b"))
+  IO.printLine("añ😀b".indexOf("zz"))
+  IO.printLine("hello world".filter(~alpha?))
+  IO.printLine("hello".reverse)
+  IO.printLine("hello".first)
+  IO.printLine("hello".last)
+  IO.printLine("hello".get(-2))
+  IO.printLine("hello".slice(1, 3))
+  IO.printLine("hello".mapChars { |c| c.upperCase })
+  IO.printLine(String.fromCodepoint(233))
+  IO.printLine(String.fromCodepoint(55296))
+  IO.printLine("x".chars.map(~codepoint))
+  IO.printLine([1, 2, 3, 4].filter { |x| x > 2 })
+  IO.printLine([1, 2, 3, 4].reject { |x| x > 2 })
+  IO.printLine([1, 2.0].indexOf(2))
+  IO.printLine('Z'.upper?)
+  IO.printLine('Z'.lower?)
+  IO.printLine('Z'.lowerCase)
+  IO.printLine('a' + 'b')
+  IO.printLine("é" + 'b' + "c")
+  IO.printLine("'\"")
+  IO.printLine(["'\""])
+  IO.printLine("b".chars.max)
+  IO.printLine('a' >= 'b')
+  let r = match 'q' do
+    'a'..'m' => "first half"
+    'n'..'z' => "second half"
+    _ => "none"
+  end
+  IO.printLine(r)
+end
+)KEX",
+                "é then b\n"
+                "x and 😀\n"
+                "one: q\n"
+                "other\n"
+                "other\n"
+                "Mark { sign: '\\e' }\n"
+                "a\n"
+                "('a', 1)\n"
+                "'a'..'e'\n"
+                "['a', 'b', 'c', 'd', 'e']\n"
+                "['a', 'd', 'g']\n"
+                "true\n"
+                "false\n"
+                "true\n"
+                "false\n"
+                "true\n"
+                "true\n"
+                "[\"a\", \"bc\", \"d\"]\n"
+                "[\"a\", \"b\", \"\", \"c\"]\n"
+                "[]\n"
+                "[\"\"]\n"
+                "[\"a\", \"b\", \"\", \"\"]\n"
+                "[\"a\", \"ñ😀b\"]\n"
+                "[\"a\", \",b,c\"]\n"
+                "2\n"
+                "3\n"
+                "\n"
+                "helloworld\n"
+                "olleh\n"
+                "h\n"
+                "o\n"
+                "l\n"
+                "ell\n"
+                "HELLO\n"
+                "é\n"
+                "\n"
+                "[120]\n"
+                "[3, 4]\n"
+                "[1, 2]\n"
+                "1\n"
+                "true\n"
+                "false\n"
+                "z\n"
+                "ab\n"
+                "ébc\n"
+                "'\"\n"
+                "[\"'\\\"\"]\n"
+                "b\n"
+                "false\n"
+                "second half\n");
+        });
+
+        it("compare, show and match characters", []() {
+            programPrints(
+                R"KEX(let kind(c: Char) -> String do
+  return match c do
+    'a' => "first"
+    '\n' => "newline"
+    _ => "other"
+  end
+end
+ends : String -> String
+let ends([first | rest]) = "${first}|${rest}"
+let ends("") = "empty"
+main do
+  let c = 'a'
+  IO.printLine(c)
+  IO.printLine("${c}${'é'}")
+  IO.printLine([c, '\n', '\'', '"', '😀'])
+  IO.printLine(c == 'a')
+  IO.printLine('a' < 'b')
+  IO.printLine(['b', 'a', 'é'].max)
+  IO.printLine('b'.compare('a'))
+  IO.printLine(kind('a') + kind('\n') + kind('z'))
+  IO.printLine("aé😀".chars)
+  IO.printLine("aé😀".chars.join)
+  IO.printLine("aé😀".chars.reverse.join("-"))
+  IO.printLine("aé".at(1))
+  IO.printLine("aé".at(2))
+  IO.printLine("aé".at(-1))
+  IO.printLine('1'.digit?)
+  IO.printLine('x'.digit?)
+  IO.printLine('x'.alpha?)
+  IO.printLine(' '.space?)
+  IO.printLine('a'.codepoint)
+  IO.printLine('a'.to(String))
+  IO.printLine('a'.to(Integer))
+  IO.printLine("a,b,,c".split(","))
+  IO.printLine("a,b,,c".split(",", limit: 2))
+  IO.printLine("a,b,,c".split(",", trim: true))
+  IO.printLine("ab".split(""))
+  IO.printLine("banana".indexOf("nan"))
+  IO.printLine("a" + 'b')
+  IO.printLine(ends("héy"))
+  IO.printLine(ends(""))
+end
+)KEX",
+                "a\n"
+                "aé\n"
+                "['a', '\\n', '\\'', '\"', '😀']\n"
+                "true\n"
+                "true\n"
+                "é\n"
+                "Greater\n"
+                "firstnewlineother\n"
+                "['a', 'é', '😀']\n"
+                "aé😀\n"
+                "😀-é-a\n"
+                "é\n"
+                "\n"
+                "é\n"
+                "true\n"
+                "false\n"
+                "true\n"
+                "true\n"
+                "97\n"
+                "a\n"
+                "97\n"
+                "[\"a\", \"b\", \"\", \"c\"]\n"
+                "[\"a\", \"b,,c\"]\n"
+                "[\"a\", \"b\", \"c\"]\n"
+                "[\"a\", \"b\"]\n"
+                "2\n"
+                "ab\n"
+                "h|éy\n"
+                "empty\n");
+        });
+
+        it("tell what a range or a list contains", []() {
+            programPrints(
+                R"KEX(main do
+  IO.printLine((1..3).contains?(2.5))
+  IO.printLine((1..3).contains?(2.0))
+  IO.printLine((1..5).by(2).contains?(3.0))
+  IO.printLine([1, 2].contains?(2.0))
+  IO.printLine(["a"].contains?("a"))
+  IO.printLine(['a'].contains?('b'))
+  IO.printLine("abc".contains?("bc"))
+  IO.printLine(2.in?(1..5))
+  IO.printLine((1.5..2.5).contains?(2))
+end
+)KEX",
+                "true\n"
+                "true\n"
+                "false\n"
+                "true\n"
+                "true\n"
+                "false\n"
+                "true\n"
+                "true\n"
+                "true\n");
+        });
+
         it("write a Float with the fewest digits that say it", []() {
             programPrints(
                 R"KEX(let twice(x: Float) -> Float = x * 2.0
@@ -1050,6 +1271,13 @@ end
         // takes: it goes into a list of its own here, with the reason.
         it("have the intrinsics listed here", []() {
             const std::set<std::string> both{
+                "char.codepoint/1",
+                "char.is_alpha/1",
+                "char.is_digit/1",
+                "char.is_letter/1",
+                "char.is_lower/1",
+                "char.is_space/1",
+                "char.is_upper/1",
                 "console.enabled?/0",
                 "fun.patternMismatch/2",
                 "integer.modulo/2",
@@ -1066,10 +1294,12 @@ end
                 "list.any?/2",
                 "list.at/2",
                 "list.drop/2",
+                "list.filter/2",
                 "list.find/2",
                 "list.first/1",
                 "list.flatMap/2",
                 "list.foldLeft/3",
+                "list.indexOf/2",
                 "list.join/1",
                 "list.join/2",
                 "list.last/1",
@@ -1077,10 +1307,12 @@ end
                 "list.map/2",
                 "list.max/1",
                 "list.maxBy/2",
+                "list.member/2",
                 "list.min/1",
                 "list.minBy/2",
                 "list.partition/2",
                 "list.push/2",
+                "list.reject/2",
                 "list.reverse/1",
                 "list.sum/1",
                 "list.take/2",
@@ -1108,25 +1340,36 @@ end
                 "number.toInteger/1",
                 "prelude.==/2",
                 "prelude.compare/2",
+                "prelude.contains?/2",
+                "prelude.contains?/Range/2",
                 "prelude.drop/2",
                 "prelude.inspectValue/2",
                 "prelude.items/1",
                 "prelude.showValue/1",
-                "prelude.take/2",
                 "prelude.size/2",
+                "prelude.take/2",
                 "prelude.to/2",
                 "prelude.to/Showable/3",
                 "range.bounds/1",
                 "range.by/2",
                 "range.items/1",
                 "range.make/2",
+                "range.member/2",
                 "range.step/1",
+                "string.at/2",
+                "string.chars/1",
                 "string.contains?/2",
                 "string.count/1",
                 "string.drop/2",
                 "string.endsWith?/2",
+                "string.find/2",
+                "string.fromChars/1",
+                "string.fromCodepoint/1",
+                "string.lines/1",
                 "string.lowerCase/1",
                 "string.replace/3",
+                "string.split/1",
+                "string.split/4",
                 "string.startsWith?/2",
                 "string.take/2",
                 "string.trim/1",
@@ -1186,8 +1429,8 @@ end
         });
 
         it("refuse what they cannot compile, and write nothing", []() {
-            refuses("main do\n  IO.printLine('a')\nend\n", "", "KEXEB-0041");
-            refuses("main do\n  IO.printLine(\"a b\".split(\" \"))\nend\n", "", "split");
+            refuses("main do\n  IO.printLine({ \"a\": 2 }.count)\nend\n", "", "KEXEB-0041");
+            refuses("main do\n  IO.printLine(\"a b\".graphemes)\nend\n", "", "graphemes");
             refuses("main do\n  IO.printLine(Math.tan(2.0))\nend\n", "", "tan");
             refuses("main do\n  IO.printLine(1 + \"a\")\nend\n", "", "KEXET-");
             refuses("main do\n  IO.printLine(1)\nend\n", "--no-check", "--no-check cannot be used");
