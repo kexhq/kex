@@ -11,7 +11,7 @@
 using Units.SI
 
 module Celsius do
-  let measure(degrees: Number) -> Measure<Quantity.Temperature> do
+  let measure(degrees: Float) -> Measure<Quantity.Temperature> do
   return Measure {
     canonical: degrees + 273.15,
     value: degrees,
