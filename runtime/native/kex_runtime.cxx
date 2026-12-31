@@ -32,10 +32,13 @@
 #include <fcntl.h>
 #include <gmp.h>
 #include <math.h>
+#include <setjmp.h>
+#include <signal.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/resource.h>
 #include <sys/stat.h>
 #include <time.h>
 #include <unistd.h>
@@ -94,6 +97,7 @@ struct Shape {
     const Text* fields;
     Value (*show)(Value);
     Value (*compare)(Value, Value);
+    Value (*fromNumber)(Value, Value);
 };
 extern "C" const Shape kex_shapes[];
 extern "C" const int64_t kex_shape_count;
@@ -119,38 +123,158 @@ static auto write(Text text, FILE* file) -> void {
     fwrite(text.bytes, 1, static_cast<size_t>(text.count), file);
 }
 
-[[noreturn]] static auto fail(Text message) -> void {
+// Where a `trying` goes on when something in it fails: C's `setjmp`, which the
+// emitted code calls with it. The code keeps it in 512 bytes of its frame.
+struct Handler {
+    jmp_buf place;
+    Handler* outer;
+    // The one of a function that `.try` leaves takes only that.
+    bool tryOnly;
+    // The `calledAt` there.
+    Value site;
+};
+static_assert(sizeof(Handler) <= 512 && alignof(Handler) <= 16);
+
+// The innermost, and what failed on the way to it.
+static Handler* handlers = nullptr;
+static Value failure{};
+
+// Where the program called the library function it is in, a String, or zero.
+static Value calledAt{};
+
+extern "C" auto kex_try_begin(Handler* handler, int64_t tryOnly) -> void {
+    handler->outer = handlers;
+    handler->tryOnly = tryOnly != 0;
+    handler->site = calledAt;
+    handlers = handler;
+}
+
+extern "C" auto kex_try_end(const Handler* handler) -> void {
+    handlers = handler->outer;
+}
+
+extern "C" auto kex_failure() -> Value {
+    return failure;
+}
+
+[[noreturn]] static auto goOnWith(Value value) -> void {
+    const auto* handler = handlers;
+    handlers = handler->outer;
+    calledAt = handler->site;
+    failure = value;
+    _longjmp(const_cast<Handler*>(handler)->place, 1);
+}
+
+[[noreturn]] static auto endWith(Text a, Text b, Text c, Text d) -> void {
     fflush(stdout);
-    write(text("Error: "), stderr);
-    write(message, stderr);
-    write(text("\n"), stderr);
+    const Text parts[] = {text("Error: "), a, b, c, d, text("\n")};
+    for (const auto part : parts) {
+        write(part, stderr);
+    }
     exit(1);
+}
+
+// No `rescue` takes this: it would need memory.
+[[noreturn]] static auto outOfMemory() -> void {
+    endWith(text("out of memory"), text(""), text(""), text(""));
+}
+
+static auto joined(Text a, Text b, Text c, Text d) -> Value;
+static auto stringOf(Text text) -> Value;
+static auto textOf(Value value) -> Text;
+
+static auto startsWith(Text string, Text start) -> bool {
+    return string.count >= start.count &&
+           memcmp(string.bytes, start.bytes, static_cast<size_t>(start.count)) == 0;
+}
+
+// Whether `message` has a place before it: "file:line:column: runtime error: ".
+static auto namesPlace(Text message) -> bool {
+    const auto error = text(": runtime error: ");
+    for (int64_t i = 0; i < message.count; i++) {
+        if (!startsWith({message.bytes + i, message.count - i}, error)) {
+            continue;
+        }
+        // The column, then the line.
+        auto at = i;
+        int numbers = 0;
+        while (numbers < 2) {
+            const auto end = at;
+            while (at > 0 && message.bytes[at - 1] >= '0' && message.bytes[at - 1] <= '9') {
+                at--;
+            }
+            if (at == end || at == 0 || message.bytes[at - 1] != ':') {
+                break;
+            }
+            at--;
+            numbers++;
+        }
+        if (numbers == 2) {
+            return true;
+        }
+    }
+    return false;
+}
+
+// A failure's message, which names the place the program called the library at
+// unless it names one.
+static auto placed(Text message) -> Value {
+    if (calledAt == Value{} || startsWith(message, text("assertion failed")) ||
+        namesPlace(message)) {
+        return stringOf(message);
+    }
+    const auto error = text("runtime error: ");
+    const auto skipped = startsWith(message, error) ? error.count : 0;
+    return joined(
+        textOf(calledAt), text(": "), error, {message.bytes + skipped, message.count - skipped});
+}
+
+// intrinsic value.enter/1
+// Before a call of a library function at `site`: where the one around it was
+// called.
+extern "C" auto kex_value_enter(Value site) -> Value {
+    const auto outer = calledAt;
+    calledAt = site;
+    return outer;
+}
+
+// intrinsic value.leave/2
+// After it, with what it gave.
+extern "C" auto kex_value_leave(Value outer, Value result) -> Value {
+    calledAt = outer;
+    return result;
+}
+
+// A failure, with these after one another as its message: what a `rescue` gets,
+// or the end of the program.
+[[noreturn]] static auto failWith(Text a, Text b = text(""), Text c = text(""), Text d = text(""))
+    -> void {
+    while (handlers && handlers->tryOnly) {
+        handlers = handlers->outer;
+    }
+    const auto message = placed(textOf(joined(a, b, c, d)));
+    if (handlers) {
+        goOnWith(message);
+    }
+    endWith(textOf(message), text(""), text(""), text(""));
+}
+
+[[noreturn]] static auto fail(Text message) -> void {
+    failWith(message);
 }
 
 [[noreturn]] static auto fail(const char* message) -> void {
-    fail(text(message));
+    failWith(text(message));
 }
 
-// What an operation written at `site` ("file:line:column: ") ends a program
-// with, as on BEAM.
+// What an operation written at `site` ("file:line:column: ") fails with, as on
+// BEAM.
 [[noreturn]] static auto failAt(Text site, Text what, Text more = text("")) -> void {
-    fflush(stdout);
-    write(text("Error: "), stderr);
-    write(site, stderr);
-    write(text("runtime error: "), stderr);
-    write(what, stderr);
-    write(more, stderr);
-    write(text("\n"), stderr);
-    exit(1);
+    failWith(site, text("runtime error: "), what, more);
 }
 
 [[noreturn]] static auto failAbout(Text what, Text why) -> void {
-    fflush(stdout);
-    write(text("Error: "), stderr);
-    write(what, stderr);
-    write(why, stderr);
-    write(text("\n"), stderr);
-    exit(1);
+    failWith(what, why);
 }
 
 extern "C" [[noreturn]] auto kex_no_clause() -> void {
@@ -203,7 +327,7 @@ struct alignas(16) Object {
 static auto newObject(Kind kind, int64_t count, size_t size) -> Object* {
     auto* object = static_cast<Object*>(malloc(sizeof(Object) + size));
     if (!object) {
-        fail("out of memory");
+        outOfMemory();
     }
     *object = {kind, count};
     return object;
@@ -280,7 +404,7 @@ public:
             m_object = static_cast<Object*>(
                 realloc(m_object, sizeof(Object) + static_cast<size_t>(m_size)));
             if (!m_object) {
-                fail("out of memory");
+                outOfMemory();
             }
         }
         memcpy(bytes() + m_object->count, text.bytes, static_cast<size_t>(text.count));
@@ -305,6 +429,15 @@ private:
     Object* m_object;
     int64_t m_size;
 };
+
+static auto joined(Text a, Text b, Text c, Text d) -> Value {
+    Writer out(Kind::String, a.count + b.count + c.count + d.count);
+    const Text parts[] = {a, b, c, d};
+    for (const auto part : parts) {
+        out.add(part);
+    }
+    return out.value();
+}
 
 // An Integer too large to be small, which takes `number` over.
 static auto bigInteger(mpz_srcptr number) -> Value {
@@ -1177,8 +1310,10 @@ static auto areStrings(Value a, Value b) -> bool {
     return isKind(a, Kind::String) && isKind(b, Kind::String);
 }
 
-// Of numbers, Strings or Chars, below zero where `a` comes first, zero where
-// they are the same, exactly: no Integer is rounded to a Float for it.
+static auto order(Value a, Value b) -> int;
+
+// Below zero where `a` comes first, zero where they are the same. Numbers are
+// compared exactly: no Integer is rounded to a Float for it.
 static auto compare(Value a, Value b) -> int {
     if (isSmall(a) && isSmall(b)) {
         return (a > b) - (a < b);
@@ -1190,7 +1325,7 @@ static auto compare(Value a, Value b) -> int {
         return compare(partsOf(a)[1], partsOf(b)[1]);
     }
     if (!isNumber(a) || !isNumber(b)) {
-        fail("only numbers, Strings and Chars can be ordered with `<` yet");
+        return order(a, b);
     }
     if (isFloat(a) && isFloat(b)) {
         const auto left = kex_float_value(a);
@@ -1263,6 +1398,15 @@ static auto equal(Value a, Value b, Numbers numbers) -> bool {
 }
 
 // What two values' type says of their order, if it has a `compare` that does.
+// Has `number` be a value of the type of `like`, where that is a `Numeric` one:
+// `1` is `1/1` beside a Rational.
+static auto lift(Value& number, Value like) -> void {
+    const auto* shape = isNumber(number) ? shapeOf(like) : nullptr;
+    if (shape && shape->fromNumber) {
+        number = shape->fromNumber(like, number);
+    }
+}
+
 struct OwnOrder {
     bool known;
     int order;
@@ -1307,6 +1451,8 @@ static auto order(Value a, Value b) -> int {
         if ((isNumber(a) && isNumber(b)) || areStrings(a, b) || (isChar(a) && isChar(b))) {
             return compare(a, b);
         }
+        lift(a, b);
+        lift(b, a);
         if (const auto own = ownOrder(a, b); own.known) {
             return own.order;
         }
@@ -1351,6 +1497,8 @@ static auto same(Value a, Value b) -> bool {
         if (isNumber(a) && isNumber(b)) {
             return compare(a, b) == 0;
         }
+        lift(a, b);
+        lift(b, a);
         if (const auto own = ownOrder(a, b); own.known) {
             return own.order == 0;
         }
@@ -1712,6 +1860,11 @@ static auto addInspected(Writer& out, Value value, bool key = false) -> void;
 static auto addAll(Writer& out, Parts values, const Text* names) -> void;
 
 extern "C" auto kex_binary_render(Value binary) -> Value;
+extern "C" auto kex_kex_show(Value value) -> Value;
+
+static auto isAtomNamed(Value value, const char* name) -> bool {
+    return isKind(value, Kind::Atom) && sameText(textOf(value), text(name));
+}
 
 // A record or a constructor with fields.
 static auto addTagged(Writer& out, Value value) -> void {
@@ -1733,6 +1886,16 @@ static auto addTagged(Writer& out, Value value) -> void {
     const auto* shape = shapeOf(value);
     if (!shape && isBinary(value)) {
         out.add(textOf(kex_binary_render(value)));
+        return;
+    }
+    const bool rational = isAtomNamed(parts[0], "Rational.Rational");
+    if (fields.count == 2 && (rational || isAtomNamed(parts[0], "Complex.Complex"))) {
+        out.add(text("("));
+        addShown(out, fields[0]);
+        const auto second = textOf(kex_kex_show(fields[1]));
+        out.add(text(rational ? "/" : startsWith(second, text("-")) ? "" : "+"));
+        out.add(second);
+        out.add(text(rational ? ")" : "i)"));
         return;
     }
     if (!shape && !isResult(parts[0])) {
@@ -2841,6 +3004,21 @@ extern "C" auto kex_fun_applyItem(Value block, Value item) -> Value {
     return kex_apply1(block, item);
 }
 
+// intrinsic fun.applyIndexed/3
+// With an item and its index, which comes last: after the parts of a tuple where
+// it takes them.
+extern "C" auto kex_fun_applyIndexed(Value block, Value item, Value index) -> Value {
+    if (takes(block, 1)) {
+        return kex_apply1(block, item);
+    }
+    if (!isKind(item, Kind::Tuple) || partsOf(item).count < 2 ||
+        !takes(block, partsOf(item).count + 1)) {
+        return kex_apply2(block, item, index);
+    }
+    Value last[] = {index};
+    return applyAll(block, partsOf(withMore(partsOf(item), {last, 1})));
+}
+
 // ── Maps ────────────────────────────────────────────────────────────────────
 //
 // A tree in the order of its keys, which is Erlang's order of terms: `1` and
@@ -3201,10 +3379,6 @@ static auto bytesOf(Text string, int64_t count) -> int64_t {
 
 static auto after(Text string, int64_t bytes) -> Text {
     return {string.bytes + bytes, string.count - bytes};
-}
-
-static auto startsWith(Text string, Text start) -> bool {
-    return string.count >= start.count && sameText({string.bytes, start.count}, start);
 }
 
 // Where `part`, which is not empty, is in `string`, or -1.
@@ -3704,6 +3878,9 @@ static auto isPlainAtom(Value value) -> bool {
     return sameText(typeNameOf(value), text("Atom"));
 }
 
+static auto binaryOf(Text bytes) -> Value;
+static auto notUtf8(Text bytes) -> int64_t;
+
 static auto isStringNamed(Value value, const char* name) -> bool {
     return isKind(value, Kind::String) && sameText(textOf(value), text(name));
 }
@@ -3846,6 +4023,10 @@ static auto typeNamed(Value type) -> Value {
 extern "C" auto kex_fun_convertTo_2(Value value, Value type) -> Value {
     const auto name = typeNamed(type);
     if (isStringNamed(name, "String")) {
+        if (isBinary(value)) {
+            const auto bytes = textOf(partsOf(value)[1]);
+            return notUtf8(bytes) < 0 ? justOf(stringOf(bytes)) : known.none;
+        }
         return justOf(isPlainAtom(value) ? stringOf(textOf(value)) : kex_kex_show(value));
     }
     if (isStringNamed(name, "Integer")) {
@@ -3891,12 +4072,28 @@ extern "C" auto kex_fun_convertTo_2(Value value, Value type) -> Value {
     }
     if (isStringNamed(name, "Atom")) {
         if (isKind(value, Kind::String)) {
-            fail("an atom cannot be found by its name yet");
+            for (auto rest = atoms; isKind(rest, Kind::Cell); rest = partsOf(rest)[1]) {
+                if (sameText(textOf(partsOf(rest)[0]), textOf(value))) {
+                    return justOf(partsOf(rest)[0]);
+                }
+            }
+            return known.none;
         }
         return isPlainAtom(value) ? justOf(value) : known.none;
     }
     for (const auto* each : kUnconverted) {
         if (isStringNamed(name, each)) {
+            return known.none;
+        }
+    }
+    if (isStringNamed(name, "Binary")) {
+        if (isKind(value, Kind::String)) {
+            return justOf(binaryOf(textOf(value)));
+        }
+        return isBinary(value) ? justOf(value) : known.none;
+    }
+    for (int64_t i = 0; i < kex_shape_count; i++) {
+        if (sameText(kex_shapes[i].owner, textOf(name))) {
             return known.none;
         }
     }
@@ -4489,9 +4686,278 @@ extern "C" auto kex_io_printLine(Value value) -> Value {
     return known.voidValue;
 }
 
+// A failed `.try` goes to the innermost `trying`, whichever it is.
+extern "C" [[noreturn]] auto kex_try_failed(Value value) -> void {
+    if (!handlers) {
+        failWith(text(".try failed with no rescue handler: "), textOf(kex_kex_show(value)));
+    }
+    goOnWith(value);
+}
+
+// ── Tests ───────────────────────────────────────────────────────────────────
+
+struct TestCounts {
+    int depth;
+    int64_t passed;
+    int64_t failed;
+    int64_t skipped;
+};
+static TestCounts tests{};
+
+// What a `describe` runs around its cases, in lists with the last one first.
+struct TestHooks {
+    Value before = known.nil;
+    Value after = known.nil;
+    Value afterAll = known.nil;
+    TestHooks* outer = nullptr;
+};
+static TestHooks* testHooks = nullptr;
+
+// Whether something failed, and with what.
+struct Attempt {
+    bool failed = false;
+    Value value{};
+};
+
+// Calls `block`. A `.try` leaves it with an `Error`, which is a failure here;
+// `what` says of what.
+static auto attempt(Value block, const char* what) -> Attempt {
+    Handler handler;
+    kex_try_begin(&handler, 0);
+    if (_setjmp(handler.place) != 0) {
+        return {true, failure};
+    }
+    const auto result = kex_apply0(block);
+    kex_try_end(&handler);
+    if (isKind(result, Kind::Tagged, 2) && partsOf(result)[0] == known.error) {
+        return {
+            true, joined(
+                      text(".try propagated out of the "), text(what), text(": "),
+                      textOf(kex_kex_show(partsOf(result)[1])))};
+    }
+    return {};
+}
+
+// Runs all of the blocks, whichever fail: the first failure.
+static auto attemptAll(Value blocks) -> Attempt {
+    Attempt first;
+    for (auto rest = blocks; isKind(rest, Kind::Cell); rest = partsOf(rest)[1]) {
+        const auto next = attempt(partsOf(rest)[0], "test body");
+        first = first.failed ? first : next;
+    }
+    return first;
+}
+
+// Fails with what an attempt did, if it failed.
+static auto goOnFailing(const Attempt& attempted) -> void {
+    if (attempted.failed && isKind(attempted.value, Kind::String)) {
+        fail(textOf(attempted.value));
+    }
+    if (attempted.failed) {
+        kex_try_failed(attempted.value);
+    }
+}
+
+static auto print(Text string) -> void {
+    write(string, stdout);
+}
+
+static auto indentTest() -> void {
+    for (int i = 0; i < tests.depth; i++) {
+        print(text("  "));
+    }
+}
+
+// intrinsic test.describe/3
+extern "C" auto kex_test_describe(Value name, Value block, Value) -> Value {
+    indentTest();
+    print(textOf(kex_kex_show(name)));
+    print(text("\n"));
+    tests.depth++;
+    TestHooks hooks;
+    hooks.outer = testHooks;
+    testHooks = &hooks;
+    const auto body = attempt(block, "describe body");
+    const auto after = attemptAll(hooks.afterAll);
+    testHooks = hooks.outer;
+    tests.depth--;
+    goOnFailing(body);
+    goOnFailing(after);
+    return known.none;
+}
+
+// The hooks before a case, the outermost `describe`'s first.
+static auto attemptBefore(const TestHooks* hooks) -> Attempt {
+    if (!hooks) {
+        return {};
+    }
+    auto failed = attemptBefore(hooks->outer);
+    for (auto rest = kex_list_reverse(hooks->before); !failed.failed && isKind(rest, Kind::Cell);
+         rest = partsOf(rest)[1]) {
+        failed = attempt(partsOf(rest)[0], "test body");
+    }
+    return failed;
+}
+
+// intrinsic test.it/3
+extern "C" auto kex_test_it(Value name, Value block, Value) -> Value {
+    auto result = attemptBefore(testHooks);
+    if (!result.failed) {
+        result = attempt(block, "test body");
+    }
+    for (const auto* hooks = testHooks; hooks; hooks = hooks->outer) {
+        const auto after = attemptAll(hooks->after);
+        result = result.failed ? result : after;
+    }
+    (result.failed ? tests.failed : tests.passed)++;
+    indentTest();
+    print(textOf(result.failed ? kex_console_Red() : kex_console_Green()));
+    print(text(result.failed ? "✗" : "✓"));
+    print(textOf(kex_console_Reset()));
+    print(text(" "));
+    print(textOf(kex_kex_show(name)));
+    if (result.failed) {
+        print(text(": "));
+        print(textOf(
+            isKind(result.value, Kind::String) ? result.value
+                                               : kex_io_inspect_plain(result.value)));
+    }
+    print(text("\n"));
+    return known.none;
+}
+
+// intrinsic test.skip/3
+extern "C" auto kex_test_skip(Value name, Value reason, Value) -> Value {
+    tests.skipped++;
+    indentTest();
+    print(text("? "));
+    print(textOf(kex_kex_show(name)));
+    print(text(" ("));
+    print(textOf(kex_kex_show(reason)));
+    print(text(")\n"));
+    return known.none;
+}
+
+// Whether a hook is for the whole `describe`, not for each of its cases.
+static auto isForAll(const char* which, Value scope) -> bool {
+    if (!testHooks) {
+        failAbout(text(which), text(" must be declared inside describe"));
+    }
+    const bool all = scope == atomNamed("all");
+    if (!all && scope != atomNamed("each")) {
+        fail("test hook scope must be :each or :all");
+    }
+    return all;
+}
+
+// intrinsic test.before/2
+extern "C" auto kex_test_before_2(Value scope, Value block) -> Value {
+    if (!isForAll("before", scope)) {
+        testHooks->before = kex_cons(block, testHooks->before);
+    } else {
+        goOnFailing(attempt(block, "before(:all) hook"));
+    }
+    return known.voidValue;
+}
+
+// intrinsic test.before/1
+extern "C" auto kex_test_before_1(Value block) -> Value {
+    return kex_test_before_2(atomNamed("each"), block);
+}
+
+// intrinsic test.after/2
+extern "C" auto kex_test_after_2(Value scope, Value block) -> Value {
+    auto& hooks = isForAll("after", scope) ? testHooks->afterAll : testHooks->after;
+    hooks = kex_cons(block, hooks);
+    return known.voidValue;
+}
+
+// intrinsic test.after/1
+extern "C" auto kex_test_after_1(Value block) -> Value {
+    return kex_test_after_2(atomNamed("each"), block);
+}
+
+// intrinsic test.assert_at/2
+extern "C" auto kex_test_assert_at_2(Value holds, Value) -> Value {
+    if (!isTruthy(holds)) {
+        fail("assertion failed");
+    }
+    return known.yes;
+}
+
+// intrinsic test.assert_at/3
+extern "C" auto kex_test_assert_at_3(Value holds, Value message, Value) -> Value {
+    if (!isTruthy(holds)) {
+        failAbout(text("assertion failed: "), textOf(kex_kex_show(message)));
+    }
+    return known.yes;
+}
+
+// intrinsic test.maybe_print_summary/0
+// What the cases came to, if there were any; a failed one fails the program.
+extern "C" auto kex_test_maybe_print_summary() -> Value {
+    if (tests.passed + tests.failed + tests.skipped == 0) {
+        return known.voidValue;
+    }
+    printf(
+        "\n%lld passed, %lld failed", static_cast<long long>(tests.passed),
+        static_cast<long long>(tests.failed));
+    if (tests.skipped > 0) {
+        printf(", %lld skipped", static_cast<long long>(tests.skipped));
+    }
+    printf("\n");
+    if (tests.failed > 0) {
+        fflush(stdout);
+        exit(1);
+    }
+    return known.voidValue;
+}
+
 // ── A program ───────────────────────────────────────────────────────────────
 
+// How much of the stack a program may use, which is little more than Linux
+// leaves free below it, and where it starts.
+static constexpr rlim_t kStackSize = rlim_t{120} << 20;
+static const char* stackStart = nullptr;
+
+// Says that a program recursed too deep, which writes below its stack.
+static auto stackEnded(int, siginfo_t* fault, void*) -> void {
+    const auto* at = static_cast<const char*>(fault->si_addr);
+    if (at >= stackStart || stackStart - at > static_cast<int64_t>(kStackSize) + (1 << 20)) {
+        // Another fault, which happens again and ends the program.
+        return;
+    }
+    const auto message = text("Error: runtime error: stack overflow: recursion too deep\n");
+    // It was recursing, not printing, so what it printed can be written out.
+    fflush(stdout);
+    if (::write(STDERR_FILENO, message.bytes, static_cast<size_t>(message.count)) < 0) {
+        _exit(2);
+    }
+    _exit(1);
+}
+
+static auto watchStack() -> void {
+    char here = 0;
+    stackStart = &here;
+    rlimit limit{};
+    if (getrlimit(RLIMIT_STACK, &limit) == 0 && limit.rlim_cur < kStackSize) {
+        limit.rlim_cur = limit.rlim_max < kStackSize ? limit.rlim_max : kStackSize;
+        setrlimit(RLIMIT_STACK, &limit);
+    }
+    static char own[1 << 16];
+    stack_t other{};
+    other.ss_sp = own;
+    other.ss_size = sizeof own;
+    sigaltstack(&other, nullptr);
+    struct sigaction action{};
+    action.sa_sigaction = stackEnded;
+    action.sa_flags = SA_SIGINFO | SA_ONSTACK | SA_RESETHAND;
+    sigaction(SIGSEGV, &action, nullptr);
+    sigaction(SIGBUS, &action, nullptr);
+}
+
 extern "C" auto kex_start() -> void {
+    watchStack();
     known.yes = atomNamed("true");
     known.no = atomNamed("false");
     known.none = atomNamed("None");

@@ -152,11 +152,11 @@ private:
                    std::to_string(arity) + ", " + text(made.shape->type) + ", " +
                    text(made.shape->owner) + ", " + text(made.shape->shown) + ", ptr " +
                    (made.shape->fields ? fields : "null") + ", ptr " + own(made.show, 1) +
-                   ", ptr " + own(made.compare, 2) + " }";
+                   ", ptr " + own(made.compare, 2) + ", ptr " + own(made.fromNumber, 2) + " }";
         }
         const auto count = std::to_string(program.shapes.size());
         m_globals = "%Text = type { ptr, i64 }\n"
-                    "%Shape = type { %Text, i64, %Text, %Text, %Text, ptr, ptr, ptr }\n" +
+                    "%Shape = type { %Text, i64, %Text, %Text, %Text, ptr, ptr, ptr, ptr }\n" +
                     m_globals + "@kex_shapes = constant [" + count + " x %Shape] " +
                     (all.empty() ? "zeroinitializer" : "[" + all + "]") +
                     "\n@kex_shape_count = constant i64 " + count + "\n";
@@ -386,20 +386,24 @@ private:
         const std::function<void()>& body) -> void {
         std::string outer;
         std::swap(outer, m_out);
-        const auto outerBlock = m_block;
-        const bool outerEnded = m_ended;
+        const auto outerBlock = std::exchange(m_block, "entry");
+        const bool outerEnded = std::exchange(m_ended, false);
         const bool outerBare = std::exchange(m_bareResult, bareResult);
         // None outside is entered from here.
         const auto outerLocals = std::exchange(m_locals, {});
-        open("entry");
+        const auto outerTries = std::exchange(m_tries, {});
+        const auto outerAllocations = std::exchange(m_allocations, {});
         body();
         m_functions += std::string("\ndefine internal tailcc ") + Value{"", bareResult}.type() +
-                       " " + name + "(" + given(params) + ") {\n" + m_out + "}\n";
+                       " " + name + "(" + given(params) + ") {\nentry:\n" + m_allocations + m_out +
+                       "}\n";
         std::swap(outer, m_out);
         m_block = outerBlock;
         m_ended = outerEnded;
         m_bareResult = outerBare;
         m_locals = outerLocals;
+        m_tries = outerTries;
+        m_allocations = outerAllocations;
     }
 
     auto emitFunction(const ir::FunDef& function) -> void {
@@ -419,6 +423,8 @@ private:
     struct Join {
         std::string label;
         std::vector<std::pair<std::string, Value>> values;
+        // How many `trying` it is in.
+        std::size_t tries = 0;
     };
 
     // A local function in scope (`calls` in emitting.hxx).
@@ -431,12 +437,19 @@ private:
         std::vector<Value> params;
         std::string start;
         Join* join = nullptr;
+        // How many `trying` it is in.
+        std::size_t tries = 0;
         // The blocks that go to the start, with what each gives the parameters.
         std::vector<std::pair<std::string, std::vector<std::string>>> given;
     };
 
-    auto choose(const std::vector<Value>& subjects, const std::vector<Clause>& clauses, Join* join)
-        -> void {
+    // The first clause that takes `subjects`; where none does, `otherwise` says
+    // what is called with the first of them.
+    auto choose(
+        const std::vector<Value>& subjects,
+        const std::vector<Clause>& clauses,
+        Join* join,
+        const std::string& otherwise = "") -> void {
         for (const auto& clause : clauses) {
             const Names<Value>::Scope scope(m_names);
             const auto next = label();
@@ -449,8 +462,19 @@ private:
             emit(*clause.body, join);
             open(next);
         }
-        m_declarations.insert("void @kex_no_clause() noreturn");
-        line("call void @kex_no_clause()");
+        if (otherwise.empty()) {
+            m_declarations.insert("void @kex_no_clause() noreturn");
+            line("call void @kex_no_clause()");
+            end("unreachable");
+        } else {
+            raise(otherwise, subjects.front());
+        }
+    }
+
+    // Ends the block with a call of the runtime's that does not return.
+    auto raise(const std::string& name, const Value& value) -> void {
+        m_declarations.insert("void @" + name + "(i64) noreturn");
+        line("call void @" + name + "(i64 " + word(value) + ")");
         end("unreachable");
     }
 
@@ -610,7 +634,7 @@ private:
         if (auto simple = simpleValue(*e)) {
             return *simple;
         }
-        Join join{label(), {}};
+        Join join{label(), {}, m_tries.size()};
         emit(e, &join);
         open(join.label);
         if (join.values.empty()) {
@@ -638,10 +662,21 @@ private:
             return;
         }
         if (join) {
+            leaveTries(join->tries);
             join->values.emplace_back(m_block, value);
             end("br label %" + join->label);
         } else {
-            end("ret " + kept(value, m_bareResult).typed());
+            const auto result = kept(value, m_bareResult).typed();
+            leaveTries(0);
+            end("ret " + result);
+        }
+    }
+
+    // Goes out of every `trying` but the first `kept` of those it is in.
+    auto leaveTries(std::size_t kept) -> void {
+        if (m_tries.size() > kept) {
+            m_declarations.insert("void @kex_try_end(ptr)");
+            line("call void @kex_try_end(ptr " + m_tries[kept] + ")");
         }
     }
 
@@ -705,7 +740,8 @@ private:
         return isBare(n.from) == isBare(n.to) ? simpleValue(*n.value)
                                               : kept(value(n.value), isBare(n.to));
     }
-    template <OneOf<ir::Let, ir::Seq, ir::Match, ir::Return, ir::LetRec> Node>
+    template <
+        OneOf<ir::Let, ir::Seq, ir::Match, ir::Return, ir::LetRec, ir::TryThrow, ir::TryCatch> Node>
     auto simple(const Node&) -> std::nullopt_t {
         return std::nullopt;
     }
@@ -976,6 +1012,34 @@ private:
         }
         emit(n.value, nullptr);
     }
+    auto write(const ir::TryThrow& n, Join*) -> void {
+        raise("kex_try_failed", value(n.error));
+    }
+    // C's `setjmp`: what fails in the body goes on right after it.
+    auto write(const ir::TryCatch& n, Join* join) -> void {
+        const auto handler = fresh();
+        // As large as the runtime's `Handler` is anywhere.
+        m_allocations += "  " + handler + " = alloca [512 x i8], align 16\n";
+        m_declarations.insert("void @kex_try_begin(ptr, i64)");
+        m_declarations.insert("i32 @_setjmp(ptr) returns_twice");
+        line("call void @kex_try_begin(ptr " + handler + ", i64 " + (n.tryOnly ? "1" : "0") + ")");
+        const auto again = fresh();
+        line(again + " = call i32 @_setjmp(ptr " + handler + ") returns_twice");
+        const auto first = fresh();
+        line(first + " = icmp eq i32 " + again + ", 0");
+        const auto body = label();
+        const auto failed = label();
+        end("br i1 " + first + ", label %" + body + ", label %" + failed);
+        open(body);
+        {
+            const Names<Value>::Scope scope(m_names);
+            m_tries.push_back(handler);
+            emit(n.body, join);
+            m_tries.pop_back();
+        }
+        open(failed);
+        choose({{runtime("kex_failure", {})}}, clausesOf(n), join, "kex_try_failed");
+    }
     auto write(const ir::Intrinsic& n, Join* join) -> void {
         const auto both = connective(n.op);
         if (!both) {
@@ -997,7 +1061,8 @@ private:
             write(n, *local, join);
             return;
         }
-        if (join || !n.module.empty()) {
+        // A call in a `trying` is over before that is.
+        if (join || !n.module.empty() || !m_tries.empty()) {
             deliver(*simple(n), join);
             return;
         }
@@ -1017,7 +1082,7 @@ private:
     }
 
     auto write(const ir::LetRec& n, Join* join) -> void {
-        Local local{&n, m_names, {}, {}, nullptr, {}};
+        Local local{&n, m_names, {}, {}, nullptr, 0, {}};
         m_locals.push_back(&local);
         if (entriesOf(n) <= 1) {
             emit(n.contBody, join);
@@ -1042,6 +1107,7 @@ private:
         for (std::size_t i = 0; i < args.size(); i++) {
             brought.push_back(kept(args[i], local.params[i].bare).name);
         }
+        leaveTries(local.tries);
         local.given.emplace_back(m_block, std::move(brought));
         end("br label %" + local.start);
         if (enters) {
@@ -1053,6 +1119,7 @@ private:
     auto start(Local& local, const std::vector<Value>& like, Join* join) -> void {
         local.start = label();
         local.join = join;
+        local.tries = m_tries.size();
         for (const auto& value : like) {
             local.params.push_back({fresh(), value.bare});
         }
@@ -1084,7 +1151,7 @@ private:
     }
 
     auto write(const ir::CallIndirect& n, Join* join) -> void {
-        if (join) {
+        if (join || !m_tries.empty()) {
             deliver(simple(n), join);
             return;
         }
@@ -1125,6 +1192,10 @@ private:
     std::map<std::string, std::vector<bool>> m_bareParams;
     std::map<std::string, bool> m_bareResults;
     std::vector<Local*> m_locals;
+    // The handlers of the `trying` bodies it is in, the outermost first, and the
+    // room for all handlers of the function.
+    std::vector<std::string> m_tries;
+    std::string m_allocations;
     // The function being written, the block in it, and whether that has ended.
     std::string m_out;
     std::string m_block;

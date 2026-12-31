@@ -24,11 +24,12 @@ namespace kex::backend {
 inline constexpr const char* kIntrinsic = "intrinsic";
 
 // A shape of the program's values, with the full names of its type's own
-// `showValue` and `compare`, or empty ones.
+// `showValue`, `compare` and `fromNumber`, or empty ones.
 struct ProgramShape {
     const ir::ValueShape* shape;
     std::string show;
     std::string compare;
+    std::string fromNumber;
 };
 
 struct WholeProgram {
