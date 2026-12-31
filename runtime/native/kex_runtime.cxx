@@ -26,6 +26,7 @@
 // that intrinsic; the compiler reads them, and refuses a program that needs
 // another.
 #include <gmp.h>
+#include <math.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -116,6 +117,15 @@ static auto write(Text text, FILE* file) -> void {
     write(text("runtime error: "), stderr);
     write(what, stderr);
     write(more, stderr);
+    write(text("\n"), stderr);
+    exit(1);
+}
+
+[[noreturn]] static auto failAbout(Text what, Text why) -> void {
+    fflush(stdout);
+    write(text("Error: "), stderr);
+    write(what, stderr);
+    write(why, stderr);
     write(text("\n"), stderr);
     exit(1);
 }
@@ -512,7 +522,7 @@ static auto nearestFloat(Value value) -> double {
 }
 
 // Numbered as the emitted code asks for them (src/backend/llvm.cxx).
-enum class Operation : int64_t { Add, Subtract, Multiply, Divide };
+enum class Operation : int64_t { Add, Subtract, Multiply, Divide, Power };
 
 static auto calculated(Operation operation, double a, double b) -> double {
     switch (operation) {
@@ -520,6 +530,7 @@ static auto calculated(Operation operation, double a, double b) -> double {
         case Operation::Subtract: return a - b;
         case Operation::Multiply: return a * b;
         case Operation::Divide: return a / b;
+        case Operation::Power: return pow(a, b);
     }
     return 0;
 }
@@ -543,6 +554,10 @@ static auto calculated(Operation operation, double a, double b) -> double {
                 site, text("Float multiplication: result overflowed ("), sign((a < 0) != (b < 0)));
         case Operation::Divide:
             failAt(site, text("Float division: result overflowed ("), sign((a < 0) != (b < 0)));
+        case Operation::Power:
+            failAt(
+                site, text("exponentiation: result overflowed ("),
+                sign(a < 0 && fabs(fmod(b, 2)) == 1));
     }
     fail("an operation there is not");
 }
@@ -638,6 +653,69 @@ extern "C" auto kex_rem(Value a, Value b) -> Value {
     return calculate(mpz_tdiv_r, a, b);
 }
 
+// intrinsic integer.modulo/2
+// With the sign of `b`, where kex_rem has that of `a`.
+extern "C" auto kex_integer_modulo(Value a, Value b) -> Value {
+    return kex_rem(add(kex_rem(a, b), b, text("")), b);
+}
+
+static auto power(Value a, Value b, Text site) -> Value {
+    if (!isInteger(a) || !isInteger(b) || (isSmall(b) && numberOf(b) < 0)) {
+        return calculateFloats(Operation::Power, a, b, site);
+    }
+    if (!isSmall(b)) {
+        fail("a power too large to calculate");
+    }
+    auto result = small(1);
+    auto factor = a;
+    for (auto left = numberOf(b); left > 0; left >>= 1) {
+        if (left & 1) {
+            result = multiply(result, factor, text(""));
+        }
+        if (left > 1) {
+            factor = multiply(factor, factor, text(""));
+        }
+    }
+    return result;
+}
+
+extern "C" auto kex_pow(Value a, Value b, const char* site, int64_t count) -> Value {
+    return power(a, b, {site, count});
+}
+
+// intrinsic number.pow/3
+extern "C" auto kex_number_pow(Value a, Value b, Value site) -> Value {
+    return power(a, b, textOf(site));
+}
+
+// `operation` of a number as a Float, which has a value for all but `what` says.
+static auto math(Text what, double (*operation)(double), Value value) -> Value {
+    const auto number = nearestFloat(value);
+    if (!__builtin_isfinite(number)) {
+        failAbout(what, text(": the Integer is too large for a Float"));
+    }
+    const auto result = operation(number);
+    if (__builtin_isnan(result)) {
+        failAbout(what, text(": undefined result (NaN)"));
+    }
+    return kex_float(result);
+}
+
+// intrinsic math.sqrt/1
+extern "C" auto kex_math_sqrt(Value value) -> Value {
+    return math(text("Math.sqrt"), sqrt, value);
+}
+
+// intrinsic math.sin/1
+extern "C" auto kex_math_sin(Value value) -> Value {
+    return math(text("Math.sin"), sin, value);
+}
+
+// intrinsic math.cos/1
+extern "C" auto kex_math_cos(Value value) -> Value {
+    return math(text("Math.cos"), cos, value);
+}
+
 // A Float that is a whole number, as an Integer.
 static auto integerFrom(double whole) -> Value {
     if (__builtin_fabs(whole) < 0x1p62) {
@@ -692,6 +770,11 @@ extern "C" auto kex_number_toInteger(Value value) -> Value {
     return rounded(value, Rounding::TowardZero);
 }
 
+// intrinsic math.floor/1
+extern "C" auto kex_math_floor(Value value) -> Value {
+    return kex_number_floor(value);
+}
+
 // intrinsic number.abs/1
 extern "C" auto kex_number_abs(Value value) -> Value {
     if (isFloat(value)) {
@@ -699,6 +782,11 @@ extern "C" auto kex_number_abs(Value value) -> Value {
     }
     const Operand number(value);
     return mpz_sgn(number.number()) < 0 ? kex_neg(value) : value;
+}
+
+// intrinsic math.abs/1
+extern "C" auto kex_math_abs(Value value) -> Value {
+    return kex_number_abs(value);
 }
 
 // The Shape of a record, a constructor or an atom, or null for none.
@@ -1514,6 +1602,33 @@ extern "C" auto kex_kex_kind(Value value) -> Value {
 
 // ── Ranges ──────────────────────────────────────────────────────────────────
 
+// A list being written from its first element on.
+class ListWriter {
+public:
+    auto add(Value element) -> void {
+        const auto cell = kex_cons(element, known.nil);
+        if (m_first == known.nil) {
+            m_first = cell;
+        } else {
+            partsOf(m_last)[1] = cell;
+        }
+        m_last = cell;
+    }
+
+    // The list, followed by the elements of `rest`.
+    auto before(Value rest) const -> Value {
+        if (m_first == known.nil) {
+            return rest;
+        }
+        partsOf(m_last)[1] = rest;
+        return m_first;
+    }
+
+private:
+    Value m_first = known.nil;
+    Value m_last = known.nil;
+};
+
 // intrinsic range.make/2
 extern "C" auto kex_range_make(Value first, Value last) -> Value {
     const auto range = kex_tagged(3);
@@ -1569,16 +1684,12 @@ extern "C" auto kex_range_items(Value range) -> Value {
         fail("only a range of Integers can be walked yet");
     }
     const bool up = compare(step, small(0)) > 0;
-    // The items follow a cell of its own, which is left out.
-    const auto before = kex_cons(first, known.nil);
-    auto end = before;
+    ListWriter items;
     for (auto at = first; up ? compare(at, last) <= 0 : compare(at, last) >= 0;
          at = add(at, step, text(""))) {
-        const auto cell = kex_cons(at, known.nil);
-        partsOf(end)[1] = cell;
-        end = cell;
+        items.add(at);
     }
-    return partsOf(before)[1];
+    return items.before(known.nil);
 }
 
 // ── Lists ───────────────────────────────────────────────────────────────────
@@ -1590,6 +1701,25 @@ static auto justOf(Value value) -> Value {
     parts[0] = known.just;
     parts[1] = value;
     return just;
+}
+
+// The elements of a list or a range, as a list.
+static auto elementsOf(Value value) -> Value {
+    if (isRange(value)) {
+        return kex_range_items(value);
+    }
+    if (!isList(value)) {
+        fail("the elements of a value that is not a list");
+    }
+    return value;
+}
+
+// How many `count` asks for, of a thing there cannot be more of than fit.
+static auto howMany(Value count) -> int64_t {
+    if (!isInteger(count)) {
+        fail("a count that is not an Integer");
+    }
+    return isSmall(count) ? numberOf(count) : mpz_sgn(bigOf(count)) < 0 ? 0 : INT64_MAX;
 }
 
 // intrinsic list.at/2
@@ -1625,7 +1755,7 @@ static auto isTruthy(Value value) -> bool {
 
 // intrinsic list.find/2
 extern "C" auto kex_list_find(Value list, Value block) -> Value {
-    for (auto rest = list; isKind(rest, Kind::Cell); rest = partsOf(rest)[1]) {
+    for (auto rest = elementsOf(list); isKind(rest, Kind::Cell); rest = partsOf(rest)[1]) {
         const auto element = partsOf(rest)[0];
         if (isTruthy(applyItem(block, element))) {
             return justOf(element);
@@ -1634,17 +1764,23 @@ extern "C" auto kex_list_find(Value list, Value block) -> Value {
     return known.none;
 }
 
-// The first element that no other is further than, in the direction of `sign`.
-static auto furthest(Value list, int sign) -> Value {
-    if (list == known.nil) {
+// The first element that no other is further than, in the direction of `sign`,
+// by what `block` gives for it if there is one.
+static auto furthest(Value list, const Value* block, int sign) -> Value {
+    const auto keyOf = [&](Value element) { return block ? applyItem(*block, element) : element; };
+    const auto elements = elementsOf(list);
+    if (elements == known.nil) {
         return known.none;
     }
-    auto found = partsOf(list)[0];
-    for (auto rest = partsOf(list)[1]; isKind(rest, Kind::Cell); rest = partsOf(rest)[1]) {
+    auto found = partsOf(elements)[0];
+    auto foundKey = keyOf(found);
+    for (auto rest = partsOf(elements)[1]; isKind(rest, Kind::Cell); rest = partsOf(rest)[1]) {
         const auto element = partsOf(rest)[0];
-        const int against = order(element, found);
+        const auto key = keyOf(element);
+        const int against = order(key, foundKey);
         if (sign > 0 ? against > 0 : against < 0) {
             found = element;
+            foundKey = key;
         }
     }
     return justOf(found);
@@ -1652,24 +1788,367 @@ static auto furthest(Value list, int sign) -> Value {
 
 // intrinsic list.max/1
 extern "C" auto kex_list_max(Value list) -> Value {
-    return furthest(list, 1);
+    return furthest(list, nullptr, 1);
 }
 
 // intrinsic list.min/1
 extern "C" auto kex_list_min(Value list) -> Value {
-    return furthest(list, -1);
+    return furthest(list, nullptr, -1);
+}
+
+// intrinsic list.maxBy/2
+extern "C" auto kex_list_maxBy(Value list, Value block) -> Value {
+    return furthest(list, &block, 1);
+}
+
+// intrinsic list.minBy/2
+extern "C" auto kex_list_minBy(Value list, Value block) -> Value {
+    return furthest(list, &block, -1);
+}
+
+// intrinsic list.first/1
+extern "C" auto kex_list_first(Value list) -> Value {
+    return isKind(list, Kind::Cell) ? justOf(partsOf(list)[0]) : known.none;
+}
+
+// intrinsic list.last/1
+extern "C" auto kex_list_last(Value list) -> Value {
+    auto found = known.none;
+    for (auto rest = elementsOf(list); isKind(rest, Kind::Cell); rest = partsOf(rest)[1]) {
+        found = rest;
+    }
+    return found == known.none ? found : justOf(partsOf(found)[0]);
+}
+
+// intrinsic list.reverse/1
+extern "C" auto kex_list_reverse(Value list) -> Value {
+    auto reversed = known.nil;
+    for (auto rest = elementsOf(list); isKind(rest, Kind::Cell); rest = partsOf(rest)[1]) {
+        reversed = kex_cons(partsOf(rest)[0], reversed);
+    }
+    return reversed;
+}
+
+// intrinsic lists.append/2
+extern "C" auto kex_lists_append(Value first, Value second) -> Value {
+    ListWriter joined;
+    for (auto rest = elementsOf(first); isKind(rest, Kind::Cell); rest = partsOf(rest)[1]) {
+        joined.add(partsOf(rest)[0]);
+    }
+    return joined.before(second);
+}
+
+// intrinsic list.push/2
+extern "C" auto kex_list_push(Value list, Value value) -> Value {
+    return kex_lists_append(list, kex_cons(value, known.nil));
+}
+
+// intrinsic list.take/2
+extern "C" auto kex_list_take(Value list, Value count) -> Value {
+    ListWriter taken;
+    auto rest = elementsOf(list);
+    for (auto left = howMany(count); left > 0 && isKind(rest, Kind::Cell); left--) {
+        taken.add(partsOf(rest)[0]);
+        rest = partsOf(rest)[1];
+    }
+    return taken.before(known.nil);
+}
+
+// intrinsic list.drop/2
+extern "C" auto kex_list_drop(Value list, Value count) -> Value {
+    auto rest = elementsOf(list);
+    for (auto left = howMany(count); left > 0 && isKind(rest, Kind::Cell); left--) {
+        rest = partsOf(rest)[1];
+    }
+    return rest;
+}
+
+// intrinsic list.sum/1
+extern "C" auto kex_list_sum(Value list) -> Value {
+    auto sum = small(0);
+    for (auto rest = elementsOf(list); isKind(rest, Kind::Cell); rest = partsOf(rest)[1]) {
+        sum = add(sum, partsOf(rest)[0], text(""));
+    }
+    return sum;
+}
+
+// intrinsic list.map/2
+extern "C" auto kex_list_map(Value list, Value block) -> Value {
+    ListWriter mapped;
+    for (auto rest = elementsOf(list); isKind(rest, Kind::Cell); rest = partsOf(rest)[1]) {
+        mapped.add(applyItem(block, partsOf(rest)[0]));
+    }
+    return mapped.before(known.nil);
+}
+
+// intrinsic list.flatMap/2
+extern "C" auto kex_list_flatMap(Value list, Value block) -> Value {
+    ListWriter mapped;
+    for (auto rest = elementsOf(list); isKind(rest, Kind::Cell); rest = partsOf(rest)[1]) {
+        auto inner = elementsOf(applyItem(block, partsOf(rest)[0]));
+        for (; isKind(inner, Kind::Cell); inner = partsOf(inner)[1]) {
+            mapped.add(partsOf(inner)[0]);
+        }
+    }
+    return mapped.before(known.nil);
+}
+
+// intrinsic list.foldLeft/3
+extern "C" auto kex_list_foldLeft(Value list, Value first, Value block) -> Value {
+    auto value = first;
+    for (auto rest = elementsOf(list); isKind(rest, Kind::Cell); rest = partsOf(rest)[1]) {
+        value = kex_apply2(block, value, partsOf(rest)[0]);
+    }
+    return value;
+}
+
+// intrinsic list.partition/2
+extern "C" auto kex_list_partition(Value list, Value block) -> Value {
+    ListWriter chosen;
+    ListWriter others;
+    for (auto rest = elementsOf(list); isKind(rest, Kind::Cell); rest = partsOf(rest)[1]) {
+        const auto element = partsOf(rest)[0];
+        (isTruthy(applyItem(block, element)) ? chosen : others).add(element);
+    }
+    const auto both = kex_tuple(2);
+    partsOf(both)[0] = chosen.before(known.nil);
+    partsOf(both)[1] = others.before(known.nil);
+    return both;
+}
+
+// Whether `block` holds as `wanted` for any element.
+static auto anyIs(Value list, Value block, bool wanted) -> bool {
+    for (auto rest = elementsOf(list); isKind(rest, Kind::Cell); rest = partsOf(rest)[1]) {
+        if (isTruthy(applyItem(block, partsOf(rest)[0])) == wanted) {
+            return true;
+        }
+    }
+    return false;
+}
+
+// intrinsic list.all?/2
+extern "C" auto kex_list_all_(Value list, Value block) -> Value {
+    return truth(!anyIs(list, block, false));
+}
+
+// intrinsic list.any?/2
+extern "C" auto kex_list_any_(Value list, Value block) -> Value {
+    return truth(anyIs(list, block, true));
+}
+
+// intrinsic list.join/2
+extern "C" auto kex_list_join_2(Value list, Value between) -> Value {
+    Writer out(Kind::String, kShownRoom);
+    const auto separator = kex_kex_show(between);
+    const auto elements = elementsOf(list);
+    for (auto rest = elements; isKind(rest, Kind::Cell); rest = partsOf(rest)[1]) {
+        out.add(rest == elements ? text("") : textOf(separator));
+        addShown(out, partsOf(rest)[0]);
+    }
+    return out.value();
 }
 
 // intrinsic list.join/1
-extern "C" auto kex_list_join(Value list) -> Value {
-    const auto count = numberOf(kex_list_length(list));
-    const auto strings = kex_tuple(count);
-    auto rest = list;
-    for (int64_t i = 0; i < count; i++) {
-        partsOf(strings)[i] = kex_kex_show(partsOf(rest)[0]);
-        rest = partsOf(rest)[1];
+extern "C" auto kex_list_join_1(Value list) -> Value {
+    return kex_list_join_2(list, stringOf(text("")));
+}
+
+// ── Strings ─────────────────────────────────────────────────────────────────
+
+static auto isContinuation(char byte) -> bool {
+    return (static_cast<unsigned char>(byte) & 0xc0) == 0x80;
+}
+
+// How many bytes the first `count` characters take.
+static auto bytesOf(Text string, int64_t count) -> int64_t {
+    int64_t at = 0;
+    for (; count > 0 && at < string.count; count--) {
+        at++;
+        while (at < string.count && isContinuation(string.bytes[at])) {
+            at++;
+        }
     }
-    return kex_join(strings);
+    return at;
+}
+
+static auto after(Text string, int64_t bytes) -> Text {
+    return {string.bytes + bytes, string.count - bytes};
+}
+
+static auto startsWith(Text string, Text start) -> bool {
+    return string.count >= start.count && sameText({string.bytes, start.count}, start);
+}
+
+// Where `part`, which is not empty, is in `string`, or -1.
+static auto placeOf(Text string, Text part) -> int64_t {
+    const auto* found = static_cast<const char*>(memmem(
+        string.bytes, static_cast<size_t>(string.count), part.bytes,
+        static_cast<size_t>(part.count)));
+    return found ? found - string.bytes : -1;
+}
+
+// intrinsic string.count/1
+extern "C" auto kex_string_count(Value string) -> Value {
+    const auto text = textOf(string);
+    int64_t count = 0;
+    for (int64_t i = 0; i < text.count; i++) {
+        count += isContinuation(text.bytes[i]) ? 0 : 1;
+    }
+    return small(count);
+}
+
+// intrinsic string.take/2
+extern "C" auto kex_string_take(Value string, Value count) -> Value {
+    const auto text = textOf(string);
+    return stringOf({text.bytes, bytesOf(text, howMany(count))});
+}
+
+// intrinsic string.drop/2
+extern "C" auto kex_string_drop(Value string, Value count) -> Value {
+    const auto text = textOf(string);
+    return stringOf(after(text, bytesOf(text, howMany(count))));
+}
+
+// intrinsic string.contains?/2
+extern "C" auto kex_string_contains_(Value string, Value part) -> Value {
+    return truth(textOf(part).count == 0 || placeOf(textOf(string), textOf(part)) >= 0);
+}
+
+// intrinsic string.startsWith?/2
+extern "C" auto kex_string_startsWith_(Value string, Value start) -> Value {
+    return truth(startsWith(textOf(string), textOf(start)));
+}
+
+// intrinsic string.endsWith?/2
+extern "C" auto kex_string_endsWith_(Value string, Value end) -> Value {
+    const auto text = textOf(string);
+    const auto before = text.count - textOf(end).count;
+    return truth(before >= 0 && sameText(after(text, before), textOf(end)));
+}
+
+// intrinsic string.replace/3
+extern "C" auto kex_string_replace(Value string, Value part, Value by) -> Value {
+    auto left = textOf(string);
+    const auto wanted = textOf(part);
+    const auto other = textOf(by);
+    Writer out(Kind::String, left.count);
+    if (wanted.count == 0) {
+        // It is before each character and at the end.
+        out.add(other);
+        while (left.count > 0) {
+            const auto bytes = bytesOf(left, 1);
+            out.add({left.bytes, bytes});
+            out.add(other);
+            left = after(left, bytes);
+        }
+        return out.value();
+    }
+    for (auto at = placeOf(left, wanted); at >= 0; at = placeOf(left, wanted)) {
+        out.add({left.bytes, at});
+        out.add(other);
+        left = after(left, at + wanted.count);
+    }
+    out.add(left);
+    return out.value();
+}
+
+// How many bytes of Unicode's White_Space `string` starts with, or 0.
+static auto spaceAt(Text string) -> int64_t {
+    if (string.count > 0 &&
+        (string.bytes[0] == ' ' || (string.bytes[0] >= '\t' && string.bytes[0] <= '\r'))) {
+        return 1;
+    }
+    static constexpr const char* kSpaces[] = {"\u0085", "\u00a0", "\u1680", "\u2000", "\u2001",
+                                              "\u2002", "\u2003", "\u2004", "\u2005", "\u2006",
+                                              "\u2007", "\u2008", "\u2009", "\u200a", "\u2028",
+                                              "\u2029", "\u202f", "\u205f", "\u3000"};
+    for (const auto* space : kSpaces) {
+        if (startsWith(string, text(space))) {
+            return text(space).count;
+        }
+    }
+    return 0;
+}
+
+static auto trimmedStart(Text string) -> Text {
+    while (const auto bytes = spaceAt(string)) {
+        string = after(string, bytes);
+    }
+    return string;
+}
+
+static auto trimmedEnd(Text string) -> Text {
+    while (string.count > 0) {
+        auto last = string.count - 1;
+        while (last > 0 && isContinuation(string.bytes[last])) {
+            last--;
+        }
+        if (spaceAt(after(string, last)) == 0) {
+            break;
+        }
+        string.count = last;
+    }
+    return string;
+}
+
+// intrinsic string.trimStart/1
+extern "C" auto kex_string_trimStart(Value string) -> Value {
+    return stringOf(trimmedStart(textOf(string)));
+}
+
+// intrinsic string.trimEnd/1
+extern "C" auto kex_string_trimEnd(Value string) -> Value {
+    return stringOf(trimmedEnd(textOf(string)));
+}
+
+// intrinsic string.trim/1
+extern "C" auto kex_string_trim(Value string) -> Value {
+    return stringOf(trimmedEnd(trimmedStart(textOf(string))));
+}
+
+// Each letter from `first` on in the other case.
+static auto inCase(Value string, char first, char other) -> Value {
+    const auto from = textOf(string);
+    Writer out(Kind::String, from.count);
+    for (int64_t i = 0; i < from.count; i++) {
+        const char c = from.bytes[i];
+        if (static_cast<unsigned char>(c) >= 0x80) {
+            // Which has another case takes Unicode's tables.
+            fail("the case of text beyond ASCII cannot be changed yet");
+        }
+        const char changed =
+            c >= first && c < first + 26 ? static_cast<char>(c - first + other) : c;
+        out.add({&changed, 1});
+    }
+    return out.value();
+}
+
+// intrinsic string.upperCase/1
+extern "C" auto kex_string_upperCase(Value string) -> Value {
+    return inCase(string, 'a', 'A');
+}
+
+// intrinsic string.lowerCase/1
+extern "C" auto kex_string_lowerCase(Value string) -> Value {
+    return inCase(string, 'A', 'a');
+}
+
+// ── Records ─────────────────────────────────────────────────────────────────
+
+// intrinsic type.updateRecord/3
+extern "C" auto kex_type_updateRecord(Value record, Value name, Value value) -> Value {
+    const auto* shape = shapeOf(record);
+    for (int64_t i = 0; shape && shape->fields && i < shape->arity; i++) {
+        if (sameText(shape->fields[i], textOf(name))) {
+            const auto parts = partsOf(record);
+            const auto updated = kex_tagged(parts.count);
+            for (int64_t each = 0; each < parts.count; each++) {
+                partsOf(updated)[each] = each == i + 1 ? value : parts[each];
+            }
+            return updated;
+        }
+    }
+    fail("only a field that a record has can be assigned");
 }
 
 // ── For any type ────────────────────────────────────────────────────────────
@@ -1699,22 +2178,6 @@ extern "C" auto kex_number_neq(Value a, Value b) -> Value {
     return kex_not(kex_prelude___(a, b));
 }
 
-// The elements of `a`, then `list`.
-static auto joinLists(Value a, Value list) -> Value {
-    const auto count = numberOf(kex_list_length(a));
-    const auto elements = kex_tuple(count);
-    auto rest = a;
-    for (int64_t i = 0; i < count; i++) {
-        partsOf(elements)[i] = partsOf(rest)[0];
-        rest = partsOf(rest)[1];
-    }
-    auto result = list;
-    for (int64_t i = count; i > 0; i--) {
-        result = kex_cons(partsOf(elements)[i - 1], result);
-    }
-    return result;
-}
-
 // intrinsic number.add/2
 extern "C" auto kex_number_add(Value a, Value b) -> Value {
     if (isKind(a, Kind::String) && isKind(b, Kind::String)) {
@@ -1724,7 +2187,7 @@ extern "C" auto kex_number_add(Value a, Value b) -> Value {
         return kex_join(strings);
     }
     if (isList(a) && isList(b)) {
-        return joinLists(a, b);
+        return kex_lists_append(a, b);
     }
     return add(a, b, text(""));
 }
@@ -1767,6 +2230,18 @@ extern "C" auto kex_number_gte(Value a, Value b, Value) -> Value {
 // intrinsic prelude.size/2
 extern "C" [[noreturn]] auto kex_prelude_size(Value, Value) -> Value {
     fail("the size of a value of this type cannot be asked yet");
+}
+
+// intrinsic prelude.drop/2
+extern "C" auto kex_prelude_drop(Value value, Value count) -> Value {
+    return isKind(value, Kind::String) ? kex_string_drop(value, count)
+                                       : kex_list_drop(value, count);
+}
+
+// intrinsic prelude.take/2
+extern "C" auto kex_prelude_take(Value value, Value count) -> Value {
+    return isKind(value, Kind::String) ? kex_string_take(value, count)
+                                       : kex_list_take(value, count);
 }
 
 // intrinsic prelude.items/1

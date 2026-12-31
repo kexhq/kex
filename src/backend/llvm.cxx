@@ -2,7 +2,7 @@
 // it is compiled and linked with (runtime/native/kex_runtime.cxx, which says how
 // each value is kept):
 //
-//   clang -O2 -std=c++20 -Wno-override-module fact.ll kex_runtime.cxx $(pkg-config --cflags --libs gmp) -o fact
+//   clang -O2 -std=c++20 -Wno-override-module fact.ll kex_runtime.cxx $(pkg-config --cflags --libs gmp) -lm -o fact
 //
 // Every value is an `i64`, but a Float where the IR says that it is one: that is
 // a bare `double`. Functions have the `tailcc` convention, so a call in
@@ -104,7 +104,7 @@ public:
 
     auto text() const -> std::string {
         std::string out = "; Compile with: clang -O2 -std=c++20 -Wno-override-module <this file> " +
-                          std::string(kFile) + " $(pkg-config --cflags --libs gmp)\n\n" +
+                          std::string(kFile) + " $(pkg-config --cflags --libs gmp) -lm\n\n" +
                           m_globals + "\n";
         for (const auto& declaration : m_declarations) {
             out += "declare " + declaration + "\n";
@@ -707,7 +707,7 @@ private:
                 return Value{runtime("kex_join", {object("kex_tuple", words(values(n.args)))})};
             case Op::TupleSize: return call("kex_tuple_size");
             case Op::Div: return arithmetic("kex_div");
-            case Op::Pow: unsupported("`^`", kTarget);
+            case Op::Pow: return arithmetic("kex_pow");
             case Op::IsInteger: return call("kex_is_integer");
             case Op::IsFloat: return call("kex_is_float");
             case Op::IsNumber: return call("kex_is_number");

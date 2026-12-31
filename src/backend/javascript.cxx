@@ -473,7 +473,7 @@ private:
             case Op::Join: return call("join");
             case Op::TupleSize: return call("tupleSize");
             case Op::Div: return arithmetic("div");
-            case Op::Pow: unsupported("`^`", kTarget);
+            case Op::Pow: return arithmetic("number_pow");
             case Op::IsInteger: return call("isInteger");
             case Op::IsFloat: return call("isFloat");
             case Op::IsNumber: return call("isNumber");

@@ -7,6 +7,7 @@
 #include "../ir/module_passes.hxx"
 #include "../ir/walk.hxx"
 
+#include <algorithm>
 #include <cctype>
 #include <deque>
 #include <map>
@@ -200,7 +201,13 @@ private:
         }
         Call call;
         call.module = kIntrinsic;
-        call.name = name;
+        // `list.join/1` and `list.join/2`: neither language has both by one name.
+        // `prelude.to/Showable/3` is another function than `prelude.to/2`.
+        const bool shared =
+            std::ranges::count_if(m_intrinsics, [&](const std::string& each) {
+                return each.starts_with(name + "/") && each.rfind('/') == name.size();
+            }) > 1;
+        call.name = shared ? name + "/" + std::to_string(arity) : name;
         call.arity = arity;
         call.args = std::move(args);
         return expr(std::move(call));

@@ -268,6 +268,38 @@ export function rem(a, b) {
   return normal(BigInt(a) % BigInt(b));
 }
 
+// intrinsic integer.modulo/2
+/** With the sign of `b`, where `rem` has that of `a`. */
+export const integer_modulo = (a, b) => rem(add(rem(a, b), b), b);
+
+// intrinsic number.pow/3
+export function number_pow(a, b, site) {
+  if (isInteger(a) && isInteger(b) && b >= 0) return normal(BigInt(a) ** BigInt(b));
+  if (!isNumber(a) || !isNumber(b)) return fail("only numbers can be calculated with yet");
+  const power = nearestFloat(a) ** nearestFloat(b);
+  if (Number.isFinite(power)) return new Float(power);
+  const negative = a < 0 && isInteger(b) && rem(b, 2) !== 0;
+  return failAt(site, `exponentiation: result overflowed (${infinity(negative)})`);
+}
+
+/** `operation` of a number as a Float, which has a value for all but `what` says. */
+function math(what, operation, value) {
+  const number = nearestFloat(value);
+  if (!Number.isFinite(number)) return fail(`Math.${what}: the Integer is too large for a Float`);
+  const result = operation(number);
+  return Number.isNaN(result) ? fail(`Math.${what}: undefined result (NaN)`) : new Float(result);
+}
+
+// intrinsic math.sqrt/1
+export const math_sqrt = (value) => math("sqrt", Math.sqrt, value);
+
+// intrinsic math.sin/1
+export const math_sin = (value) => math("sin", Math.sin, value);
+
+// intrinsic math.cos/1
+export const math_cos = (value) => math("cos", Math.cos, value);
+
+// intrinsic number.floor/1
 // intrinsic number.floor/1
 export const number_floor = (value) =>
   isInteger(value) ? value : integerFrom(Math.floor(floatValue(value)));
@@ -294,6 +326,12 @@ export function number_abs(value) {
   if (value instanceof Float) return new Float(Math.abs(value.value));
   return value < 0 ? neg(value) : value;
 }
+
+// intrinsic math.floor/1
+export const math_floor = number_floor;
+
+// intrinsic math.abs/1
+export const math_abs = number_abs;
 
 // ── Comparing ───────────────────────────────────────────────────────────────
 
@@ -594,12 +632,28 @@ export function range_items(range) {
   if (!isInteger(first) || !isInteger(last)) return fail("only a range of Integers can be walked yet");
   const items = [];
   for (let at = first; step > 0 ? at <= last : at >= last; at = add(at, step, "")) items.push(at);
-  return items.reduceRight((rest, item) => new Cons(item, rest), nil);
+  return listOf(items);
 }
 
 // ── Lists ───────────────────────────────────────────────────────────────────
 
 const just = (value) => new Tagged("Just", [value]);
+
+/** The elements of an array as a list, before those of `tail`. */
+const listOf = (elements, tail = nil) =>
+  elements.reduceRight((rest, element) => new Cons(element, rest), tail);
+
+/** The elements of a list or a range, in an array. @param {Value} value @returns {Value[]} */
+function elementsOf(value) {
+  const list = value instanceof Tagged && value.tag === "Range" ? range_items(value) : value;
+  if (!isList(list)) return fail("the elements of a value that is not a list");
+  const elements = [];
+  for (let rest = list; rest instanceof Cons; rest = rest.tail) elements.push(rest.head);
+  return elements;
+}
+
+/** A list where it can be used as it is, without the array. */
+const asList = (value) => (isList(value) ? value : listOf(elementsOf(value)));
 
 // intrinsic list.length/1
 export function list_length(list) {
@@ -628,33 +682,190 @@ const isTruthy = (value) => value !== false && value !== atom("None") && value !
 
 // intrinsic list.find/2
 export function list_find(list, block) {
-  for (let rest = list; rest instanceof Cons; rest = rest.tail) {
+  for (let rest = asList(list); rest instanceof Cons; rest = rest.tail) {
     if (isTruthy(applyItem(block, rest.head))) return just(rest.head);
   }
   return atom("None");
 }
 
-/** The first element that `wins(another, it)` holds for no other. */
-function best(list, wins) {
-  if (list === nil) return atom("None");
-  let found = list.head;
-  for (let rest = list.tail; rest instanceof Cons; rest = rest.tail) {
-    if (wins(order(rest.head, found))) found = rest.head;
+/** The first element whose key no other's `wins` against. */
+function best(list, keyOf, wins) {
+  const elements = elementsOf(list);
+  if (elements.length === 0) return atom("None");
+  let found = elements[0];
+  let foundKey = keyOf(found);
+  for (const element of elements.slice(1)) {
+    const key = keyOf(element);
+    if (wins(order(key, foundKey))) [found, foundKey] = [element, key];
   }
   return just(found);
 }
 
+const itself = (value) => value;
+const isGreater = (against) => against > 0;
+const isLess = (against) => against < 0;
+
 // intrinsic list.max/1
-export const list_max = (list) => best(list, (against) => against > 0);
+export const list_max = (list) => best(list, itself, isGreater);
 
 // intrinsic list.min/1
-export const list_min = (list) => best(list, (against) => against < 0);
+export const list_min = (list) => best(list, itself, isLess);
+
+// intrinsic list.maxBy/2
+export const list_maxBy = (list, block) => best(list, (item) => applyItem(block, item), isGreater);
+
+// intrinsic list.minBy/2
+export const list_minBy = (list, block) => best(list, (item) => applyItem(block, item), isLess);
+
+// intrinsic list.first/1
+export const list_first = (list) => (list instanceof Cons ? just(list.head) : atom("None"));
+
+// intrinsic list.last/1
+export function list_last(list) {
+  const elements = elementsOf(list);
+  return elements.length === 0 ? atom("None") : just(elements[elements.length - 1]);
+}
+
+// intrinsic list.reverse/1
+export const list_reverse = (list) => listOf(elementsOf(list).reverse());
+
+// intrinsic list.push/2
+export const list_push = (list, value) => listOf(elementsOf(list), new Cons(value, nil));
+
+// intrinsic lists.append/2
+export const lists_append = (first, second) => listOf(elementsOf(first), second);
+
+// intrinsic list.take/2
+export function list_take(list, count) {
+  const taken = [];
+  for (let rest = asList(list); rest instanceof Cons && taken.length < count; rest = rest.tail) {
+    taken.push(rest.head);
+  }
+  return listOf(taken);
+}
+
+// intrinsic list.drop/2
+export function list_drop(list, count) {
+  let rest = asList(list);
+  for (let dropped = 0; dropped < count && rest instanceof Cons; dropped++) rest = rest.tail;
+  return rest;
+}
+
+// intrinsic list.sum/1
+export const list_sum = (list) => elementsOf(list).reduce((sum, element) => add(sum, element, ""), 0);
+
+// intrinsic list.map/2
+export const list_map = (list, block) => listOf(elementsOf(list).map((item) => applyItem(block, item)));
+
+// intrinsic list.flatMap/2
+export const list_flatMap = (list, block) =>
+  listOf(elementsOf(list).flatMap((item) => elementsOf(applyItem(block, item))));
+
+// intrinsic list.foldLeft/3
+export const list_foldLeft = (list, first, block) =>
+  elementsOf(list).reduce((value, item) => apply(block, value, item), first);
+
+/** Whether a block holds for an item. */
+const holds = (block) => (item) => isTruthy(applyItem(block, item));
+
+// intrinsic list.partition/2
+export function list_partition(list, block) {
+  const [chosen, others] = [[], []];
+  for (const item of elementsOf(list)) (holds(block)(item) ? chosen : others).push(item);
+  return [listOf(chosen), listOf(others)];
+}
+
+// intrinsic list.all?/2
+export const list_all_ = (list, block) => elementsOf(list).every(holds(block));
+
+// intrinsic list.any?/2
+export const list_any_ = (list, block) => elementsOf(list).some(holds(block));
 
 // intrinsic list.join/1
-export function list_join(list) {
-  let text = "";
-  for (let rest = list; rest instanceof Cons; rest = rest.tail) text += show(rest.head);
-  return text;
+export const list_join_1 = (list) => list_join_2(list, "");
+
+// intrinsic list.join/2
+export const list_join_2 = (list, between) => elementsOf(list).map(show).join(show(between));
+
+// ── Strings ─────────────────────────────────────────────────────────────────
+
+/** @param {Value} value @returns {string} */
+const textOf = (value) =>
+  typeof value === "string" ? value : fail("the text of a value that is not a String");
+
+/** Where the code point after `count` others starts. @param {string} text */
+function after(text, count) {
+  let at = 0;
+  for (let passed = 0; passed < count && at < text.length; passed++) {
+    at += /** @type {number} */ (text.codePointAt(at)) > 0xffff ? 2 : 1;
+  }
+  return at;
+}
+
+// intrinsic string.count/1
+export function string_count(string) {
+  let count = 0;
+  for (const _ of textOf(string)) count++;
+  return count;
+}
+
+// intrinsic string.take/2
+export const string_take = (string, count) => textOf(string).slice(0, after(string, count));
+
+// intrinsic string.drop/2
+export const string_drop = (string, count) => textOf(string).slice(after(string, count));
+
+// intrinsic string.contains?/2
+export const string_contains_ = (string, part) => textOf(string).includes(textOf(part));
+
+// intrinsic string.startsWith?/2
+export const string_startsWith_ = (string, start) => textOf(string).startsWith(textOf(start));
+
+// intrinsic string.endsWith?/2
+export const string_endsWith_ = (string, end) => textOf(string).endsWith(textOf(end));
+
+// intrinsic string.replace/3
+export function string_replace(string, part, by) {
+  const other = textOf(by);
+  // An empty part is before each character and at the end.
+  if (textOf(part) === "") return other + [...textOf(string)].map((each) => each + other).join("");
+  return textOf(string).split(part).join(other);
+}
+
+// Unicode's White_Space, where JavaScript's own takes U+FEFF too and not U+0085.
+const space = "[\\t-\\r \\x85\\xa0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000]+";
+const spaceBefore = new RegExp(`^${space}`);
+const isSpace = new RegExp(`^${space}$`);
+
+// intrinsic string.trimStart/1
+export const string_trimStart = (string) => textOf(string).replace(spaceBefore, "");
+
+// intrinsic string.trimEnd/1
+export function string_trimEnd(string) {
+  let end = textOf(string).length;
+  while (end > 0 && isSpace.test(string[end - 1])) end--;
+  return string.slice(0, end);
+}
+
+// intrinsic string.trim/1
+export const string_trim = (string) => string_trimEnd(string_trimStart(string));
+
+/** One by one: JavaScript looks around a final sigma. */
+const eachCharacter = (string, change) => [...textOf(string)].map(change).join("");
+
+// intrinsic string.upperCase/1
+export const string_upperCase = (string) => eachCharacter(string, (each) => each.toUpperCase());
+
+// intrinsic string.lowerCase/1
+export const string_lowerCase = (string) => eachCharacter(string, (each) => each.toLowerCase());
+
+// ── Records ─────────────────────────────────────────────────────────────────
+
+// intrinsic type.updateRecord/3
+export function type_updateRecord(record, name, value) {
+  const at = shapeOf(record)?.fields?.indexOf(name.name) ?? -1;
+  if (at < 0) return fail("only a field that a record has can be assigned");
+  return new Tagged(record.tag, record.fields.map((each, i) => (i === at ? value : each)));
 }
 
 // ── For any type ────────────────────────────────────────────────────────────
@@ -678,17 +889,10 @@ export const number_eq = prelude___;
 // intrinsic number.neq/2
 export const number_neq = (a, b) => !prelude___(a, b);
 
-/** The elements of `a`, then `list`. */
-function joinLists(a, list) {
-  const elements = [];
-  for (let rest = a; rest instanceof Cons; rest = rest.tail) elements.push(rest.head);
-  return elements.reduceRight((rest, element) => new Cons(element, rest), list);
-}
-
 // intrinsic number.add/2
 export function number_add(a, b) {
   if (typeof a === "string" && typeof b === "string") return a + b;
-  return isList(a) && isList(b) ? joinLists(a, b) : add(a, b, "");
+  return isList(a) && isList(b) ? lists_append(a, b) : add(a, b, "");
 }
 // intrinsic number.sub/3
 export const number_sub = sub;
@@ -707,6 +911,14 @@ export const number_gte = (a, b, _site) => atLeast(a, b);
 
 // intrinsic prelude.size/2
 export const prelude_size = () => fail("the size of a value of this type cannot be asked yet");
+
+// intrinsic prelude.drop/2
+export const prelude_drop = (value, count) =>
+  typeof value === "string" ? string_drop(value, count) : list_drop(value, count);
+
+// intrinsic prelude.take/2
+export const prelude_take = (value, count) =>
+  typeof value === "string" ? string_take(value, count) : list_take(value, count);
 
 // intrinsic prelude.items/1
 export function prelude_items(value) {
