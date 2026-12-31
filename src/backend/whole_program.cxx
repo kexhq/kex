@@ -1,5 +1,6 @@
 #include "backend.hxx"
 #include "conversions.hxx"
+#include "emitting.hxx"
 
 #include "../common/well_known.hxx"
 #include "../ir/clone.hxx"
@@ -11,8 +12,12 @@
 #include <cctype>
 #include <deque>
 #include <map>
+#include <optional>
 #include <sstream>
 #include <stdexcept>
+#include <type_traits>
+#include <utility>
+#include <variant>
 
 namespace kex::backend {
 
@@ -32,6 +37,7 @@ auto cloneFunction(const ir::FunDef& function) -> ir::FunDef {
     ir::FunDef copy;
     copy.name = function.name;
     copy.arity = function.arity;
+    copy.isCollisionDispatcher = function.isCollisionDispatcher;
     for (const auto& clause : function.clauses) {
         ir::FunClause cloned;
         for (const auto& param : clause.params) {
@@ -88,12 +94,13 @@ public:
     auto run(const std::string& entry) -> WholeProgram {
         WholeProgram program;
         program.main = reach(entry, "main", 0);
-        while (!m_pending.empty()) {
-            const auto [module, function] = m_pending.front();
-            m_pending.pop_front();
+        while (const auto next = nextFunction()) {
+            const auto& [module, function] = *next;
             auto copy = cloneFunction(*function);
             copy.name = module + ":" + function->name;
             m_module = module;
+            m_picksByType = function->isCollisionDispatcher &&
+                            !m_own.contains({module, function->name, function->arity});
             for (auto& clause : copy.clauses) {
                 if (clause.test) {
                     unsupported("a clause's test", m_target);
@@ -128,6 +135,34 @@ private:
         auto operator<=>(const Key&) const = default;
     };
 
+    using Function = std::pair<std::string, const ir::FunDef*>;
+
+    // The next one to gather: those only some type's values reach come last.
+    auto nextFunction() -> std::optional<Function> {
+        while (m_pending.empty() && !m_perType.empty()) {
+            m_onlyPerType = true;
+            const auto [key, function] = m_perType.front();
+            m_perType.pop_front();
+            if (m_reached.insert(key).second) {
+                return Function{key.module, function};
+            }
+        }
+        if (m_pending.empty()) {
+            return std::nullopt;
+        }
+        auto next = m_pending.front();
+        m_pending.pop_front();
+        return next;
+    }
+
+    // Whether what is being gathered may never run: a library function that picks one
+    // by the type of a value reaches that of every type there is, `put` of a
+    // file too where the program has only maps. What the backend lacks for it
+    // ends the program where it is called, and does not refuse it.
+    auto mayNeverRun() const -> bool {
+        return m_onlyPerType || m_picksByType;
+    }
+
     // The full name of a function of the program or the library, which is
     // gathered too, or empty.
     auto reach(const std::string& module, const std::string& name, int arity) -> std::string {
@@ -140,13 +175,18 @@ private:
         if (const auto own = m_own.find(key); own != m_own.end()) {
             function = own->second;
         } else if (const auto* found = m_library(module, name, arity)) {
-            function = prepared(module, *found);
+            auto& alone = m_libraryPrepared[key];
+            function = alone ? alone : alone = prepared(module, *found);
         }
         if (!function) {
             return {};
         }
-        m_reached.insert(key);
-        m_pending.emplace_back(module, function);
+        if (mayNeverRun()) {
+            m_perType.emplace_back(key, function);
+        } else {
+            m_reached.insert(key);
+            m_pending.emplace_back(module, function);
+        }
         return full;
     }
 
@@ -160,6 +200,8 @@ private:
         const auto& shape = *found->second;
         auto& kept = m_made[found->first];
         kept.shape = &shape;
+        // Whatever makes it, it is there to be shown and compared.
+        const bool picksByType = std::exchange(m_picksByType, false);
         const auto own = [&](const std::optional<ir::ValueShape::Function>& function,
                              int arity) -> std::string {
             if (!function) {
@@ -174,6 +216,7 @@ private:
         };
         kept.show = own(shape.showValue, 1);
         kept.compare = own(shape.compare, 2);
+        m_picksByType = picksByType;
     }
 
     // A library function as recorded has had no pass run over it.
@@ -190,14 +233,26 @@ private:
         return m_intrinsics.contains(intrinsic + "/" + std::to_string(arity));
     }
 
+    // Ends the program for what the backend lacks.
+    auto failure(const std::string& what) -> ExprPtr {
+        std::vector<ExprPtr> message;
+        message.push_back(
+            ir::lit(
+                ir::LitKind::String,
+                "the " + m_target + " backend does not support " + what + " yet"));
+        return intrinsic("value.error", std::move(message), {});
+    }
+
     auto intrinsic(const std::string& name, std::vector<ExprPtr> args, const std::string& site)
         -> ExprPtr {
         const auto arity = static_cast<int>(args.size());
         if (!has(name, arity)) {
+            const auto spelled = "`" + name + "/" + std::to_string(arity) + "`";
+            if (mayNeverRun()) {
+                return failure(spelled);
+            }
             // Reported together, by `run`.
-            m_missing.insert(
-                "`" + name + "/" + std::to_string(arity) + "`" +
-                (site.empty() ? "" : " (" + site + ")"));
+            m_missing.insert(spelled + (site.empty() ? "" : " (" + site + ")"));
         }
         Call call;
         call.module = kIntrinsic;
@@ -235,6 +290,21 @@ private:
     auto neutralize(ExprPtr& e) -> void {
         if (!e) {
             return;
+        }
+        if (mayNeverRun()) {
+            const auto lacking = std::visit(
+                [](const auto& node) -> std::string {
+                    if constexpr (Unsupported<std::decay_t<decltype(node)>>) {
+                        return described(node);
+                    } else {
+                        return {};
+                    }
+                },
+                e->node);
+            if (!lacking.empty()) {
+                e = failure(lacking);
+                return;
+            }
         }
         // A local function's name is called where it is bound.
         const auto* local = std::get_if<ir::LetRec>(&e->node);
@@ -316,7 +386,14 @@ private:
     std::map<std::pair<std::string, int>, const ir::ValueShape*> m_shapes;
     std::map<std::pair<std::string, int>, ProgramShape> m_made;
     std::set<std::string> m_missing;
-    std::deque<std::pair<std::string, const ir::FunDef*>> m_pending;
+    std::deque<Function> m_pending;
+    // Those that only a value of some type reaches.
+    std::deque<std::pair<Key, const ir::FunDef*>> m_perType;
+    bool m_onlyPerType = false;
+    // Whether the function being gathered is one of the library that picks one by
+    // the type of a value.
+    bool m_picksByType = false;
+    std::map<Key, const ir::FunDef*> m_libraryPrepared;
     std::deque<ir::Module> m_prepared;
     std::string m_module;
     // The local functions in scope, with how many arguments each takes.

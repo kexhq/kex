@@ -13,6 +13,8 @@
 //   a record, a constructor        its tag, an Atom, then its fields; a Char's
 //                                  is its code point
 //   a tuple, a cell of a list      its parts
+//   a map                          a node of a tree: a key, its value, the nodes
+//                                  before and after it, and how many there are
 //   a function                     its code, how many arguments that takes, and
 //                                  the values it captured
 //
@@ -43,7 +45,7 @@ static_assert(sizeof(void*) == 8 && sizeof(long) == 8 && GMP_NUMB_BITS == 64);
 enum class Value : int64_t {};
 
 // The ones from Tagged on hold parts.
-enum class Kind { Integer, Float, String, Atom, Tagged, Tuple, Cell, Closure };
+enum class Kind { Integer, Float, String, Atom, Tagged, Tuple, Cell, Map, Closure };
 
 // Bytes that are only read.
 struct Text {
@@ -88,9 +90,20 @@ extern "C" const Shape kex_shapes[];
 extern "C" const int64_t kex_shape_count;
 
 // Call a function value; the emitted code has them, whose calls C++ cannot make.
+extern "C" auto kex_apply0(Value function) -> Value;
 extern "C" auto kex_apply1(Value function, Value a) -> Value;
 extern "C" auto kex_apply2(Value function, Value a, Value b) -> Value;
 extern "C" auto kex_apply3(Value function, Value a, Value b, Value c) -> Value;
+extern "C" auto kex_apply4(Value function, Value a, Value b, Value c, Value d) -> Value;
+extern "C" auto kex_apply5(Value function, Value a, Value b, Value c, Value d, Value e) -> Value;
+extern "C" auto kex_apply6(Value function, Value a, Value b, Value c, Value d, Value e, Value f)
+    -> Value;
+
+// Code that takes so many arguments and calls `kex_call` with them, for a
+// function value that takes another number.
+static constexpr int64_t kMostArguments = 6;
+extern "C" const Code kex_calls[kMostArguments + 1];
+
 // ── Failures ────────────────────────────────────────────────────────────────
 
 static auto write(Text text, FILE* file) -> void {
@@ -233,6 +246,10 @@ static auto codeOf(Value closure) -> Code {
     return reinterpret_cast<Code>(bitsOf(partsOf(closure)[0]));
 }
 
+static auto valueOfCode(Code code) -> Value {
+    return static_cast<Value>(reinterpret_cast<int64_t>(code));
+}
+
 // The bytes of a String, or of an atom's name.
 static auto textOf(Value value) -> Text {
     if (!isKind(value, Kind::String) && !isKind(value, Kind::Atom)) {
@@ -339,14 +356,81 @@ static auto takes(Value closure, int64_t arguments) -> bool {
     return bitsOf(partsOf(closure)[1]) == arguments;
 }
 
+// The code to call it by with so many arguments, which it need not take.
 extern "C" auto kex_code(Value closure, int64_t arguments) -> Code {
     if (!isKind(closure, Kind::Closure)) {
         fail("not a function");
     }
-    if (!takes(closure, arguments)) {
-        fail("a function called with another number of arguments");
+    if (takes(closure, arguments)) {
+        return codeOf(closure);
     }
-    return codeOf(closure);
+    if (arguments > kMostArguments) {
+        fail("a function called with so many more arguments than it takes");
+    }
+    return kex_calls[arguments];
+}
+
+static auto applyAll(Value closure, Parts args) -> Value {
+    const auto* a = args.first;
+    switch (args.count) {
+        case 0: return kex_apply0(closure);
+        case 1: return kex_apply1(closure, a[0]);
+        case 2: return kex_apply2(closure, a[0], a[1]);
+        case 3: return kex_apply3(closure, a[0], a[1], a[2]);
+        case 4: return kex_apply4(closure, a[0], a[1], a[2], a[3]);
+        case 5: return kex_apply5(closure, a[0], a[1], a[2], a[3], a[4]);
+        case 6: return kex_apply6(closure, a[0], a[1], a[2], a[3], a[4], a[5]);
+        default: fail("a function value cannot take so many arguments yet");
+    }
+}
+
+// `args` with those of `more` after them.
+static auto withMore(Parts args, Parts more) -> Value {
+    const auto all = kex_tuple(args.count + more.count);
+    int64_t at = 0;
+    for (const auto part : args) {
+        partsOf(all)[at++] = part;
+    }
+    for (const auto part : more) {
+        partsOf(all)[at++] = part;
+    }
+    return all;
+}
+
+// Calls a function value that does not take as many arguments as the tuple
+// `given` has. One of several parameters takes a tuple of as many apart, or
+// waits for the rest; one of none ignores them; and what it gives takes those
+// too many.
+//
+// One that waits is a function value too, of this code, with the one it calls
+// and what that has been given.
+extern "C" auto kex_call(Value closure, Value given) -> Value {
+    const auto args = partsOf(given);
+    const auto taken = bitsOf(partsOf(closure)[1]);
+    if (args.count == taken) {
+        return applyAll(partsOf(closure)[2], partsOf(withMore(partsOf(partsOf(closure)[3]), args)));
+    }
+    if (args.count == 1 && isKind(args[0], Kind::Tuple, taken)) {
+        return applyAll(closure, partsOf(args[0]));
+    }
+    if (args.count < taken) {
+        const auto left = taken - args.count;
+        if (left > kMostArguments) {
+            fail("a function that waits for so many arguments cannot be made yet");
+        }
+        const auto waiting = kex_closure(4);
+        const auto parts = partsOf(waiting);
+        parts[0] = valueOfCode(kex_calls[left]);
+        parts[1] = static_cast<Value>(left);
+        parts[2] = closure;
+        parts[3] = given;
+        return waiting;
+    }
+    const auto result = applyAll(closure, {args.first, taken});
+    if (taken == 0 && !isKind(result, Kind::Closure)) {
+        return result;
+    }
+    return applyAll(result, {args.first + taken, args.count - taken});
 }
 
 // ── Atoms ───────────────────────────────────────────────────────────────────
@@ -807,6 +891,10 @@ static auto shapeOf(Value value) -> const Shape* {
     return nullptr;
 }
 
+static auto isMap(Value value) -> bool {
+    return value == known.emptyMap || isKind(value, Kind::Map);
+}
+
 static auto isRange(Value value) -> bool {
     return isKind(value, Kind::Tagged) && partsOf(value)[0] == known.range;
 }
@@ -896,6 +984,12 @@ static auto compare(Value a, Value b) -> int {
 // value of the same type.
 enum class Numbers { ByValue, Exactly };
 
+extern "C" auto kex_map_entries(Value map) -> Value;
+static auto sizeOf(Value map) -> int64_t;
+static auto keyOrder(Value a, Value b) -> int;
+extern "C" auto kex_map_keys(Value map) -> Value;
+extern "C" auto kex_map_values(Value map) -> Value;
+
 static auto equal(Value a, Value b, Numbers numbers) -> bool {
     while (a != b) {
         if (numbers == Numbers::ByValue && isNumber(a) && isNumber(b)) {
@@ -913,6 +1007,10 @@ static auto equal(Value a, Value b, Numbers numbers) -> bool {
             case Kind::String: return sameText(textOf(a), textOf(b));
             case Kind::Atom:
             case Kind::Closure: return false;
+            case Kind::Map:
+                a = kex_map_entries(a);
+                b = kex_map_entries(b);
+                break;
             case Kind::Tagged:
             case Kind::Tuple: {
                 const auto left = partsOf(a);
@@ -1041,6 +1139,22 @@ static auto same(Value a, Value b) -> bool {
             b = partsOf(b)[1];
             continue;
         }
+        if (isKind(a, Kind::Map)) {
+            if (sizeOf(a) != sizeOf(b)) {
+                return false;
+            }
+            auto others = kex_map_entries(b);
+            for (auto rest = kex_map_entries(a); isKind(rest, Kind::Cell);
+                 rest = partsOf(rest)[1]) {
+                const auto entry = partsOf(partsOf(rest)[0]);
+                const auto other = partsOf(partsOf(others)[0]);
+                if (keyOrder(entry[0], other[0]) != 0 || !same(entry[1], other[1])) {
+                    return false;
+                }
+                others = partsOf(others)[1];
+            }
+            return true;
+        }
         if (!isKind(a, Kind::Tagged) && !isKind(a, Kind::Tuple)) {
             return equal(a, b, Numbers::ByValue);
         }
@@ -1093,6 +1207,10 @@ extern "C" auto kex_not(Value a) -> Value {
 }
 
 // ── What a value is ─────────────────────────────────────────────────────────
+
+extern "C" auto kex_is_map(Value value) -> Value {
+    return truth(isMap(value));
+}
 
 extern "C" auto kex_is_tagged(Value value, Value tag, int64_t fields) -> Value {
     return truth(isKind(value, Kind::Tagged, fields + 1) && partsOf(value)[0] == tag);
@@ -1335,8 +1453,9 @@ static auto isLower(char c) -> bool {
     return c >= 'a' && c <= 'z';
 }
 
-// An atom as it is written: `:name`, or `:"two words"`.
-static auto addAtom(Writer& out, Text name) -> void {
+// An atom as it is written: `:name`, or `:"two words"`; as a map's key, without
+// the colon.
+static auto addAtom(Writer& out, Text name, bool key) -> void {
     if (name.count == 0 || !isLower(name.bytes[0])) {
         fail("a value of this type cannot be shown yet");
     }
@@ -1350,7 +1469,7 @@ static auto addAtom(Writer& out, Text name) -> void {
         bare = bare && (isLower(c) || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') ||
                         c == '_' || (c == '@' && name.bytes[i - 1] != '@'));
     }
-    out.add(text(":"));
+    out.add(text(key ? "" : ":"));
     if (bare) {
         out.add(name);
     } else {
@@ -1359,7 +1478,7 @@ static auto addAtom(Writer& out, Text name) -> void {
 }
 
 static auto addShown(Writer& out, Value value) -> void;
-static auto addInspected(Writer& out, Value value) -> void;
+static auto addInspected(Writer& out, Value value, bool key = false) -> void;
 
 // Each of `values` as a program writes it, with its name before it if it has one.
 static auto addAll(Writer& out, Parts values, const Text* names) -> void;
@@ -1394,7 +1513,7 @@ static auto addTagged(Writer& out, Value value) -> void {
 
 // A value as a program writes it: what `inspect` gives, and how one inside
 // another shows.
-static auto addInspected(Writer& out, Value value) -> void {
+static auto addInspected(Writer& out, Value value, bool key) -> void {
     if (isKind(value, Kind::String)) {
         addQuoted(out, textOf(value));
     } else if (isChar(value)) {
@@ -1412,6 +1531,16 @@ static auto addInspected(Writer& out, Value value) -> void {
             addInspected(out, partsOf(rest)[0]);
         }
         out.add(text("]"));
+    } else if (isKind(value, Kind::Map)) {
+        const auto entries = kex_map_entries(value);
+        for (auto rest = entries; isKind(rest, Kind::Cell); rest = partsOf(rest)[1]) {
+            const auto entry = partsOf(partsOf(rest)[0]);
+            out.add(text(rest == entries ? "{ " : ", "));
+            addInspected(out, entry[0], true);
+            out.add(text(": "));
+            addInspected(out, entry[1]);
+        }
+        out.add(text(" }"));
     } else if (isKind(value, Kind::Tuple)) {
         out.add(text("("));
         addAll(out, partsOf(value), nullptr);
@@ -1430,7 +1559,7 @@ static auto addInspected(Writer& out, Value value) -> void {
     } else if (isOrdering(value)) {
         out.add(textOf(value));
     } else {
-        addAtom(out, textOf(value));
+        addAtom(out, textOf(value), key);
     }
 }
 
@@ -1567,7 +1696,7 @@ static auto addTypeName(Writer& out, Value value) -> void {
         : value == known.yes || value == known.no ? text("Bool")
         : isKind(value, Kind::Tuple)              ? text("Tuple")
         : value == known.voidValue                ? text("Void")
-        : value == known.emptyMap                 ? text("Map")
+        : isMap(value)                            ? text("Map")
         : value == known.none                     ? text("Optional")
         : isRange(value)                          ? text("Range")
         : isChar(value)                           ? text("Char")
@@ -1656,6 +1785,7 @@ extern "C" auto kex_kex_kind(Value value) -> Value {
         case Kind::String: return atomNamed("string");
         case Kind::Cell: return atomNamed("list");
         case Kind::Atom: return atomNamed("atom");
+        case Kind::Map: return atomNamed("map");
         case Kind::Tuple: return atomNamed("tuple");
         case Kind::Tagged:
             return atomNamed(isChar(value) ? "char" : isRange(value) ? "other" : "tuple");
@@ -1767,6 +1897,26 @@ extern "C" auto kex_range_items(Value range) -> Value {
     return items.before(known.nil);
 }
 
+// intrinsic range.reverse/1
+// From the last element there is, which the end need not be.
+extern "C" auto kex_range_reverse(Value range) -> Value {
+    const auto first = partsOf(range)[1];
+    const auto last = partsOf(range)[2];
+    if (!isStepped(first, last)) {
+        fail("Float ranges cannot be enumerated");
+    }
+    const auto step = kex_range_step(range);
+    const auto start = placeOf(first);
+    const int direction = compare(placeOf(last), start);
+    if (compare(step, small(0)) > 0 ? direction < 0 : direction > 0) {
+        return range;
+    }
+    const auto steps = divide(subtract(placeOf(last), start, text("")), step, text(""));
+    const auto end = add(start, multiply(steps, step, text("")), text(""));
+    return kex_range_by(
+        kex_range_make(isChar(first) ? kex_char(numberOf(end)) : end, first), kex_neg(step));
+}
+
 // intrinsic range.member/2
 extern "C" auto kex_range_member(Value range, Value value) -> Value {
     const auto first = partsOf(range)[1];
@@ -1827,20 +1977,6 @@ extern "C" auto kex_list_at(Value list, Value index) -> Value {
     return isKind(rest, Kind::Cell) ? justOf(partsOf(rest)[0]) : known.none;
 }
 
-// A block's result for `item`: one of several parameters takes a tuple apart.
-static auto applyItem(Value block, Value item) -> Value {
-    if (isKind(block, Kind::Closure) && isKind(item, Kind::Tuple)) {
-        const auto parts = partsOf(item);
-        if (parts.count == 2 && takes(block, 2)) {
-            return kex_apply2(block, parts[0], parts[1]);
-        }
-        if (parts.count == 3 && takes(block, 3)) {
-            return kex_apply3(block, parts[0], parts[1], parts[2]);
-        }
-    }
-    return kex_apply1(block, item);
-}
-
 // Whether it counts as true.
 static auto isTruthy(Value value) -> bool {
     return value != known.no && value != known.none && value != known.voidValue;
@@ -1850,7 +1986,7 @@ static auto isTruthy(Value value) -> bool {
 extern "C" auto kex_list_find(Value list, Value block) -> Value {
     for (auto rest = elementsOf(list); isKind(rest, Kind::Cell); rest = partsOf(rest)[1]) {
         const auto element = partsOf(rest)[0];
-        if (isTruthy(applyItem(block, element))) {
+        if (isTruthy(kex_apply1(block, element))) {
             return justOf(element);
         }
     }
@@ -1860,7 +1996,7 @@ extern "C" auto kex_list_find(Value list, Value block) -> Value {
 // The first element that no other is further than, in the direction of `sign`,
 // by what `block` gives for it if there is one.
 static auto furthest(Value list, const Value* block, int sign) -> Value {
-    const auto keyOf = [&](Value element) { return block ? applyItem(*block, element) : element; };
+    const auto keyOf = [&](Value element) { return block ? kex_apply1(*block, element) : element; };
     const auto elements = elementsOf(list);
     if (elements == known.nil) {
         return known.none;
@@ -1969,7 +2105,7 @@ extern "C" auto kex_list_sum(Value list) -> Value {
 extern "C" auto kex_list_map(Value list, Value block) -> Value {
     ListWriter mapped;
     for (auto rest = elementsOf(list); isKind(rest, Kind::Cell); rest = partsOf(rest)[1]) {
-        mapped.add(applyItem(block, partsOf(rest)[0]));
+        mapped.add(kex_apply1(block, partsOf(rest)[0]));
     }
     return mapped.before(known.nil);
 }
@@ -1978,7 +2114,7 @@ extern "C" auto kex_list_map(Value list, Value block) -> Value {
 extern "C" auto kex_list_flatMap(Value list, Value block) -> Value {
     ListWriter mapped;
     for (auto rest = elementsOf(list); isKind(rest, Kind::Cell); rest = partsOf(rest)[1]) {
-        auto inner = elementsOf(applyItem(block, partsOf(rest)[0]));
+        auto inner = elementsOf(kex_apply1(block, partsOf(rest)[0]));
         for (; isKind(inner, Kind::Cell); inner = partsOf(inner)[1]) {
             mapped.add(partsOf(inner)[0]);
         }
@@ -2000,7 +2136,7 @@ static auto chosenFrom(Value list, Value block, bool wanted) -> Value {
     ListWriter chosen;
     for (auto rest = elementsOf(list); isKind(rest, Kind::Cell); rest = partsOf(rest)[1]) {
         const auto element = partsOf(rest)[0];
-        if (isTruthy(applyItem(block, element)) == wanted) {
+        if (isTruthy(kex_apply1(block, element)) == wanted) {
             chosen.add(element);
         }
     }
@@ -2040,7 +2176,7 @@ extern "C" auto kex_list_partition(Value list, Value block) -> Value {
     ListWriter others;
     for (auto rest = elementsOf(list); isKind(rest, Kind::Cell); rest = partsOf(rest)[1]) {
         const auto element = partsOf(rest)[0];
-        (isTruthy(applyItem(block, element)) ? chosen : others).add(element);
+        (isTruthy(kex_apply1(block, element)) ? chosen : others).add(element);
     }
     const auto both = kex_tuple(2);
     partsOf(both)[0] = chosen.before(known.nil);
@@ -2051,7 +2187,7 @@ extern "C" auto kex_list_partition(Value list, Value block) -> Value {
 // Whether `block` holds as `wanted` for any element.
 static auto anyIs(Value list, Value block, bool wanted) -> bool {
     for (auto rest = elementsOf(list); isKind(rest, Kind::Cell); rest = partsOf(rest)[1]) {
-        if (isTruthy(applyItem(block, partsOf(rest)[0])) == wanted) {
+        if (isTruthy(kex_apply1(block, partsOf(rest)[0])) == wanted) {
             return true;
         }
     }
@@ -2083,6 +2219,432 @@ extern "C" auto kex_list_join_2(Value list, Value between) -> Value {
 // intrinsic list.join/1
 extern "C" auto kex_list_join_1(Value list) -> Value {
     return kex_list_join_2(list, stringOf(text("")));
+}
+
+// intrinsic list.count/2
+extern "C" auto kex_list_count(Value list, Value block) -> Value {
+    return kex_list_length(chosenFrom(list, block, true));
+}
+
+// intrinsic list.each/2
+extern "C" auto kex_list_each(Value list, Value block) -> Value {
+    for (auto rest = elementsOf(list); isKind(rest, Kind::Cell); rest = partsOf(rest)[1]) {
+        kex_apply1(block, partsOf(rest)[0]);
+    }
+    return known.voidValue;
+}
+
+// intrinsic list.flatten/1
+extern "C" auto kex_list_flatten(Value list) -> Value {
+    ListWriter flat;
+    for (auto rest = elementsOf(list); isKind(rest, Kind::Cell); rest = partsOf(rest)[1]) {
+        auto inner = elementsOf(partsOf(rest)[0]);
+        for (; isKind(inner, Kind::Cell); inner = partsOf(inner)[1]) {
+            flat.add(partsOf(inner)[0]);
+        }
+    }
+    return flat.before(known.nil);
+}
+
+// intrinsic list.get/2
+extern "C" auto kex_list_get_2(Value list, Value index) -> Value {
+    return kex_list_at(list, index);
+}
+
+// intrinsic list.get/3
+extern "C" auto kex_list_get_3(Value list, Value index, Value otherwise) -> Value {
+    const auto found = kex_list_at(list, index);
+    return found == known.none ? otherwise : partsOf(found)[1];
+}
+
+// Two lists in order as one, with equal elements of `first` before those of
+// `second`.
+static auto merged(Value first, Value second) -> Value {
+    ListWriter out;
+    while (isKind(first, Kind::Cell) && isKind(second, Kind::Cell)) {
+        auto& from = order(partsOf(second)[0], partsOf(first)[0]) < 0 ? second : first;
+        out.add(partsOf(from)[0]);
+        from = partsOf(from)[1];
+    }
+    return out.before(isKind(first, Kind::Cell) ? first : second);
+}
+
+// The first `count` elements of `list` in order.
+static auto sorted(Value list, int64_t count) -> Value {
+    if (count == 0) {
+        return known.nil;
+    }
+    if (count == 1) {
+        return kex_cons(partsOf(list)[0], known.nil);
+    }
+    const auto half = count / 2;
+    return merged(sorted(list, half), sorted(kex_list_drop(list, small(half)), count - half));
+}
+
+// intrinsic list.sort/1
+extern "C" auto kex_list_sort(Value list) -> Value {
+    const auto elements = elementsOf(list);
+    return sorted(elements, numberOf(kex_list_length(elements)));
+}
+
+// intrinsic list.zip/2
+extern "C" auto kex_list_zip(Value list, Value other) -> Value {
+    ListWriter pairs;
+    auto others = elementsOf(other);
+    for (auto rest = elementsOf(list); isKind(rest, Kind::Cell) && isKind(others, Kind::Cell);
+         rest = partsOf(rest)[1]) {
+        const auto pair = kex_tuple(2);
+        partsOf(pair)[0] = partsOf(rest)[0];
+        partsOf(pair)[1] = partsOf(others)[0];
+        pairs.add(pair);
+        others = partsOf(others)[1];
+    }
+    return pairs.before(known.nil);
+}
+
+// intrinsic fun.applyItem/2
+extern "C" auto kex_fun_applyItem(Value block, Value item) -> Value {
+    return kex_apply1(block, item);
+}
+
+// ── Maps ────────────────────────────────────────────────────────────────────
+//
+// A tree in the order of its keys, which is Erlang's order of terms: `1` and
+// `1.0` are one key. No side of a node is more than three times the other, so a
+// tree is not deep, and a changed one shares what did not change.
+
+struct Entry {
+    Value key;
+    Value value;
+    Value left;
+    Value right;
+    int64_t size; // of the whole tree it is the top of
+};
+
+static auto entryOf(Value node) -> Entry {
+    if (!isKind(node, Kind::Map)) {
+        fail("an entry of a value that is not a map with one");
+    }
+    const auto parts = partsOf(node);
+    return {parts[0], parts[1], parts[2], parts[3], numberOf(parts[4])};
+}
+
+static auto sizeOf(Value map) -> int64_t {
+    if (!isMap(map)) {
+        fail("the size of a value that is not a map");
+    }
+    return map == known.emptyMap ? 0 : entryOf(map).size;
+}
+
+static auto nodeOf(Value key, Value value, Value left, Value right) -> Value {
+    const auto node = withParts(Kind::Map, 5);
+    const auto parts = partsOf(node);
+    parts[0] = key;
+    parts[1] = value;
+    parts[2] = left;
+    parts[3] = right;
+    parts[4] = small(sizeOf(left) + sizeOf(right) + 1);
+    return node;
+}
+
+static auto isMeasure(Value value) -> bool {
+    return isKind(value, Kind::Tagged, 4) && sameText(textOf(partsOf(value)[0]), text("Measure"));
+}
+
+// Which sort of key comes first.
+static auto keyRank(Value key) -> int {
+    if (isNumber(key)) {
+        return 0;
+    }
+    if (isMeasure(key)) {
+        fail("a measure cannot be the key of a map yet");
+    }
+    if (isMap(key)) {
+        return 3;
+    }
+    if (key == known.nil) {
+        return 4;
+    }
+    switch (kindOf(key)) {
+        case Kind::Atom: return 1;
+        case Kind::Tagged:
+        case Kind::Tuple: return 2;
+        case Kind::Cell: return 5;
+        case Kind::String: return 6;
+        case Kind::Integer:
+        case Kind::Float:
+        case Kind::Map:
+        case Kind::Closure: break;
+    }
+    fail("a value of this type cannot be the key of a map");
+}
+
+// The order of keys, which a type's own `compare` does not change.
+static auto keyOrder(Value a, Value b) -> int {
+    while (a != b) {
+        if (const int ranks = keyRank(a) - keyRank(b); ranks != 0) {
+            return ranks;
+        }
+        if (isNumber(a) || isKind(a, Kind::String)) {
+            return compare(a, b);
+        }
+        if (isMap(a)) {
+            if (sizeOf(a) != sizeOf(b)) {
+                return sizeOf(a) < sizeOf(b) ? -1 : 1;
+            }
+            const int keys = keyOrder(kex_map_keys(a), kex_map_keys(b));
+            return keys != 0 ? keys : keyOrder(kex_map_values(a), kex_map_values(b));
+        }
+        if (isKind(a, Kind::Atom)) {
+            return compareText(textOf(a), textOf(b));
+        }
+        if (isKind(a, Kind::Cell)) {
+            if (const int first = keyOrder(partsOf(a)[0], partsOf(b)[0]); first != 0) {
+                return first;
+            }
+            a = partsOf(a)[1];
+            b = partsOf(b)[1];
+            continue;
+        }
+        const auto left = partsOf(a);
+        const auto right = partsOf(b);
+        if (left.count != right.count) {
+            return left.count < right.count ? -1 : 1;
+        }
+        for (int64_t i = 0; i < left.count; i++) {
+            if (const int part = keyOrder(left[i], right[i]); part != 0) {
+                return part;
+            }
+        }
+        return 0;
+    }
+    return 0;
+}
+
+// A node where one side may have become too large for the other.
+static auto balanced(Value key, Value value, Value left, Value right) -> Value {
+    if (sizeOf(left) + sizeOf(right) > 1) {
+        if (sizeOf(right) > 3 * sizeOf(left)) {
+            const auto top = entryOf(right);
+            if (sizeOf(top.left) < 2 * sizeOf(top.right)) {
+                return nodeOf(top.key, top.value, nodeOf(key, value, left, top.left), top.right);
+            }
+            const auto inner = entryOf(top.left);
+            return nodeOf(
+                inner.key, inner.value, nodeOf(key, value, left, inner.left),
+                nodeOf(top.key, top.value, inner.right, top.right));
+        }
+        if (sizeOf(left) > 3 * sizeOf(right)) {
+            const auto top = entryOf(left);
+            if (sizeOf(top.right) < 2 * sizeOf(top.left)) {
+                return nodeOf(top.key, top.value, top.left, nodeOf(key, value, top.right, right));
+            }
+            const auto inner = entryOf(top.right);
+            return nodeOf(
+                inner.key, inner.value, nodeOf(top.key, top.value, top.left, inner.left),
+                nodeOf(key, value, inner.right, right));
+        }
+    }
+    return nodeOf(key, value, left, right);
+}
+
+// The node of a key, or the empty map.
+static auto findKey(Value map, Value key) -> Value {
+    auto at = map;
+    while (sizeOf(at) > 0) {
+        const auto entry = entryOf(at);
+        const int against = keyOrder(key, entry.key);
+        if (against == 0) {
+            break;
+        }
+        at = against < 0 ? entry.left : entry.right;
+    }
+    return at;
+}
+
+// intrinsic map.put/3
+// A key that is there stays as it was written.
+extern "C" auto kex_map_put(Value map, Value key, Value value) -> Value {
+    if (sizeOf(map) == 0) {
+        return nodeOf(key, value, map, map);
+    }
+    const auto entry = entryOf(map);
+    const int against = keyOrder(key, entry.key);
+    if (against == 0) {
+        return nodeOf(entry.key, value, entry.left, entry.right);
+    }
+    return against < 0
+               ? balanced(entry.key, entry.value, kex_map_put(entry.left, key, value), entry.right)
+               : balanced(entry.key, entry.value, entry.left, kex_map_put(entry.right, key, value));
+}
+
+// intrinsic map.delete/2
+extern "C" auto kex_map_delete(Value map, Value key) -> Value {
+    if (sizeOf(map) == 0) {
+        return map;
+    }
+    const auto entry = entryOf(map);
+    const int against = keyOrder(key, entry.key);
+    if (against < 0) {
+        return balanced(entry.key, entry.value, kex_map_delete(entry.left, key), entry.right);
+    }
+    if (against > 0) {
+        return balanced(entry.key, entry.value, entry.left, kex_map_delete(entry.right, key));
+    }
+    if (sizeOf(entry.left) == 0) {
+        return entry.right;
+    }
+    if (sizeOf(entry.right) == 0) {
+        return entry.left;
+    }
+    // The first one after it takes its place.
+    auto first = entryOf(entry.right);
+    while (sizeOf(first.left) > 0) {
+        first = entryOf(first.left);
+    }
+    return balanced(first.key, first.value, entry.left, kex_map_delete(entry.right, first.key));
+}
+
+// intrinsic map.getWithDefault/3
+extern "C" auto kex_map_getWithDefault(Value map, Value key, Value otherwise) -> Value {
+    const auto found = findKey(map, key);
+    return found == known.emptyMap ? otherwise : entryOf(found).value;
+}
+
+// intrinsic map.get/2
+extern "C" auto kex_map_get(Value map, Value key) -> Value {
+    const auto found = findKey(map, key);
+    return found == known.emptyMap ? known.none : justOf(entryOf(found).value);
+}
+
+// intrinsic map.has?/2
+extern "C" auto kex_map_has_(Value map, Value key) -> Value {
+    return truth(findKey(map, key) != known.emptyMap);
+}
+
+// intrinsic map.count/1
+extern "C" auto kex_map_count(Value map) -> Value {
+    return small(sizeOf(map));
+}
+
+// Goes over a map from its first key on, giving each entry to `visit`.
+template <typename Visit>
+static auto eachEntry(Value map, const Visit& visit) -> void {
+    if (sizeOf(map) > 0) {
+        const auto entry = entryOf(map);
+        eachEntry(entry.left, visit);
+        visit(entry);
+        eachEntry(entry.right, visit);
+    }
+}
+
+// intrinsic map.keys/1
+extern "C" auto kex_map_keys(Value map) -> Value {
+    ListWriter keys;
+    eachEntry(map, [&](const Entry& entry) { keys.add(entry.key); });
+    return keys.before(known.nil);
+}
+
+// intrinsic map.values/1
+extern "C" auto kex_map_values(Value map) -> Value {
+    ListWriter values;
+    eachEntry(map, [&](const Entry& entry) { values.add(entry.value); });
+    return values.before(known.nil);
+}
+
+// intrinsic map.entries/1
+extern "C" auto kex_map_entries(Value map) -> Value {
+    ListWriter entries;
+    eachEntry(map, [&](const Entry& entry) {
+        const auto pair = kex_tuple(2);
+        partsOf(pair)[0] = entry.key;
+        partsOf(pair)[1] = entry.value;
+        entries.add(pair);
+    });
+    return entries.before(known.nil);
+}
+
+// intrinsic map.fromEntries/1
+extern "C" auto kex_map_fromEntries(Value entries) -> Value {
+    auto map = known.emptyMap;
+    for (auto rest = elementsOf(entries); isKind(rest, Kind::Cell); rest = partsOf(rest)[1]) {
+        const auto entry = partsOf(partsOf(rest)[0]);
+        map = kex_map_put(map, entry[0], entry[1]);
+    }
+    return map;
+}
+
+// intrinsic map.merge/2
+extern "C" auto kex_map_merge(Value map, Value other) -> Value {
+    eachEntry(other, [&](const Entry& entry) { map = kex_map_put(map, entry.key, entry.value); });
+    return map;
+}
+
+// What the compiler reads and writes maps with itself, the key first.
+
+// intrinsic maps.from_list/1
+extern "C" auto kex_maps_from_list(Value entries) -> Value {
+    return kex_map_fromEntries(entries);
+}
+
+// intrinsic maps.is_key/2
+extern "C" auto kex_maps_is_key(Value key, Value map) -> Value {
+    return kex_map_has_(map, key);
+}
+
+// intrinsic maps.get/2
+extern "C" auto kex_maps_get_2(Value key, Value map) -> Value {
+    return entryOf(findKey(map, key)).value;
+}
+
+// intrinsic maps.get/3
+extern "C" auto kex_maps_get_3(Value key, Value map, Value otherwise) -> Value {
+    return kex_map_getWithDefault(map, key, otherwise);
+}
+
+// intrinsic maps.put/3
+extern "C" auto kex_maps_put(Value key, Value value, Value map) -> Value {
+    return kex_map_put(map, key, value);
+}
+
+// Whether its type, or that of something in it, says how it compares.
+static auto ordersItself(Value value) -> bool {
+    if (const auto* shape = shapeOf(value); shape && shape->compare) {
+        return true;
+    }
+    if (isKind(value, Kind::Map)) {
+        value = kex_map_entries(value);
+    }
+    for (; isKind(value, Kind::Cell); value = partsOf(value)[1]) {
+        if (ordersItself(partsOf(value)[0])) {
+            return true;
+        }
+    }
+    if (isKind(value, Kind::Tagged) || isKind(value, Kind::Tuple)) {
+        for (const auto part : partsOf(value)) {
+            if (ordersItself(part)) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+// intrinsic list.uniq/1
+extern "C" auto kex_list_uniq(Value list) -> Value {
+    const auto elements = elementsOf(list);
+    const bool oneByOne = ordersItself(elements);
+    auto kept = known.nil;
+    auto seen = known.emptyMap;
+    for (auto rest = elements; isKind(rest, Kind::Cell); rest = partsOf(rest)[1]) {
+        const auto element = partsOf(rest)[0];
+        const auto found = oneByOne ? kex_list_member(element, kept) : kex_map_has_(seen, element);
+        if (found == known.no) {
+            kept = kex_cons(element, kept);
+            seen = oneByOne ? seen : kex_map_put(seen, element, known.yes);
+        }
+    }
+    return kex_list_reverse(kept);
 }
 
 // ── Strings ─────────────────────────────────────────────────────────────────
@@ -2500,6 +3062,32 @@ extern "C" auto kex_type_updateRecord(Value record, Value name, Value value) -> 
     fail("only a field that a record has can be assigned");
 }
 
+// intrinsic io.call_field_or_fail/5
+// A function that a field of a record holds, called as a function of it.
+extern "C" auto kex_io_call_field_or_fail(Value record, Value name, Value args, Value site, Value)
+    -> Value {
+    const auto* shape = shapeOf(record);
+    for (int64_t i = 0; shape && shape->fields && i < shape->arity; i++) {
+        const auto field = partsOf(record)[i + 1];
+        if (!sameText(shape->fields[i], textOf(name)) || !isKind(field, Kind::Closure)) {
+            continue;
+        }
+        const auto given = kex_tuple(numberOf(kex_list_length(args)));
+        int64_t at = 0;
+        for (auto rest = args; isKind(rest, Kind::Cell); rest = partsOf(rest)[1]) {
+            partsOf(given)[at++] = partsOf(rest)[0];
+        }
+        return applyAll(field, partsOf(given));
+    }
+    Writer out(Kind::String, kShownRoom);
+    out.add(text("the function "));
+    out.add(textOf(name));
+    out.add(text(" of a value of the type "));
+    addTypeName(out, record);
+    out.add(text(" cannot be found yet"));
+    failAt(textOf(site), textOf(out.value()));
+}
+
 // ── For any type ────────────────────────────────────────────────────────────
 //
 // Library functions that find the one for the type of their argument, and so
@@ -2614,6 +3202,9 @@ extern "C" auto kex_prelude_take(Value value, Value count) -> Value {
 
 // intrinsic prelude.items/1
 extern "C" auto kex_prelude_items(Value value) -> Value {
+    if (isMap(value)) {
+        return kex_map_entries(value);
+    }
     if (!isRange(value)) {
         fail("the items of a value of this type cannot be listed yet");
     }

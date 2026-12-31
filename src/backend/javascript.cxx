@@ -500,7 +500,7 @@ private:
             case Op::IsFunction: return isA("function");
             case Op::IsAtom: return call("isAtom");
             case Op::IsList: return call("isList");
-            case Op::IsMap: return value(n.args[0]) + " === kex.emptyMap"; // the only one yet
+            case Op::IsMap: return call("isMap");
             case Op::IsTuple: return call("isAnyTuple");
             case Op::TakesArguments: return call("takesArguments");
             case Op::IsTagged: {
