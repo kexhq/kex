@@ -426,6 +426,119 @@ end
                 "a!\n4\n8\n5\nyes\n");
         });
 
+        it("print what examples that show records, lists and tuples do", []() {
+            for (const std::string name : {"point", "record", "closures", "curry", "blocks"}) {
+                const auto file = "examples/" + name + ".kex";
+                const auto expected = run(kKex + "-R " + file);
+                assertEqual(expected.status, 0, expected.output);
+                prints(file, expected.output);
+            }
+        });
+
+        it("show records, constructors and what is in them", []() {
+            programPrints(
+                R"KEX(module Signals do
+  type Light = On | Dim(Integer)
+
+  record Lamp do
+    light : Light
+  end
+
+  record Badge do
+    text : String
+  end
+
+  make Badge, implement: Showable do
+    let showValue -> String = "badge ${@text}"
+  end
+end
+
+using Signals
+
+record Point do
+  x : Float
+  y : Float
+end
+
+record Marker do
+end
+
+record Named do
+  name : String
+end
+
+make Named, implement: Showable do
+  let showValue -> String = "<${@name}>"
+end
+
+type Shape = Circle(Point, Integer) | Empty
+
+make Shape, implement: Showable do
+  let showValue -> String do
+    match this do
+      Empty => "nothing"
+      Circle(_, r) => "circle of ${r}"
+    end
+  end
+end
+
+let text(v) = "${v}"
+
+main do
+  let named = Named { name: "n" }
+  IO.printLine(Point { x: 1.0, y: -2.5 })
+  IO.printLine(Marker {})
+  IO.printLine(named)
+  IO.printLine(text(named))
+  IO.printLine([named])
+  IO.printLine(text(Just(named)))
+  IO.printLine(Circle(Point { x: 0.0, y: 0.0 }, 3))
+  IO.printLine([Circle(Point { x: 0.0, y: 0.0 }, 3), Empty])
+  IO.printLine([On, Dim(3)])
+  IO.printLine(On)
+  IO.printLine(Lamp { light: Dim(-1) })
+  IO.printLine(text(Badge { text: "b" }))
+  IO.printLine([Badge { text: "b" }])
+  IO.printLine((1, "a\n\"b\" \\ \${x} \t é", :off, [:"two words", :a@b], None, ()))
+  IO.printLine([Just("x"), None])
+  IO.printLine([Ok(1), Error("no")])
+  IO.printLine(Ok("fine"))
+  IO.printLine([1..3, (1..10).by(2)])
+  IO.printLine([[1, 2], []])
+  IO.printLine(:off)
+  IO.printLine({ |x: Integer| x + 1 })
+  IO.printLine([12345678901234567890, -7])
+  IO.printLine([1.5, 1.0e20])
+  IO.printLine([named, named].join)
+end
+)KEX",
+                R"KEX(Point { x: 1.0, y: -2.5 }
+Marker {}
+<n>
+<n>
+[Named { name: "n" }]
+<n>
+circle of 3
+[Circle(Point { x: 0.0, y: 0.0 }, 3), Empty]
+[On, Dim(3)]
+On
+Signals.Lamp { light: Dim(-1) }
+badge b
+[Signals.Badge { text: "b" }]
+(1, "a\n\"b\" \\ \${x} \t é", :off, [:"two words", :a@b], None, ())
+[Just("x"), None]
+[Ok(1), Error("no")]
+fine
+[1..3, (1..10).by(2)]
+[[1, 2], []]
+:off
+<function>
+[12345678901234567890, -7]
+[1.5, 1.0e20]
+Named { name: "n" }Named { name: "n" }
+)KEX");
+        });
+
         it("write a Float with the fewest digits that say it", []() {
             programPrints(
                 R"KEX(let twice(x: Float) -> Float = x * 2.0
@@ -690,6 +803,7 @@ end
                 "prelude.to/2",
                 "prelude.to/Showable/3",
                 "range.bounds/1",
+                "range.by/2",
                 "range.items/1",
                 "range.make/2",
                 "range.step/1",

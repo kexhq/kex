@@ -408,6 +408,8 @@ auto lowerProgram(
                         arg ? L.hir->declaredTypeOf(*arg) : semantic::StructuredType{"Any", {}});
                 }
             }
+            L.declaredConstructors.push_back(
+                {L.identityOf(scope, td.name), written, t, static_cast<int>(argTypes.size())});
             layout.push_back({written, std::move(argTypes), t});
             L.variantTagSet.insert(t);
             if (auto* g = std::get_if<ast::GenericType>(&v->kind)) {
@@ -2084,6 +2086,7 @@ auto lowerProgram(
     }
 
     mod.typeVariantTags = L.typeVariantTags;
+    mod.shapes = L.valueShapes(mod.name, mod.functions);
 
     // What the runtime may ask this module about its types: asked for when
     // first needed, so a module loaded by a hot reload, or onto a node that

@@ -78,6 +78,9 @@ public:
             for (const auto& function : module.functions) {
                 m_own[{module.name, function.name, function.arity}] = &function;
             }
+            for (const auto& shape : module.shapes) {
+                m_shapes.try_emplace({shape.tag, shape.arity}, &shape);
+            }
         }
     }
 
@@ -108,6 +111,7 @@ public:
             }
             unsupported(all, m_target);
         }
+        program.shapes = std::move(m_made);
         convertTypes(program.functions);
         if (convertTypes(program.functions) != 0) {
             throw std::logic_error("the types of the program's values do not agree");
@@ -143,6 +147,27 @@ private:
         m_reached.insert(key);
         m_pending.emplace_back(module, function);
         return full;
+    }
+
+    // A value the program makes: how it shows is part of the program, and so is
+    // what its type's own `showValue` reaches.
+    auto made(const std::string& tag, int arity) -> void {
+        const auto found = m_shapes.find({tag, arity});
+        if (found == m_shapes.end() || m_made.contains(found->first)) {
+            return;
+        }
+        const auto& shape = *found->second;
+        auto& kept = m_made[found->first];
+        kept.shape = &shape;
+        if (shape.showFunction.empty()) {
+            return;
+        }
+        for (const auto& module : shape.showModules) {
+            if (kept.show = reach(module, shape.showFunction, 1); !kept.show.empty()) {
+                return;
+            }
+        }
+        unsupported("the `showValue` of `" + shape.shown + "`", m_target);
     }
 
     // A library function as recorded has had no pass run over it.
@@ -207,6 +232,11 @@ private:
         if (local) {
             m_locals.erase(bound);
         }
+        if (const auto* value = std::get_if<ir::Construct>(&e->node)) {
+            made(value->tag, static_cast<int>(value->args.size()));
+        } else if (const auto* tag = atomText(e)) {
+            made(*tag, 0);
+        }
         auto* call = std::get_if<Call>(&e->node);
         if (!call || (call->module.empty() && m_locals.contains({call->name, call->args.size()}))) {
             return;
@@ -270,6 +300,9 @@ private:
     const std::set<std::string>& m_intrinsics;
     std::map<Key, const ir::FunDef*> m_own;
     std::set<Key> m_reached;
+    // The shapes of the types the program declares, and those of its values.
+    std::map<std::pair<std::string, int>, const ir::ValueShape*> m_shapes;
+    std::map<std::pair<std::string, int>, ProgramShape> m_made;
     std::set<std::string> m_missing;
     std::deque<std::pair<std::string, const ir::FunDef*>> m_pending;
     std::deque<ir::Module> m_prepared;

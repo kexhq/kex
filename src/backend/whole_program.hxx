@@ -12,6 +12,7 @@
 
 #include <functional>
 #include <optional>
+#include <map>
 #include <set>
 #include <string>
 #include <string_view>
@@ -22,11 +23,20 @@ namespace kex::backend {
 // The `module` of a Call that names an intrinsic: `range.bounds`, `fail`.
 inline constexpr const char* kIntrinsic = "intrinsic";
 
+// A shape of the program's values, with the full name of its type's own
+// `showValue`, or an empty one.
+struct ProgramShape {
+    const ir::ValueShape* shape;
+    std::string show;
+};
+
 struct WholeProgram {
     // Every function by its full name (`kex_fact:factorial`), the one name a
     // Call without a module uses, with its arity.
     std::vector<ir::FunDef> functions;
     std::string main;
+    // Of the values the functions make, by tag and number of fields.
+    std::map<std::pair<std::string, int>, ProgramShape> shapes;
 };
 
 // Whether `op` is `&&` (true), `||` (false) or neither. Working the right side

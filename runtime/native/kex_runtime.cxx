@@ -70,6 +70,18 @@ static constexpr auto text(const char* literal) -> Text {
     return {literal, static_cast<int64_t>(__builtin_strlen(literal))};
 }
 
+// How the values of a record or a constructor are written: its name, a record's
+// fields or null, and its type's own `showValue` or null. The emitted code has
+// one for each that the program makes.
+struct Shape {
+    Text tag;
+    int64_t arity;
+    Text name;
+    const Text* fields;
+    Value (*show)(Value);
+};
+extern "C" const Shape kex_shapes[];
+extern "C" const int64_t kex_shape_count;
 // ── Failures ────────────────────────────────────────────────────────────────
 
 static auto write(Text text, FILE* file) -> void {
@@ -212,7 +224,7 @@ static auto textOf(Value value) -> Text {
     return {reinterpret_cast<const char*>(object + 1), object->count};
 }
 
-// A String or an atom being written, of `size` bytes at most.
+// A String or an atom being written, in room for `size` bytes that grows.
 class Writer {
 public:
     Writer(Kind kind, int64_t size)
@@ -220,7 +232,12 @@ public:
 
     auto add(Text text) -> void {
         if (text.count > m_size - m_object->count) {
-            fail("a String longer than its room");
+            m_size = (m_object->count + text.count) * 2;
+            m_object = static_cast<Object*>(
+                realloc(m_object, sizeof(Object) + static_cast<size_t>(m_size)));
+            if (!m_object) {
+                fail("out of memory");
+            }
         }
         memcpy(bytes() + m_object->count, text.bytes, static_cast<size_t>(text.count));
         m_object->count += text.count;
@@ -362,6 +379,8 @@ struct KnownAtoms {
     Value emptyMap;
     Value range;
     Value just;
+    Value ok;
+    Value error;
 };
 
 static KnownAtoms known;
@@ -956,36 +975,219 @@ static auto floatText(double number) -> Value {
     return out.value();
 }
 
-// intrinsic kex.show/1
-extern "C" auto kex_kex_show(Value value) -> Value {
-    if (isKind(value, Kind::String)) {
-        return value;
+// The Shape of a record, a constructor or an atom, or null for none.
+static auto shapeOf(Value value) -> const Shape* {
+    const bool tagged = isKind(value, Kind::Tagged);
+    if (!tagged && !isKind(value, Kind::Atom)) {
+        return nullptr;
     }
+    const auto tag = textOf(tagged ? partsOf(value)[0] : value);
+    const auto arity = tagged ? partsOf(value).count - 1 : 0;
+    for (int64_t i = 0; i < kex_shape_count; i++) {
+        if (kex_shapes[i].arity == arity && sameText(kex_shapes[i].tag, tag)) {
+            return &kex_shapes[i];
+        }
+    }
+    return nullptr;
+}
+
+// Text as a String literal writes it.
+static auto addQuoted(Writer& out, Text written) -> void {
+    out.add(text("\""));
+    for (int64_t i = 0; i < written.count; i++) {
+        const char* at = written.bytes + i;
+        switch (*at) {
+            case '\\': out.add(text("\\\\")); break;
+            case '"': out.add(text("\\\"")); break;
+            case '\n': out.add(text("\\n")); break;
+            case '\r': out.add(text("\\r")); break;
+            case '\t': out.add(text("\\t")); break;
+            case '\x1b': out.add(text("\\e")); break;
+            case '\0': out.add(text("\\0")); break;
+            default:
+                if (*at == '$' && i + 1 < written.count && at[1] == '{') {
+                    out.add(text("\\$"));
+                } else if (static_cast<unsigned char>(*at) < 0x20 || *at == 0x7f) {
+                    char escaped[5];
+                    snprintf(escaped, sizeof escaped, "\\x%02X", static_cast<unsigned>(*at));
+                    out.add(text(escaped));
+                } else {
+                    out.add({at, 1});
+                }
+        }
+    }
+    out.add(text("\""));
+}
+
+static auto isLower(char c) -> bool {
+    return c >= 'a' && c <= 'z';
+}
+
+// An atom as it is written: `:name`, or `:"two words"`.
+static auto addAtom(Writer& out, Text name) -> void {
+    if (name.count == 0 || !isLower(name.bytes[0])) {
+        fail("a value of this type cannot be shown yet");
+    }
+    bool bare = name.bytes[name.count - 1] != '@';
+    for (int64_t i = 0; i < name.count; i++) {
+        const char c = name.bytes[i];
+        if (static_cast<unsigned char>(c) >= 0x80) {
+            // Whether it is a letter takes Unicode's tables.
+            fail("an atom beyond ASCII cannot be shown yet");
+        }
+        bare = bare && (isLower(c) || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') ||
+                        c == '_' || (c == '@' && name.bytes[i - 1] != '@'));
+    }
+    out.add(text(":"));
+    if (bare) {
+        out.add(name);
+    } else {
+        addQuoted(out, name);
+    }
+}
+
+static auto addShown(Writer& out, Value value) -> void;
+
+// Each of `values` as a program writes it, with its name before it if it has one.
+static auto addAll(Writer& out, Parts values, const Text* names) -> void;
+
+static auto isRange(Value value) -> bool {
+    return isKind(value, Kind::Tagged) && partsOf(value)[0] == known.range;
+}
+
+// The constructors of the library that need no Shape.
+static auto isResult(Value tag) -> bool {
+    return tag == known.just || tag == known.ok || tag == known.error;
+}
+
+// A record or a constructor with fields.
+static auto addTagged(Writer& out, Value value) -> void {
+    const auto parts = partsOf(value);
+    const Parts fields = {parts.first + 1, parts.count - 1};
+    if (isRange(value)) {
+        const bool stepped = fields.count == 3;
+        out.add(text(stepped ? "(" : ""));
+        addShown(out, fields[0]);
+        out.add(text(".."));
+        addShown(out, fields[1]);
+        if (stepped) {
+            out.add(text(").by("));
+            addShown(out, fields[2]);
+            out.add(text(")"));
+        }
+        return;
+    }
+    const auto* shape = shapeOf(value);
+    if (!shape && !isResult(parts[0])) {
+        fail("a value of this type cannot be shown yet");
+    }
+    out.add(shape ? shape->name : textOf(parts[0]));
+    const bool record = shape && shape->fields;
+    out.add(text(record ? " { " : "("));
+    addAll(out, fields, record ? shape->fields : nullptr);
+    out.add(text(record ? " }" : ")"));
+}
+
+// A value as a program writes it: what `inspect` gives, and how one inside
+// another shows.
+static auto addInspected(Writer& out, Value value) -> void {
+    if (isKind(value, Kind::String)) {
+        addQuoted(out, textOf(value));
+    } else if (value == known.none) {
+        out.add(text("None"));
+    } else if (value == known.emptyMap) {
+        out.add(text("{}"));
+    } else if (value == known.nil) {
+        out.add(text("[]"));
+    } else if (isKind(value, Kind::Cell)) {
+        out.add(text("["));
+        for (auto rest = value; isKind(rest, Kind::Cell); rest = partsOf(rest)[1]) {
+            out.add(text(rest == value ? "" : ", "));
+            addInspected(out, partsOf(rest)[0]);
+        }
+        out.add(text("]"));
+    } else if (isKind(value, Kind::Tuple)) {
+        out.add(text("("));
+        addAll(out, partsOf(value), nullptr);
+        out.add(text(")"));
+    } else if (isKind(value, Kind::Closure)) {
+        out.add(text("<function>"));
+    } else if (isKind(value, Kind::Tagged)) {
+        addTagged(out, value);
+    } else if (
+        isInteger(value) || isFloat(value) || value == known.unit || value == known.yes ||
+        value == known.no) {
+        addShown(out, value);
+    } else if (const auto* shape = shapeOf(value)) {
+        out.add(shape->name);
+        out.add(text(shape->fields ? " {}" : ""));
+    } else {
+        addAtom(out, textOf(value));
+    }
+}
+
+static auto addAll(Writer& out, Parts values, const Text* names) -> void {
+    for (int64_t i = 0; i < values.count; i++) {
+        out.add(text(i == 0 ? "" : ", "));
+        if (names) {
+            out.add(names[i]);
+            out.add(text(": "));
+        }
+        addInspected(out, values[i]);
+    }
+}
+
+// A value's text, whatever its type says of it.
+static auto addShown(Writer& out, Value value) -> void {
     if (isInteger(value)) {
         const Operand integer(value);
         // Room for a sign and the zero GMP ends it with.
         Writer digits(Kind::String, static_cast<int64_t>(mpz_sizeinbase(integer.number(), 10)) + 2);
         digits.addDigits(integer.number());
-        return digits.value();
+        out.add(textOf(digits.value()));
+    } else if (isFloat(value)) {
+        out.add(textOf(floatText(kex_float_value(value))));
+    } else if (value == known.unit) {
+        out.add(text("()"));
+    } else if (isKind(value, Kind::String) || value == known.yes || value == known.no) {
+        out.add(textOf(value));
+    } else {
+        addInspected(out, value);
     }
-    if (isFloat(value)) {
-        return floatText(kex_float_value(value));
+}
+
+// Room for most values, before the text has to move.
+static constexpr int64_t kShownRoom = 32;
+
+// intrinsic kex.show/1
+extern "C" auto kex_kex_show(Value value) -> Value {
+    if (isKind(value, Kind::String)) {
+        return value;
     }
-    if (value == known.unit) {
-        return stringOf(text("()"));
+    Writer out(Kind::String, kShownRoom);
+    addShown(out, value);
+    return out.value();
+}
+
+// intrinsic io.inspect_plain/1
+extern "C" auto kex_io_inspect_plain(Value value) -> Value {
+    Writer out(Kind::String, kShownRoom);
+    addInspected(out, value);
+    return out.value();
+}
+
+// intrinsic prelude.showValue/1
+// A value's text for users, which its type may write itself.
+extern "C" auto kex_prelude_showValue(Value value) -> Value {
+    while (isKind(value, Kind::Tagged, 2) &&
+           (partsOf(value)[0] == known.just || partsOf(value)[0] == known.ok)) {
+        value = partsOf(value)[1];
     }
     if (value == known.none) {
         return stringOf(text(""));
     }
-    if (value == known.yes || value == known.no) {
-        return stringOf(textOf(value));
-    }
-    fail("a value of this type cannot be shown yet");
-}
-
-// intrinsic prelude.showValue/1
-extern "C" auto kex_prelude_showValue(Value value) -> Value {
-    return kex_kex_show(value);
+    const auto* shape = shapeOf(value);
+    return shape && shape->show ? shape->show(value) : kex_kex_show(value);
 }
 
 // intrinsic integer.text/1
@@ -1009,10 +1211,6 @@ extern "C" auto kex_join(Value strings) -> Value {
 // intrinsic value.error/1
 extern "C" [[noreturn]] auto kex_value_error(Value message) -> Value {
     fail(textOf(kex_kex_show(message)));
-}
-
-static auto isRange(Value value) -> bool {
-    return isKind(value, Kind::Tagged) && partsOf(value)[0] == known.range;
 }
 
 // intrinsic kex.kind/1
@@ -1073,6 +1271,28 @@ extern "C" auto kex_range_bounds(Value range) -> Value {
 // intrinsic range.step/1
 extern "C" auto kex_range_step(Value range) -> Value {
     return partsOf(range).count == 4 ? partsOf(range)[3] : small(1);
+}
+
+// intrinsic range.by/2
+extern "C" auto kex_range_by(Value range, Value step) -> Value {
+    const auto first = partsOf(range)[1];
+    const auto last = partsOf(range)[2];
+    if (step == small(0)) {
+        fail("a range's step cannot be 0");
+    }
+    if (!isInteger(first) || !isInteger(last)) {
+        fail("only a range of Integers can be stepped yet");
+    }
+    if (step == small(1)) {
+        return kex_range_make(first, last);
+    }
+    const auto stepped = kex_tagged(4);
+    const auto parts = partsOf(stepped);
+    parts[0] = known.range;
+    parts[1] = first;
+    parts[2] = last;
+    parts[3] = step;
+    return stepped;
 }
 
 // intrinsic range.items/1
@@ -1274,14 +1494,6 @@ extern "C" auto kex_prelude_to_Showable(Value value, Value type, Value) -> Value
     return kex_prelude_to(value, type);
 }
 
-// intrinsic io.inspect_plain/1
-extern "C" auto kex_io_inspect_plain(Value value) -> Value {
-    if (isKind(value, Kind::String)) {
-        fail("a String cannot be shown as written yet");
-    }
-    return kex_kex_show(value);
-}
-
 // intrinsic fun.patternMismatch/2
 extern "C" [[noreturn]] auto kex_fun_patternMismatch(Value where, Value value) -> Value {
     const auto message = kex_tuple(3);
@@ -1318,6 +1530,8 @@ extern "C" auto kex_start() -> void {
     known.emptyMap = atomNamed("#{}");
     known.range = atomNamed("Range");
     known.just = atomNamed("Just");
+    known.ok = atomNamed("Ok");
+    known.error = atomNamed("Error");
 }
 
 extern "C" auto kex_finish() -> void {

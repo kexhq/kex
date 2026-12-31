@@ -90,6 +90,7 @@ public:
         for (const auto& function : program.functions) {
             emitFunction(function);
         }
+        shapes(program);
         const auto main = symbol(program.main, 0);
         m_functions += "\ndefine i32 @main(i32 %argc, ptr %argv) {\n"
                        "  call void @kex_start()\n" +
@@ -113,6 +114,50 @@ public:
 private:
     static auto symbol(const std::string& name, int arity) -> std::string {
         return "@\"" + escaped(name) + "/" + std::to_string(arity) + "\"";
+    }
+
+    // What the runtime is told of the program's values, to write them out: its
+    // `kex_shapes`, one Shape for each.
+    auto shapes(const WholeProgram& program) -> void {
+        const auto text = [&](const std::string& written) {
+            return "%Text { ptr " + bytes(written) + ", i64 " + std::to_string(written.size()) +
+                   " }";
+        };
+        std::string all;
+        for (const auto& [key, made] : program.shapes) {
+            const auto& [tag, arity] = key;
+            std::string names;
+            for (const auto& field : made.shape->fields.value_or(std::vector<std::string>{})) {
+                names += (names.empty() ? "" : ", ") + text(field);
+            }
+            const auto fields = "@fields." + std::to_string(m_count++);
+            m_globals += fields + " = private constant [" +
+                         std::to_string(names.empty() ? 0 : arity) + " x %Text] " +
+                         (names.empty() ? "zeroinitializer" : "[" + names + "]") + "\n";
+            all += (all.empty() ? "" : ", ") + std::string("%Shape { ") + text(tag) + ", i64 " +
+                   std::to_string(arity) + ", " + text(made.shape->shown) + ", ptr " +
+                   (made.shape->fields ? fields : "null") + ", ptr " + show(made.show) + " }";
+        }
+        const auto count = std::to_string(program.shapes.size());
+        m_globals = "%Text = type { ptr, i64 }\n"
+                    "%Shape = type { %Text, i64, %Text, ptr, ptr }\n" +
+                    m_globals + "@kex_shapes = constant [" + count + " x %Shape] " +
+                    (all.empty() ? "zeroinitializer" : "[" + all + "]") +
+                    "\n@kex_shape_count = constant i64 " + count + "\n";
+    }
+
+    // A type's own `showValue` as the runtime calls it, with C's convention.
+    auto show(const std::string& function) -> std::string {
+        if (function.empty()) {
+            return "null";
+        }
+        const auto name = symbol(function, 1);
+        const auto called = "@show." + std::to_string(m_count++);
+        m_functions += "\ndefine internal i64 " + called +
+                       "(i64 %value) {\n"
+                       "  %shown = call tailcc i64 " +
+                       name + "(i64 %value)\n  ret i64 %shown\n}\n";
+        return called;
     }
 
     // ── Writing ─────────────────────────────────────────────────────────────
