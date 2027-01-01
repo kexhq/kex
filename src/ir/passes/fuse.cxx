@@ -578,6 +578,76 @@ auto bytesCall(Expr& e) -> Call* {
     return binaryCall(e, "bytes", 1);
 }
 
+auto isNumber(const ExprPtr& e, int number) -> bool {
+    const auto* l = e ? std::get_if<Lit>(&e->node) : nullptr;
+    return l && l->kind == LitKind::Int && l->text == std::to_string(number);
+}
+
+// Whether a walk with one parameter beside its list, the number so far, goes on
+// with `number * 256 + byte` and answers the number: the big-endian integer.
+auto readsInteger(const ListWalk& walk) -> bool {
+    if (walk.extra.size() != 1 || !isVar(walk.empty->body, walk.extra[0])) {
+        return false;
+    }
+    std::map<std::string, const Expr*> bound;
+    const auto* last = walk.cons->body.get();
+    while (const auto* let = std::get_if<Let>(&last->node)) {
+        // Nothing else happens on the way: no call, no effect, no failure.
+        if (!let->value || !let->body) {
+            return false;
+        }
+        const auto* i = std::get_if<Intrinsic>(&let->value->node);
+        const bool sumOrProduct =
+            i && (i->op == Op::Add || i->op == Op::Mul) && i->operands == Operands::Integer;
+        if (!sumOrProduct && !std::holds_alternative<Var>(let->value->node) &&
+            !std::holds_alternative<Lit>(let->value->node)) {
+            return false;
+        }
+        bound[let->name] = let->value.get();
+        last = let->body.get();
+    }
+    // What an operand is, through the names it goes by.
+    const auto meaning = [&](const ExprPtr& e) {
+        const auto* x = e.get();
+        while (const auto* v = x ? std::get_if<Var>(&x->node) : nullptr) {
+            const auto found = bound.find(v->name);
+            if (found == bound.end()) {
+                break;
+            }
+            x = found->second;
+        }
+        return x;
+    };
+    const auto isName = [](const Expr* e, const std::string& name) {
+        const auto* v = e ? std::get_if<Var>(&e->node) : nullptr;
+        return v && v->name == name;
+    };
+    const auto operation = [](const Expr* e, Op op) -> const Intrinsic* {
+        const auto* i = e ? std::get_if<Intrinsic>(&e->node) : nullptr;
+        return i && i->op == op && i->args.size() == 2 && i->operands == Operands::Integer
+                   ? i
+                   : nullptr;
+    };
+    const auto* next = isSelf(*last, *walk.fn);
+    const auto* sum = next ? operation(meaning(next->args[1]), Op::Add) : nullptr;
+    if (!sum) {
+        return false;
+    }
+    for (const std::size_t side : {0, 1}) {
+        const auto* product = operation(meaning(sum->args[side]), Op::Mul);
+        if (!product || !isName(meaning(sum->args[1 - side]), walk.head)) {
+            continue;
+        }
+        for (const std::size_t number : {0, 1}) {
+            if (isName(meaning(product->args[number]), walk.extra[0]) &&
+                isNumber(product->args[1 - number], 256)) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
 class ByteFuser {
 public:
     explicit ByteFuser(Module& mod) : m_mod(mod) {}
@@ -616,7 +686,18 @@ private:
             const auto walk = consumer && consumer->module.empty()
                                   ? m_walks.find({consumer->name, consumer->arity})
                                   : m_walks.end();
-            if (walk != m_walks.end()) {
+            if (walk != m_walks.end() && isNumber(consumer->args.back(), 0) &&
+                readsInteger(walk->second)) {
+                Call integer;
+                integer.module = bytes->module;
+                integer.name = "integer";
+                integer.arity = 1;
+                integer.args.push_back(var(let->name));
+                *consumer = std::move(integer);
+                auto binary = std::move(bytes->args[0]);
+                replaceTail(*let->value, std::move(binary));
+                let->proven = {};
+            } else if (walk != m_walks.end()) {
                 consumer->name = ofBytes(walk->second);
                 // A Binary is `{'Binary', Storage}`.
                 auto storage = fieldGet(std::move(bytes->args[0]), 2);

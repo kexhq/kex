@@ -1,6 +1,6 @@
 %% Kex.Intrinsic.Binary — primitives over the opaque {'Binary', Bin} value.
 -module(kex_intrinsic_binary).
--export([fromBytes/1, bytes/1, length/1, at/2, take/2, drop/2, slice/3, concat/2,
+-export([fromBytes/1, bytes/1, length/1, at/2, take/2, drop/2, slice/3, integer/1, concat/2,
          hex/1, fromHex/1, base64/1, fromBase64/1, render/1]).
 
 fromBytes(Values) -> {'Binary', list_to_binary(Values)}.
@@ -22,6 +22,9 @@ slice({'Binary', Bin}, From, Length) ->
     Size = byte_size(Bin),
     Start = min(max(From, 0), Size),
     {'Binary', binary:part(Bin, Start, max(0, min(Length, Size - Start)))}.
+%% The bytes as one big-endian integer, 0 for none: what the compiler makes of
+%% `bytes.reduce(0) { |n, byte| n * 256 + byte }`.
+integer({'Binary', Bin}) -> binary:decode_unsigned(Bin).
 concat({'Binary', A}, {'Binary', B}) -> {'Binary', iolist_to_binary([A, B])}.
 hex({'Binary', Bin}) -> string:lowercase(binary:encode_hex(Bin)).
 fromHex(Text) when is_binary(Text), byte_size(Text) rem 2 =:= 0 ->

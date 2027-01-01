@@ -37,6 +37,9 @@ auto fuseLists(Module& mod) -> void;
 // The walk's blocks need not be pure: taking the bytes has no effect, so
 // nothing they do is done in another order.
 //
+// A walk that only works out the integer the bytes write, from 0 as
+// `number * 256 + byte`, is one call of the runtime.
+//
 // A `take` of what only it reads of a `drop`, which is `Binary.slice`, makes
 // one Binary here instead of two.
 auto fuseBytes(Module& mod) -> void;
