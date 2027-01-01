@@ -452,7 +452,8 @@ spawn(State) ->
 %% (spawner_down/2). A supervisor links the servers it starts itself
 %% (kex_supervisor:start_child/1).
 'spawnServing'(State, Module, Slots, Ctx) ->
-    case gen_server:start(?MODULE, {State, Module, Slots, Ctx, erlang:self()}, []) of
+    Spawner = {erlang:self(), erlang:get(kex_supervisor) =:= true},
+    case gen_server:start(?MODULE, {State, Module, Slots, Ctx, Spawner}, []) of
         {ok, Pid} -> {'Server', Pid, 5000};
         {error, Reason} -> erlang:error(Reason)
     end.
@@ -544,7 +545,12 @@ init({State, Module, Slots}) ->
 init({State, Module, Slots, Ctx}) ->
     init({State, Module, Slots, Ctx, undefined});
 init({State, Module, Slots, Ctx, Spawner}) ->
-    is_pid(Spawner) andalso erlang:put(kex_serving_spawner, erlang:monitor(process, Spawner)),
+    case Spawner of
+        {Pid, IsSupervisor} ->
+            erlang:put(kex_serving_spawner, erlang:monitor(process, Pid)),
+            IsSupervisor andalso erlang:put(kex_serving_supervisor, Pid);
+        undefined -> ok
+    end,
     erlang:put(kex_serving_context, Ctx),
     erlang:put(kex_serving_module, Module),
     erlang:put(kex_serving_slots, Slots),
@@ -754,6 +760,13 @@ handle_info({'DOWN', Ref, process, _Pid, Reason} = Down, State) when is_referenc
 %% started it. A slot that answers later through a Task does not await it: the
 %% answer goes through sender.reply, so its bookkeeping is consumed here.
 handle_info({kex_task_done, _Ref, _Result}, State) -> {noreply, State};
+%% The supervisor that started it shuts it down. A server that traps exits
+%% (it has `stopping`) gets that as a message, and ends with it.
+handle_info({'EXIT', From, Reason}, State) ->
+    case erlang:get(kex_serving_supervisor) of
+        From -> {stop, Reason, State};
+        _ -> {noreply, State}
+    end;
 %% Anything else is ignored: timers and watches arrive as their messages.
 handle_info(_Message, State) -> {noreply, State}.
 

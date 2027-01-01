@@ -29,6 +29,9 @@ start_link_otp(Spec) ->
 
 %% OTP supervisor callback.
 init(#{strategy := Strat, children := Children}) ->
+    %% A server started from here knows whose shutdown to end with
+    %% (kex_intrinsic_process:spawnServing/4).
+    erlang:put(kex_supervisor, true),
     OTPStrategy = strategy(Strat),
     OTPChildren = lists:map(fun to_otp_child/1, Children),
     {ok, {#{strategy => OTPStrategy, intensity => 10, period => 60},
