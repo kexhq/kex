@@ -1933,6 +1933,14 @@ static auto addTagged(Writer& out, Value value) -> void {
         if (isProcess(value) || isReference(value)) {
             out.add(text(isProcess(value) ? "#Process<" : "#Reference<"));
             addShown(out, fields[0]);
+        } else if (isMade(value, "Sender")) {
+            const auto call = partsOf(fields[0]);
+            out.add(text("Sender { pid: #Process<"));
+            addShown(out, call[0]);
+            out.add(text(">, ref: #Reference<"));
+            addShown(out, call[1]);
+            out.add(text("> }"));
+            return;
         } else if (shape) {
             out.add(text("<"));
             out.add(shape->type);
@@ -6522,6 +6530,20 @@ struct Process {
     bool isReady;
     bool hasEnded;
     Process* next; // that is ready
+    // Of a server: what it keeps, what chooses its slots and hooks, and the
+    // process that started it.
+    bool isServer;
+    bool hasStarted;
+    Value state;
+    Value slots;
+    Value hooks;
+    Value context;
+    Value sender; // whose call it is at
+    Process* starter;
+    // The server whose reply this waits for, to its call of this number.
+    Process* asked;
+    int64_t calls;
+    Value reply;
     // What the runtime keeps for it while others run.
     Handler* handlers;
     Value failure;
@@ -6535,7 +6557,32 @@ static Process** processes = nullptr;
 static int64_t processCount = 0;
 static int64_t sleepers = 0;
 static Value namedProcesses{};
+static Value sharedValues{}; // what all processes see, by the name it has
 static bool hasCrashed = false;
+static bool hasServers = false;
+
+// A message a server gets at a time.
+struct Timer {
+    int64_t number;
+    int64_t time;
+    Process* server;
+    Value message;
+    Timer* next;
+};
+
+// A message `server` gets at the end of `watched`.
+struct Watch {
+    int64_t number;
+    Process* server;
+    Process* watched;
+    Value message;
+    Watch* next;
+};
+
+static Timer* timers = nullptr; // the soonest first
+static Watch* watches = nullptr;
+static int64_t timerCount = 0;
+static int64_t watchCount = 0;
 
 static struct {
     Process* first;
@@ -6569,6 +6616,10 @@ __attribute__((naked)) static auto changeStack(void** from, void* to) -> void {
 #endif
 }
 
+extern "C" auto kex_process_message() -> Value;
+extern "C" auto kex_process_take() -> Value;
+extern "C" auto kex_process_reply(Value sender, Value value) -> Value;
+
 static auto runningNumber() -> int64_t {
     return running->number;
 }
@@ -6597,10 +6648,20 @@ static auto makeReady(Process* process) -> void {
     ready.last = process;
 }
 
+static auto deliver(Process* process, Value message) -> void;
+static auto pairOf(Value a, Value b) -> Value;
+
 // Makes those ready whose time has come, and says when the next one's does.
 static auto wakeSleepers() -> int64_t {
-    auto soonest = kNever;
-    const auto now = sleepers > 0 ? monotonicNow() : 0;
+    const auto now = sleepers > 0 || timers ? monotonicNow() : 0;
+    while (timers && timers->time <= now) {
+        auto* due = timers;
+        timers = due->next;
+        deliver(due->server, pairOf(atomNamed("kex_cast"), due->message));
+        makeReady(due->server);
+        free(due);
+    }
+    auto soonest = timers ? timers->time : kNever;
     for (int64_t i = 0; sleepers > 0 && i < processCount; i++) {
         auto* process = processes[i];
         if (process->hasEnded || process->wakeAt == kNever) {
@@ -6720,14 +6781,173 @@ static auto pairOf(Value a, Value b) -> Value {
     return pair;
 }
 
-// The end of the running process.
-[[noreturn]] static auto endProcess() -> void {
-    running->hasEnded = true;
+static auto isStopping(const Process* server) -> bool {
+    return kex_apply4(
+               server->hooks, atomNamed("stopping?"), server->state, known.none, server->context) ==
+           known.yes;
+}
+
+// Ends a process, and tells those that wait for that. `cause` is `:normal`, or
+// what ended it.
+static auto end(Process* process, Value cause) -> void {
+    sleepers -= process->wakeAt == kNever ? 0 : 1;
+    process->wakeAt = kNever;
+    process->hasEnded = true;
     // Nothing takes the stack for another process before this one has left it.
-    *reinterpret_cast<char**>(running->memory + kGuard) = spareStacks;
-    spareStacks = running->memory;
+    *reinterpret_cast<char**>(process->memory + kGuard) = spareStacks;
+    spareStacks = process->memory;
+    for (auto* watch = watches; watch; watch = watch->next) {
+        if (watch->watched == process) {
+            deliver(watch->server, pairOf(atomNamed("kex_ended"), small(watch->number)));
+        }
+    }
+    for (int64_t i = 0; hasServers && i < processCount; i++) {
+        auto* other = processes[i];
+        if (other->hasEnded) {
+            continue;
+        }
+        if (other->asked == process) {
+            other->asked = nullptr;
+            other->reply = taggedOf(known.error, atomNamed("MessageError.ServerCrashed"));
+            makeReady(other);
+        }
+        // A server ends with the crash of what started it, and one that has to be
+        // told of its end with any end.
+        if (other->starter == process && other->hasStarted) {
+            if (isStopping(other)) {
+                deliver(other, pairOf(atomNamed("kex_stop"), cause));
+            } else if (!isAtomNamed(cause, "normal")) {
+                end(other, cause);
+            }
+        }
+    }
+}
+
+// The end of the running process.
+[[noreturn]] static auto endProcess(Value cause) -> void {
+    end(running, cause);
     runOthers();
     abort();
+}
+
+static auto callHook(const char* hook, Value cause) -> Value {
+    return kex_apply4(running->hooks, atomNamed(hook), running->state, cause, running->context);
+}
+
+// Takes the first message there is, once there is one.
+static auto nextMessage() -> Value {
+    while (running->messages == known.nil) {
+        waitUntil(kNever);
+    }
+    running->before = known.nil;
+    const auto message = kex_process_message();
+    kex_process_take();
+    return message;
+}
+
+static auto isOutcome(Value value, const char* kind) -> bool {
+    return isKind(value, Kind::Tuple, 3) && isAtomNamed(partsOf(value)[0], kind);
+}
+
+// Has the slot for `request` run, and keeps what it left as the state. A slot
+// left by a failing `.try` gives that failure, and changes nothing.
+static auto runSlot(Value request) -> Value {
+    const auto outcome = kex_apply3(running->slots, request, running->state, running->context);
+    const bool isWhole = isOutcome(outcome, "kex_slot") || isOutcome(outcome, "kex_reply") ||
+                         isOutcome(outcome, "kex_async") || isOutcome(outcome, "kex_async_stop");
+    return isWhole ? outcome : known.none;
+}
+
+static auto isTaggedAs(Value value, const char* tag) -> bool {
+    return isKind(value, Kind::Tagged, 2) && isAtomNamed(partsOf(value)[0], tag);
+}
+
+static auto stopCause(Value cause) -> Value {
+    if (isAtomNamed(cause, "normal")) {
+        return atomNamed("Concluded");
+    }
+    if (isAtomNamed(cause, "shutdown")) {
+        return atomNamed("Shutdown");
+    }
+    return taggedOf(atomNamed("Crashed"), taggedOf(atomNamed("Crash"), kex_kex_show(cause)));
+}
+
+// What a server does: its messages one at a time, until a slot ends it. Returns
+// why it ended.
+static auto serve() -> Value {
+    const auto started = callHook("starting", known.none);
+    if (isOutcome(started, "kex_hook")) {
+        running->state = partsOf(started)[2];
+    }
+    running->hasStarted = true;
+    makeReady(running->starter);
+    for (;;) {
+        const auto message = nextMessage();
+        if (!isKind(message, Kind::Tuple) || !isKind(partsOf(message)[0], Kind::Atom)) {
+            continue;
+        }
+        const auto parts = partsOf(message);
+        if (isAtomNamed(parts[0], "kex_call")) {
+            running->sender = parts[1];
+            const auto outcome = runSlot(parts[2]);
+            running->sender = known.none;
+            if (outcome == known.none) {
+                fail("this slot gave no reply");
+            }
+            const auto value = partsOf(outcome)[1];
+            running->state = partsOf(outcome)[2];
+            if (isOutcome(outcome, "kex_slot")) {
+                kex_process_reply(parts[1], value);
+            } else if (isTaggedAs(value, "Answer")) {
+                kex_process_reply(parts[1], partsOf(value)[1]);
+            } else if (isTaggedAs(value, "Conclude")) {
+                callHook("stopping", atomNamed("Concluded"));
+                kex_process_reply(parts[1], partsOf(value)[1]);
+                return atomNamed("normal");
+            }
+            continue;
+        }
+        auto request = parts[1];
+        if (isAtomNamed(parts[0], "kex_stop")) {
+            callHook("stopping", stopCause(request));
+            return request;
+        }
+        if (isAtomNamed(parts[0], "kex_ended")) {
+            auto** at = &watches;
+            while (*at && (*at)->number != numberOf(request)) {
+                at = &(*at)->next;
+            }
+            if (!*at) {
+                continue;
+            }
+            auto* watch = *at;
+            *at = watch->next;
+            request = watch->message;
+            free(watch);
+        } else if (!isAtomNamed(parts[0], "kex_cast")) {
+            continue;
+        }
+        const auto outcome = runSlot(request);
+        if (outcome == known.none) {
+            continue;
+        }
+        running->state = partsOf(outcome)[2];
+        if (isOutcome(outcome, "kex_async_stop") && isAtomNamed(partsOf(outcome)[1], "Done")) {
+            callHook("stopping", atomNamed("Concluded"));
+            return atomNamed("normal");
+        }
+    }
+}
+
+// Tells a server that crashed of its end, with what it had before the message
+// it crashed at.
+static auto stopAfterCrash(Value cause) -> void {
+    Handler handler;
+    kex_try_begin(&handler, 0);
+    if (_setjmp(handler.place) == 0) {
+        callHook("stopping", taggedOf(atomNamed("Crashed"), taggedOf(atomNamed("Crash"), cause)));
+        kex_try_end(&handler);
+    }
 }
 
 // What the running process does, all on its own stack.
@@ -6735,8 +6955,14 @@ static auto pairOf(Value a, Value b) -> Value {
     Handler handler;
     kex_try_begin(&handler, 0);
     auto outcome = known.none;
+    auto cause = atomNamed("normal");
+    bool hasFailed = false;
     if (_setjmp(handler.place) == 0) {
-        outcome = taggedOf(known.ok, kex_apply0(running->body));
+        if (running->isServer) {
+            cause = serve();
+        } else {
+            outcome = taggedOf(known.ok, kex_apply0(running->body));
+        }
         kex_try_end(&handler);
     } else {
         const auto message = isKind(failure, Kind::String)
@@ -6744,17 +6970,28 @@ static auto pairOf(Value a, Value b) -> Value {
                                  : joined(
                                        text(".try failed with no rescue handler: "),
                                        textOf(kex_kex_show(failure)), text(""), text(""));
-        fflush(stdout);
-        write(text("Error: "), stderr);
-        write(textOf(message), stderr);
-        write(text("\n"), stderr);
-        hasCrashed = true;
+        cause = message;
+        hasFailed = true;
+        // One that does not start fails in the process that starts it.
+        if (!running->isServer || running->hasStarted) {
+            fflush(stdout);
+            write(text("Error: "), stderr);
+            write(textOf(message), stderr);
+            write(text("\n"), stderr);
+            hasCrashed = true;
+        }
         outcome = taggedOf(known.error, pairOf(atomNamed("exit"), pairOf(message, known.nil)));
     }
     if (running->owner) {
         deliver(running->owner, tripleOf(atomNamed("kex_task_done"), running->task, outcome));
     }
-    endProcess();
+    if (running->isServer && !running->hasStarted) {
+        running->reply = cause;
+        makeReady(running->starter);
+    } else if (running->isServer && hasFailed) {
+        stopAfterCrash(cause);
+    }
+    endProcess(cause);
 }
 
 static auto newStack() -> char* {
@@ -6785,6 +7022,7 @@ static auto addProcess(Process* process) -> void {
     process->before = known.nil;
     process->deadline = kNever;
     process->wakeAt = kNever;
+    process->sender = known.none;
 }
 
 static auto startProcess(Value body) -> Process* {
@@ -6842,21 +7080,21 @@ extern "C" auto kex_process_alive_(Value process) -> Value {
 }
 
 // intrinsic process.exit/2
-extern "C" auto kex_process_exit(Value value, Value) -> Value {
+extern "C" auto kex_process_exit(Value value, Value reason) -> Value {
     auto* process = processOf(value);
     if (process == &firstProcess) {
         fflush(stdout);
         exit(1);
     }
+    // A server that has to be told of its end ends by itself, or is killed.
+    if (process->hasEnded ||
+        (process->isServer && !isAtomNamed(reason, "kill") && isStopping(process))) {
+        return known.yes;
+    }
     if (process == running) {
-        endProcess();
+        endProcess(reason);
     }
-    if (!process->hasEnded) {
-        sleepers -= process->wakeAt == kNever ? 0 : 1;
-        process->hasEnded = true;
-        *reinterpret_cast<char**>(process->memory + kGuard) = spareStacks;
-        spareStacks = process->memory;
-    }
+    end(process, reason);
     return known.yes;
 }
 
@@ -6987,6 +7225,233 @@ extern "C" auto kex_task_awaitAll(Value tasks) -> Value {
     return results.before(known.nil);
 }
 
+// ── Servers ─────────────────────────────────────────────────────────────────
+//
+// A server is a process with a state. Its mailbox holds `(:kex_call, sender,
+// request)`, `(:kex_cast, request)`, `(:kex_ended, number of a watch)` and
+// `(:kex_stop, cause)`, where a request is `(slot, arguments...)`.
+
+// The process of a server's handle.
+static auto serverOf(Value server) -> Process* {
+    if (!isKind(server, Kind::Tagged, 3) || !isAtomNamed(partsOf(server)[0], "Server")) {
+        fail("not a server");
+    }
+    return processOf(partsOf(server)[1]);
+}
+
+static auto requestOf(Value slot, Value args) -> Value {
+    int64_t count = 1;
+    for (auto rest = args; isKind(rest, Kind::Cell); rest = partsOf(rest)[1]) {
+        count++;
+    }
+    const auto request = kex_tuple(count);
+    const auto parts = partsOf(request);
+    parts[0] = slot;
+    int64_t at = 1;
+    for (auto rest = args; isKind(rest, Kind::Cell); rest = partsOf(rest)[1]) {
+        parts[at++] = partsOf(rest)[0];
+    }
+    return request;
+}
+
+// intrinsic value.get/1
+// What a slot asks for: whose call it is at.
+extern "C" auto kex_value_get(Value) -> Value {
+    return running->sender;
+}
+
+// intrinsic process.serve/4
+extern "C" auto kex_process_serve(Value state, Value slots, Value hooks, Value context) -> Value {
+    auto* server = startProcess(known.none);
+    hasServers = true;
+    server->isServer = true;
+    server->state = state;
+    server->slots = slots;
+    server->hooks = hooks;
+    server->context = context;
+    server->starter = running;
+    while (!server->hasStarted && !server->hasEnded) {
+        waitUntil(kNever);
+    }
+    if (!server->hasStarted) {
+        fail(textOf(server->reply));
+    }
+    return taggedOf(atomNamed("Server"), processValue(server), small(5000));
+}
+
+// intrinsic process.server_call/4
+extern "C" auto kex_process_server_call(Value server, Value slot, Value args, Value timeout)
+    -> Value {
+    auto* asked = serverOf(server);
+    if (asked->hasEnded) {
+        return taggedOf(known.error, atomNamed("MessageError.NoProcess"));
+    }
+    if (asked == running) {
+        return taggedOf(known.error, atomNamed("MessageError.ServerCrashed"));
+    }
+    running->asked = asked;
+    running->calls++;
+    const auto sender =
+        taggedOf(atomNamed("Sender"), pairOf(small(running->number), small(running->calls)));
+    deliver(asked, tripleOf(atomNamed("kex_call"), sender, requestOf(slot, args)));
+    const auto until = timeAfter(isAtomNamed(timeout, "default") ? partsOf(server)[2] : timeout);
+    while (running->asked) {
+        if (until != kNever && monotonicNow() >= until) {
+            // A reply that comes after this is not its any more.
+            running->asked = nullptr;
+            return taggedOf(known.error, atomNamed("MessageError.Timeout"));
+        }
+        waitUntil(until);
+    }
+    return running->reply;
+}
+
+// intrinsic process.reply/2
+extern "C" auto kex_process_reply(Value sender, Value value) -> Value {
+    const auto call = partsOf(partsOf(sender)[1]);
+    auto* process = processes[numberOf(call[0])];
+    if (!process->hasEnded && process->asked && process->calls == numberOf(call[1])) {
+        process->asked = nullptr;
+        process->reply = taggedOf(known.ok, value);
+        makeReady(process);
+    }
+    return known.voidValue;
+}
+
+// intrinsic process.server_cast/3
+extern "C" auto kex_process_server_cast(Value server, Value slot, Value args) -> Value {
+    deliver(serverOf(server), pairOf(atomNamed("kex_cast"), requestOf(slot, args)));
+    return known.voidValue;
+}
+
+// intrinsic process.flatten_slot/1
+// Of a slot that can refuse, a reply in one level.
+extern "C" auto kex_process_flatten_slot(Value reply) -> Value {
+    const auto value = partsOf(reply)[1];
+    if (partsOf(reply)[0] == known.error) {
+        return taggedOf(known.error, taggedOf(atomNamed("SlotError.Failed"), value));
+    }
+    if (partsOf(value)[0] == known.error) {
+        return taggedOf(known.error, taggedOf(atomNamed("SlotError.Refused"), partsOf(value)[1]));
+    }
+    return value;
+}
+
+// intrinsic process.serverProcess/1
+extern "C" auto kex_process_serverProcess(Value server) -> Value {
+    return processValue(serverOf(server));
+}
+
+// intrinsic process.delivery/2
+// A message on its way to a server.
+extern "C" auto kex_process_delivery(Value server, Value message) -> Value {
+    return taggedOf(atomNamed("Delivery"), pairOf(kex_process_serverProcess(server), message));
+}
+
+// intrinsic process.deliver/1
+extern "C" auto kex_process_deliver(Value delivery) -> Value {
+    const auto parts = partsOf(partsOf(delivery)[1]);
+    deliver(processOf(parts[0]), pairOf(atomNamed("kex_cast"), parts[1]));
+    return known.voidValue;
+}
+
+// intrinsic process.mockTimer/1
+extern "C" auto kex_process_mockTimer(Value number) -> Value {
+    return taggedOf(atomNamed("Timer"), number);
+}
+
+// intrinsic process.timerId/1
+extern "C" auto kex_process_timerId(Value timer) -> Value {
+    return partsOf(timer)[1];
+}
+
+// intrinsic process.sendAfter/2
+extern "C" auto kex_process_sendAfter(Value milliseconds, Value delivery) -> Value {
+    auto* timer = static_cast<Timer*>(malloc(sizeof(Timer)));
+    if (!timer) {
+        outOfMemory();
+    }
+    const auto parts = partsOf(partsOf(delivery)[1]);
+    // Below zero, where no timer of a test's is.
+    *timer = {--timerCount, timeAfter(milliseconds), processOf(parts[0]), parts[1], nullptr};
+    auto** at = &timers;
+    while (*at && (*at)->time <= timer->time) {
+        at = &(*at)->next;
+    }
+    timer->next = *at;
+    *at = timer;
+    return kex_process_mockTimer(small(timer->number));
+}
+
+// intrinsic process.cancelTimer/1
+extern "C" auto kex_process_cancelTimer(Value timer) -> Value {
+    for (auto** at = &timers; *at; at = &(*at)->next) {
+        if (same(small((*at)->number), partsOf(timer)[1])) {
+            auto* canceled = *at;
+            *at = canceled->next;
+            free(canceled);
+            break;
+        }
+    }
+    return known.voidValue;
+}
+
+// intrinsic process.watch/3
+// Has the server that is running get `message` at the end of a process.
+extern "C" auto kex_process_watch(Value, Value process, Value message) -> Value {
+    auto* watch = static_cast<Watch*>(malloc(sizeof(Watch)));
+    if (!watch) {
+        outOfMemory();
+    }
+    *watch = {++watchCount, running, processOf(process), message, watches};
+    watches = watch;
+    if (watch->watched->hasEnded) {
+        deliver(running, pairOf(atomNamed("kex_ended"), small(watch->number)));
+    }
+    return taggedOf(atomNamed("Watch"), small(watch->number));
+}
+
+// intrinsic process.watchSender/3
+extern "C" auto kex_process_watchSender(Value server, Value sender, Value message) -> Value {
+    const auto* process = processes[numberOf(partsOf(partsOf(sender)[1])[0])];
+    return kex_process_watch(server, processValue(process), message);
+}
+
+// intrinsic process.unwatch/1
+extern "C" auto kex_process_unwatch(Value value) -> Value {
+    for (auto** at = &watches; *at; at = &(*at)->next) {
+        if ((*at)->number == numberOf(partsOf(value)[1])) {
+            auto* ended = *at;
+            *at = ended->next;
+            free(ended);
+            break;
+        }
+    }
+    return known.voidValue;
+}
+
+// intrinsic shared.named/1
+extern "C" auto kex_shared_named(Value name) -> Value {
+    return taggedOf(atomNamed("Shared"), name);
+}
+
+// intrinsic shared.put/2
+extern "C" auto kex_shared_put(Value shared, Value value) -> Value {
+    sharedValues = kex_map_put(sharedValues, partsOf(shared)[1], value);
+    return known.voidValue;
+}
+
+// intrinsic shared.get/1
+extern "C" auto kex_shared_get(Value shared) -> Value {
+    return kex_map_get(sharedValues, partsOf(shared)[1]);
+}
+
+// intrinsic shared.delete/1
+extern "C" auto kex_shared_delete(Value shared) -> Value {
+    sharedValues = kex_map_delete(sharedValues, partsOf(shared)[1]);
+    return known.voidValue;
+}
+
 // ── A program ───────────────────────────────────────────────────────────────
 
 // Says that a program recursed too deep, which writes below its stack.
@@ -7046,6 +7511,7 @@ extern "C" auto kex_start() -> void {
     firstProcess.stackStart = stackStart;
     running = &firstProcess;
     namedProcesses = known.emptyMap;
+    sharedValues = known.emptyMap;
 }
 
 // What the program was started with, after its own name.

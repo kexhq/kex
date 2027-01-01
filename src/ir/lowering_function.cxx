@@ -635,11 +635,10 @@ auto Lowering::lowerSlotClause(const ast::FunctionDef& slot, const ast::Function
     // `sender` is the waiting sender of a slot that answers later; `self`
     // the server's own handle, a Server record on this process.
     std::vector<ExprPtr> server;
-    server.push_back(lit(LitKind::Atom, "Server"));
     server.push_back(callE("erlang", "self", 0, {}));
     server.push_back(lit(LitKind::Int, "5000"));
     auto handle = std::make_unique<Expr>();
-    handle->node = MakeTuple{std::move(server)};
+    handle->node = Construct{"Server", std::move(server)};
     body = makeLet("self", std::move(handle), std::move(body));
     return makeLet(
         "sender", callE("erlang", "get", 1, one(lit(LitKind::Atom, "kex_serving_sender"))),

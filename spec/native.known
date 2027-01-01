@@ -8,9 +8,6 @@ examples/proc_link.kex	differs
 examples/proc_supervisor.kex	refused: supervisor.start/2
 examples/processes.kex	refused: supervisor.start/2
 examples/read_package.kex	refused: json.decode/1
-examples/serving_rate_limiter.kex	refused: process.server_call/4
-examples/serving_shared_document.kex	refused: process.server_call/4
-examples/shopping_list.kex	refused: process.server_call/4
 examples/socket_mocks.kex	refused: net.port/1
 spec/any_to_bool.kex	refused: json.decode/1
 spec/arity_dispatch.kex	refused: list.sort/2
@@ -22,7 +19,6 @@ spec/big_integer_float_math.kex	refused: number.sqrt/1
 spec/binary.spec.kex	refused: digest.sha256/1
 spec/bits.spec.kex	refused: bits.and/2
 spec/bits_literal_positions.kex	refused: bits.and/2
-spec/call_form_slot.kex	refused: process.server_call/4
 spec/call_form_supports.kex	refused: module.describe/2
 spec/comparable_natural_sort.kex	refused: list.sort/2
 spec/comparable_sort_stability.kex	refused: list.sort/2
@@ -38,7 +34,6 @@ spec/evaluator_file_digest.kex	refused: evaluator.run/1
 spec/foul_capture_into_handler.kex	refused: nethttp.responseText/2
 spec/foul_kex_constants.kex	refused: kex.version/0
 spec/fs_directory_within.kex	refused: process.run/2
-spec/if_let_elif.kex	refused: process.server_call/4
 spec/imported_constructor_type.kex	refused: type.constructorsOf/1
 spec/imported_constructor_type_beam.kex	refused: type.constructorsOf/1
 spec/inspect_literals.kex	refused: atom.from/1
@@ -52,7 +47,6 @@ spec/kex_hash.kex	refused: kex.hash/1
 spec/kex_version.kex	refused: kex.version/0
 spec/kex_version_order.kex	refused: kex.version/0
 spec/list_sort_ordering.kex	refused: list.sort/2
-spec/make_clauses_match_receiver.kex	refused: process.delivery/2
 spec/make_defaults_foreign_receiver_beam.kex	refused: uri.parse/1
 spec/make_list_overload_beside_prelude.kex	refused: list.product/1
 spec/make_type_functions_across_modules.kex	refused: code.ensure_loaded/1
@@ -73,7 +67,6 @@ spec/net_websocket_beam.kex	refused: netwebsocket.connect/2
 spec/node_local.kex	refused: node.alive?/0
 spec/opt_in_module_qualified_without_using.kex	refused: bits.and/2
 spec/process_run_timeout.kex	refused: process.run/3
-spec/process_shared.kex	refused: process.server_call/4
 spec/process_stream_inherits.kex	refused: process.stream/2
 spec/process_streams.kex	refused: process.run/2
 spec/random_invalid_descending.kex	refused: bits.and/2
@@ -93,28 +86,10 @@ spec/return_guard_end_of_branch.kex	refused
 spec/return_in_block_scope.kex	refused
 spec/return_in_block_through_rescue.kex	refused
 spec/return_in_nested_block.kex	refused
-spec/serving_account.kex	refused: process.flatten_slot/1
-spec/serving_contextual_names.kex	refused: process.server_call/4
-spec/serving_counter.kex	refused: process.server_call/4
-spec/serving_fork.kex	refused: process.server_call/4
-spec/serving_hooks.kex	refused: process.server_call/4
-spec/serving_message_error.kex	refused: process.server_call/4
-spec/serving_message_error_constructors.kex	refused: process.server_call/4
-spec/serving_module_record_identity.kex	refused: process.server_call/4
 spec/serving_registry.kex	refused: process.serverOf/2
-spec/serving_sender_printed.kex	refused: process.server_call/4
-spec/serving_server_functions.kex	refused: process.server_call/4
-spec/serving_slot_name_collision.kex	refused: process.server_call/4
-spec/serving_slot_through_unimported_module.kex	refused: process.server_call/4
-spec/serving_tally.kex	refused: process.server_call/4
-spec/serving_timers.spec.kex	refused: process.deliver/1
-spec/serving_watches.kex	refused: process.server_call/4
-spec/serving_within_infinity.kex	refused: process.server_call/4
-spec/serving_zero_arg_slot_name_collision.kex	refused: process.server_call/4
 spec/shared_constructor_name_display.kex	refused: digest.fileSha256/1
 spec/short_name_after_using.kex	refused: json.decode/1
 spec/sized_integer_truncate.kex	refused: bits.and/2
-spec/slot_tail_patterns.kex	refused: process.server_call/4
 spec/stdlib_block_specialization.kex	refused
 spec/string_bytes_tuple_items.kex	refused: string.fromBytes/1
 spec/string_codepoint_parity.kex	refused: string.graphemeCount/1
