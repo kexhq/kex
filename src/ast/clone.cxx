@@ -316,6 +316,7 @@ auto clone(const ExprPtr& expr) -> ExprPtr {
                 copy.block = cloneOpt(node.block);
                 copy.reifiedConstructor = node.reifiedConstructor;
                 copy.targetType = clone(node.targetType);
+                copy.dotForm = node.dotForm;
                 out->kind = std::move(copy);
             } else if constexpr (std::is_same_v<T, RecordConstruction>) {
                 RecordConstruction copy;

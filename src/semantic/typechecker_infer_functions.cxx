@@ -26,13 +26,10 @@ auto TypeChecker::callOnFirstArgument(const ast::Expr& expr) -> bool {
         return false;
     }
     const auto given = call->args.size() + call->namedArgs.size() + bool(call->block);
-    const auto takesGiven = [&](const Signature& signature) {
-        const auto required = signature.requiredParams.value_or(signature.params.size());
-        return given >= required && given <= signature.params.size();
-    };
-    // One of the program's own functions in scope, or one a `using` brings in from a unit compiled
-    // apart, takes the call; unless it takes another number of arguments and a `make` function of
-    // the program this one. One without parameters may hold a function, which is called.
+    // A plain function of the program in scope, or one a `using` brings in from a unit compiled
+    // apart, and a function of a `make`, both for this number of arguments: the one that fits best
+    // is meant (chooseMatch). With none of a `make`, the plain one is. One without parameters may
+    // hold a function, which is called.
     std::vector<Signature> plain;
     std::set<std::string> hidden;
     if (const auto* reached = reachableFreeFunctions(call->name, false, plain, hidden)) {
@@ -41,14 +38,29 @@ auto TypeChecker::callOnFirstArgument(const ast::Expr& expr) -> bool {
     for (const auto* function : usingImportedFunctions(call->name, /*asFunction=*/false)) {
         plain.push_back(function->signature);
     }
-    if (!plain.empty()) {
+    const auto madeHere = [&] {
         const auto made = m_receiverSignatures.find(call->name);
-        if (made == m_receiverSignatures.end() || std::ranges::none_of(made->second, takesGiven) ||
-            std::ranges::any_of(plain, [&](const Signature& signature) {
-                return signature.params.empty() || takesGiven(signature);
+        if (made != m_receiverSignatures.end() &&
+            std::ranges::any_of(made->second, [&](const Signature& signature) {
+                return !fromLibrary(signature) && signature.takes(given);
             })) {
+            return true;
+        }
+        if (!m_importedInterfaces) {
             return false;
         }
+        const auto found = m_importedInterfaces->receiverFunctions.find(call->name);
+        return found != m_importedInterfaces->receiverFunctions.end() &&
+               std::ranges::any_of(found->second, [&](const ImportedFunction& function) {
+                   return function.isReceiverFunction && !function.isConstructor &&
+                          !fromLibrary(function.signature) && function.signature.takes(given);
+               });
+    };
+    if (!plain.empty() &&
+        (!madeHere() || std::ranges::any_of(plain, [](const Signature& signature) {
+            return signature.params.empty();
+        }))) {
+        return false;
     }
     // A module or a type is no value: `f(String)` is not `String.f`.
     if (const auto* upper = std::get_if<ast::UpperIdentifier>(&call->args.front()->kind);
@@ -147,16 +159,15 @@ auto TypeChecker::inferKind(const ast::Expr& expr, const ast::FunctionCall& node
     // Second pass: infer lambdas with parameter hints from the signature.
     for (const auto& [argIdx, rawIdx] : contextualLambdas) {
         const auto& arg = *node.args[rawIdx];
-        const bool onReceiver = argIdx > 0 && onlyOnReceiver(node.name);
         if (const auto payload =
                 expectedPayload(node.name, {}, rawIdx, node.args.size(), expectedValue)) {
             argTypes[argIdx] = inferHolding(arg, payload);
         } else if (writtenFunction(arg)) {
-            argTypes[argIdx] = inferBlock(
-                arg, resolveArgHints(node.name, argTypes, asWritten, argIdx, onReceiver));
+            argTypes[argIdx] =
+                inferBlock(arg, resolveArgHints(node.name, argTypes, asWritten, argIdx, false));
         } else {
             const auto whole =
-                resolveArgHints(node.name, argTypes, asWritten, argIdx, onReceiver, HintFor::Value);
+                resolveArgHints(node.name, argTypes, asWritten, argIdx, false, HintFor::Value);
             argTypes[argIdx] = inferHolding(arg, whole.empty() ? nullptr : whole.front());
         }
     }
@@ -186,9 +197,8 @@ auto TypeChecker::inferKind(const ast::Expr& expr, const ast::FunctionCall& node
         std::string skippedTo;
         const auto* written = std::get_if<ast::Lambda>(&(**node.block).kind);
         auto hints = resolveBlockHints(
-            node.name, argTypes, asWritten, !argTypes.empty() && onlyOnReceiver(node.name),
-            &collection, &skippedTo, written ? std::optional(written->params.size()) : std::nullopt,
-            &undecided);
+            node.name, argTypes, asWritten, false, &collection, &skippedTo,
+            written ? std::optional(written->params.size()) : std::nullopt, &undecided);
         if (collection) {
             if (auto* lambda = std::get_if<ast::Lambda>(&(**node.block).kind)) {
                 lambda->collection = true;

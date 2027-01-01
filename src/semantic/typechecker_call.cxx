@@ -23,6 +23,9 @@ auto TypeChecker::checkCallCore(
     const ast::Expr* callExpr,
     const std::vector<const ast::Expr*>* argumentExprs) -> TypePtr {
     CallSite site{*this, name, loc, isDotCall, dotCall, callExpr, argumentExprs, argTypes};
+    if (dotCall) {
+        m_calledFunctions.erase(callExpr);
+    }
     // What decides the call without looking for a function of its name.
     if (auto type = typeOfOpenReceiver(site)) {
         return *type;

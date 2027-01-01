@@ -1,4 +1,5 @@
 // Checking a call (TypeChecker::checkCallCore): the functions a call may mean.
+#include "../common/runtime_dir.hxx"
 #include "../common/name_case.hxx"
 #include "../common/mangle.hxx"
 #include "typechecker.hxx"
@@ -46,8 +47,7 @@ auto TypeChecker::findUserFunctions(CallSite& site) -> std::optional<TypePtr> {
             });
         }
         if (modules.size() == 1) {
-            m_calledFunctions[site.callExpr] =
-                modules.begin()->empty() ? site.name : *modules.begin() + "." + site.name;
+            noteCalledFunction(site, *modules.begin());
         }
     }
     if (!hiddenModules.empty()) {
@@ -55,8 +55,7 @@ auto TypeChecker::findUserFunctions(CallSite& site) -> std::optional<TypePtr> {
         // would: say that, rather than reporting a mismatch against some unrelated prelude function
         // of the same name.
         const auto accepts = [&](const Signature& signature) {
-            const auto required = signature.requiredParams.value_or(signature.params.size());
-            if (site.argTypes.size() < required || site.argTypes.size() > signature.params.size()) {
+            if (!signature.takes(site.argTypes.size())) {
                 return false;
             }
             for (size_t i = 0; i < site.argTypes.size(); ++i) {
@@ -125,6 +124,12 @@ auto TypeChecker::findUserFunctions(CallSite& site) -> std::optional<TypePtr> {
         }
     }
     site.hasUser = site.userSignatures != nullptr;
+    // A plain function of the program hides the library's of its name from `f(x, a)` (#343).
+    site.hidesLibrary = site.hasUser && site.dotCall && site.dotCall->firstArgumentForm &&
+                        std::ranges::any_of(*site.userSignatures, [&](const Signature& signature) {
+                            return signature.takes(site.argTypes.size()) &&
+                                   freeFunctionVisible(signature.declaringModule, site.name);
+                        });
     site.functionIt = m_receiverSignatures.find(site.name);
     site.hasLocalFunctions = site.isDotCall && site.functionIt != m_receiverSignatures.end();
     return std::nullopt;
@@ -263,6 +268,30 @@ auto TypeChecker::typeOfField(CallSite& site) -> std::optional<TypePtr> {
     return std::nullopt;
 }
 
+auto TypeChecker::noteCalledFunction(const CallSite& site, const std::string& module) -> void {
+    m_calledFunctions[site.callExpr] = module.empty() ? site.name : module + "." + site.name;
+}
+
+auto TypeChecker::fromLibrary(const Signature& signature) const -> bool {
+    return isStandardLibrarySource(signature.declaredAt.file);
+}
+
+auto TypeChecker::candidateOrigin(const CallSite& site, const Signature& signature) const
+    -> CandidateOrigin {
+    const auto place = &signature - site.merged.data() - std::ptrdiff_t(site.localSigCount);
+    const bool isImported = place >= 0 && place < std::ssize(site.importedFunctions);
+    const auto* imported = isImported ? site.importedFunctions[place] : nullptr;
+    if (site.sigs != &site.merged || ((place < 0 || imported) && fromLibrary(signature))) {
+        return CandidateOrigin::Other;
+    }
+    if (place < 0 || (imported && imported->isReceiverFunction)) {
+        return CandidateOrigin::Make;
+    }
+    const bool inScope = imported ? moduleMemberImported(imported->sourceModule, site.name, true)
+                                  : freeFunctionVisible(signature.declaringModule, site.name);
+    return inScope ? CandidateOrigin::Plain : CandidateOrigin::Other;
+}
+
 auto TypeChecker::findImportedFunctions(CallSite& site) -> void {
     if (site.hasLocalFunctions && !site.argTypes.empty()) {
         auto actual = resolve(site.argTypes[0]);
@@ -309,17 +338,17 @@ auto TypeChecker::findImportedFunctions(CallSite& site) -> void {
             // A function of a module `using` brings in from a unit compiled apart is a function on
             // its first parameter, as one merged into the program is (`text.scan(re)` under `using
             // Regex`). Only for a receiver it takes: `field.parse(text)` is Type.Field's, and an
-            // unrelated `parse : OptionConfig -> ...` is no candidate.
+            // unrelated `parse : OptionConfig -> ...` is no candidate. Only the library's are listed twice.
             for (const auto* function : usingImportedFunctions(site.name)) {
                 if ((site.argTypes.empty() ||
                      argMatchesParam(site.argTypes.front(), function->signature.params.front())) &&
-                    !offeredAlready(site.importedFunctions, *function)) {
+                    (!fromLibrary(function->signature) ||
+                     !offeredAlready(site.importedFunctions, *function))) {
                     site.importedFunctions.push_back(function);
                 }
             }
         } else {
-            // Automatically-imported module exports and receiver functions (callable bare via UFCS,
-            // e.g. `even?(x)` instead of `x.even?`) both step aside for a same-arity function the
+            // Automatically-imported module exports step aside for a same-arity function the
             // program declares itself, which is what a bare call then runs: `get("hi", 42)` under
             // `using MyMod` dispatches to `MyMod.get`, and `parse("x")` with its own `parse`
             // declared runs that, not whichever prelude module(s) export a same-arity `parse`.
@@ -367,14 +396,13 @@ auto TypeChecker::findImportedFunctions(CallSite& site) -> void {
                         site.importedFunctions.push_back(function);
                     }
                 }
-            }
-            if (auto functions = m_importedInterfaces->receiverFunctions.find(site.name);
-                !declaredShadowsImport &&
-                functions != m_importedInterfaces->receiverFunctions.end()) {
-                for (const auto& function : functions->second) {
-                    if (importedFunctionVisible(function, /*throughReceiver=*/false)) {
-                        site.importedFunctions.push_back(&function);
-                        ++site.throughReceiverOnly;
+                // And those of a type, for a capture or a call on a function (`~even?`).
+                if (const auto functions = m_importedInterfaces->receiverFunctions.find(site.name);
+                    functions != m_importedInterfaces->receiverFunctions.end()) {
+                    for (const auto& function : functions->second) {
+                        if (importedFunctionVisible(function, /*throughReceiver=*/false)) {
+                            site.importedFunctions.push_back(&function);
+                        }
                     }
                 }
             }
@@ -395,6 +423,11 @@ auto TypeChecker::findImportedFunctions(CallSite& site) -> void {
         const auto* receiver = std::get_if<NamedType>(&function->signature.params.front()->kind);
         return receiver && m_localModules.contains(kex::mangle::scopeOf(receiver->name));
     });
+    if (site.hidesLibrary) {
+        std::erase_if(site.importedFunctions, [&](const ImportedFunction* function) {
+            return fromLibrary(function->signature);
+        });
+    }
 }
 
 auto TypeChecker::narrowImportedFunctions(CallSite& site) -> std::optional<TypePtr> {
@@ -407,22 +440,18 @@ auto TypeChecker::narrowImportedFunctions(CallSite& site) -> std::optional<TypeP
         !kex::mangle::hasScope(site.name) &&
         (std::holds_alternative<ast::FunctionCall>(site.callExpr->kind) ||
          std::holds_alternative<ast::TaggedLiteral>(site.callExpr->kind))) {
-        const auto takesArity = [&](const Signature& signature) {
-            const auto required = signature.requiredParams.value_or(signature.params.size());
-            return site.argTypes.size() >= required &&
-                   site.argTypes.size() <= signature.params.size();
-        };
         std::set<std::string> modules;
         for (const auto* function : site.importedFunctions) {
             const auto module = m_importedInterfaces->modules.find(function->sourceModule);
             if (!function->isReceiverFunction && !function->sourceModule.empty() &&
-                takesArity(function->signature) && module != m_importedInterfaces->modules.end() &&
+                function->signature.takes(site.argTypes.size()) &&
+                module != m_importedInterfaces->modules.end() &&
                 moduleMemberImported(function->sourceModule, site.name, true)) {
                 modules.insert(function->sourceModule);
             }
         }
         if (modules.size() == 1) {
-            m_calledFunctions[site.callExpr] = *modules.begin() + "." + site.name;
+            noteCalledFunction(site, *modules.begin());
         }
     }
     // A receiver function hidden behind `using` can be the only overload whose labelled arguments
@@ -449,12 +478,7 @@ auto TypeChecker::narrowImportedFunctions(CallSite& site) -> std::optional<TypeP
                 !argumentFits(site, 0, sig.params.front())) {
                 return false;
             }
-            const auto required = sig.requiredParams.value_or(sig.params.size());
-            std::vector<bool> defaulted(names.size(), false);
-            for (size_t i = required > 0 ? required - 1 : 0; i < defaulted.size(); ++i) {
-                defaulted[i] = true;
-            }
-            if (!namedArgumentsFit(names, defaulted, labels, positional)) {
+            if (!namedArgumentsFit(names, sig.defaulted(1), labels, positional)) {
                 return false;
             }
             const auto placed = placeArguments(names, labels, positional);
@@ -549,17 +573,6 @@ auto TypeChecker::narrowImportedFunctions(CallSite& site) -> std::optional<TypeP
         }
     }
 
-    auto sameParams = [](const Signature& left, const Signature& right) {
-        if (left.params.size() != right.params.size()) {
-            return false;
-        }
-        for (size_t i = 0; i < left.params.size(); i++) {
-            if (!typesEqual(left.params[i], right.params[i])) {
-                return false;
-            }
-        }
-        return true;
-    };
     auto matchesActual = [&](const Signature& signature) {
         if (signature.params.size() != site.argTypes.size()) {
             return false;
@@ -571,18 +584,19 @@ auto TypeChecker::narrowImportedFunctions(CallSite& site) -> std::optional<TypeP
         }
         return true;
     };
-    // A type's own `make` function comes before another module's function reached by UFCS with the
-    // same parameters, as it does once both are of the program: `user.enroll(password)` is
-    // `User`'s, beside `DB.Repositories.Users.enroll(user, hash)` (two units compiled apart).
+    // A type's own `make` function comes before a function with the same parameters of a module no
+    // `using` names, as it does once both are of the program: `user.enroll(password)` is `User`'s,
+    // beside `DB.Repositories.Users.enroll(user, hash)` (two units compiled apart).
     if (site.isDotCall) {
         const auto offered = site.importedFunctions;
         std::erase_if(site.importedFunctions, [&](const ImportedFunction* function) {
             return !function->isReceiverFunction && matchesActual(function->signature) &&
+                   !moduleMemberImported(function->sourceModule, site.name, true) &&
                    std::any_of(offered.begin(), offered.end(), [&](const ImportedFunction* own) {
                        return own->isReceiverFunction &&
                               own->backendModule != function->backendModule &&
                               matchesActual(own->signature) &&
-                              sameParams(own->signature, function->signature);
+                              sameParameters(own->signature, function->signature);
                    });
         });
         // Root-level opt-in stdlib modules are also present in the prebuilt artifact. Once
@@ -600,7 +614,7 @@ auto TypeChecker::narrowImportedFunctions(CallSite& site) -> std::optional<TypeP
             return std::any_of(owned.begin(), owned.end(), [&](const ImportedFunction* own) {
                 return own != function && own->isReceiverFunction &&
                        own->sourceModule == namedReceiver->name && matchesActual(own->signature) &&
-                       sameParams(own->signature, function->signature);
+                       sameParameters(own->signature, function->signature);
             });
         });
     }
@@ -618,7 +632,7 @@ auto TypeChecker::narrowImportedFunctions(CallSite& site) -> std::optional<TypeP
             const auto& left = *site.importedFunctions[i];
             const auto& right = *site.importedFunctions[j];
             if (left.backendModule != right.backendModule && matchesActual(left.signature) &&
-                matchesActual(right.signature) && sameParams(left.signature, right.signature)) {
+                matchesActual(right.signature) && sameParameters(left.signature, right.signature)) {
                 auto pair = left.backendModule < right.backendModule
                                 ? std::make_pair(left.backendModule, right.backendModule)
                                 : std::make_pair(right.backendModule, left.backendModule);
@@ -732,7 +746,8 @@ auto TypeChecker::mergeCandidates(CallSite& site) -> std::optional<TypePtr> {
                     }
                     continue;
                 }
-                if (outrankedFunction(site.functionIt->second, function)) {
+                if (outrankedFunction(site.functionIt->second, function) ||
+                    (site.hidesLibrary && fromLibrary(function))) {
                     continue;
                 }
                 // A make for a type declared in its module, or in one nested in it (`make

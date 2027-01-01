@@ -15,20 +15,7 @@ namespace kex::semantic {
 
 using namespace kex::semantic::detail;
 
-auto TypeChecker::retakeOnFirstValue(CallSite& site) -> std::optional<TypePtr> {
-    if (!site.dotCall && site.callExpr && site.sigs == &site.merged) {
-        const auto selected = static_cast<size_t>(site.fullMatches[0] - site.merged.data());
-        if (selected >= site.localSigCount &&
-            selected - site.localSigCount < site.importedFunctions.size()) {
-            m_calledModules[site.callExpr] =
-                site.importedFunctions[selected - site.localSigCount]->sourceModule;
-        }
-    }
-    return std::nullopt;
-}
-
-auto TypeChecker::recordDotTarget(CallSite& site, const Signature& matched)
-    -> std::optional<TypePtr> {
+auto TypeChecker::recordDotTarget(CallSite& site, const Signature& matched) -> void {
     if (site.dotCall) {
         bool isReceiver = !kex::mangle::hasScope(site.name);
         const ImportedFunction* resolved = nullptr;
@@ -50,6 +37,13 @@ auto TypeChecker::recordDotTarget(CallSite& site, const Signature& matched)
                 resolved = site.importedFunctions[selected - site.localSigCount];
             } else {
                 winnerIsLocal = true;
+                const bool named = m_receiverSignatures.contains(site.name) ||
+                                   (m_importedInterfaces &&
+                                    m_importedInterfaces->receiverFunctions.contains(site.name));
+                if (named && site.callExpr && !site.dotCall->mutating && !site.dotCall->tagged &&
+                    candidateOrigin(site, matched) == CandidateOrigin::Plain) {
+                    noteCalledFunction(site, matched.declaringModule);
+                }
             }
         }
         if (!resolved && !winnerIsLocal) {
@@ -404,7 +398,6 @@ auto TypeChecker::recordDotTarget(CallSite& site, const Signature& matched)
             m_resolvedCalls[site.dotCall] = std::move(target);
         }
     }
-    return std::nullopt;
 }
 
 auto TypeChecker::bindArguments(CallSite& site, const Signature& matched) -> void {
@@ -1001,11 +994,13 @@ auto TypeChecker::recordChosen(
 
 auto TypeChecker::typeOfChosen(CallSite& site) -> TypePtr {
     const auto& matched = *site.fullMatches.front();
-    if (auto type = retakeOnFirstValue(site)) {
-        return *type;
-    }
-    if (auto type = recordDotTarget(site, matched)) {
-        return *type;
+    if (site.dotCall) {
+        recordDotTarget(site, matched);
+    } else if (site.callExpr && site.sigs == &site.merged) {
+        if (const auto at = &matched - site.merged.data() - std::ptrdiff_t(site.localSigCount);
+            at >= 0 && at < std::ssize(site.importedFunctions)) {
+            m_calledModules[site.callExpr] = site.importedFunctions[at]->sourceModule;
+        }
     }
     bindArguments(site, matched);
     auto letters = bindLetters(site, matched);

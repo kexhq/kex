@@ -430,25 +430,6 @@ auto TypeChecker::namedArgHints(
     return agreedHints(hintSets);
 }
 
-// Whether a plain call of `name` can only be the call on its first argument:
-// `map(["a"], &.size)` is `["a"].map(&.size)`, as no function of its own is
-// called `map` here. Its block is then typed from that receiver; from every
-// `map` there is, its parameter had no type and `&.nope` passed.
-auto TypeChecker::onlyOnReceiver(const std::string& name) const -> bool {
-    std::vector<Signature> visible;
-    std::set<std::string> hidden;
-    if (lookupVar(name) || reachableFreeFunctions(name, false, visible, hidden) ||
-        !usingImportedFunctions(name, /*asFunction=*/false).empty()) {
-        return false;
-    }
-    return !m_importedInterfaces ||
-           std::none_of(
-               m_importedInterfaces->modules.begin(), m_importedInterfaces->modules.end(),
-               [&](const auto& module) {
-                   return module.second.automaticImport && module.second.exports.contains(name);
-               });
-}
-
 auto TypeChecker::resolveArgHints(
     const std::string& name,
     const std::vector<TypePtr>& argTypes,
@@ -1378,8 +1359,7 @@ auto TypeChecker::wrapDefaultedOptionals(
         bool every = true;
         TypePtr wrapped = argTypes[i];
         for (const auto& candidate : candidates) {
-            const auto required = candidate.requiredParams.value_or(candidate.params.size());
-            if (argTypes.size() < required || argTypes.size() > candidate.params.size()) {
+            if (!candidate.takes(argTypes.size())) {
                 continue;
             }
             const auto param = resolve(candidate.params[i]);
@@ -1387,7 +1367,8 @@ auto TypeChecker::wrapDefaultedOptionals(
             // A literal is one as what it is written for: `1` for a `Float?`.
             const bool literal =
                 held && !argMatchesParam(argTypes[i], held) && literalCoercesTo(*slots[i], held);
-            if (i < required || !held || argMatchesParam(argTypes[i], param) ||
+            if (i < candidate.requiredParams.value_or(candidate.params.size()) || !held ||
+                argMatchesParam(argTypes[i], param) ||
                 (!literal && !argMatchesParam(argTypes[i], held))) {
                 every = false;
                 break;
@@ -4303,7 +4284,7 @@ auto TypeChecker::reachableFreeFunctions(
     // another module's same-named function instead — `Template.render`,
     // once the Template source is merged into the build (kexhq/kex#385).
     else if (auto own = m_userSignatures.find(kex::mangle::qualify(m_currentModulePath, name));
-             !isDotCall && !m_currentModulePath.empty() && !kex::mangle::hasScope(name) &&
+             !m_currentModulePath.empty() && !kex::mangle::hasScope(name) &&
              own != m_userSignatures.end() && !own->second.empty()) {
         userSignatures = &own->second;
     } else if (auto user = m_userSignatures.find(name); user != m_userSignatures.end()) {
@@ -4423,8 +4404,7 @@ auto TypeChecker::commonCandidateResult(
     bool any = false;
     bool agree = true;
     const auto consider = [&](const Signature& signature) {
-        const auto required = signature.requiredParams.value_or(signature.params.size());
-        if (arity < required || arity > signature.params.size()) {
+        if (!signature.takes(arity)) {
             return;
         }
         // Only a candidate the other arguments fit is one this call may reach,

@@ -308,6 +308,13 @@ struct FunctionCall {
     bool reifiedConstructor = false;
     // As DotCall::targetType, for `to(x, T)` and `as(x, T)`.
     TypeExprPtr targetType = {};
+    // Written `x.f(a)` where `f` is a plain function: the same call
+    // (callPlainFunction, kexhq/kex#1588). What only that form holds.
+    struct DotForm {
+        SourceLocation nameLocation;
+        bool parenthesized = false;
+    };
+    std::optional<DotForm> dotForm = {};
 };
 
 // Kept distinct from FunctionCall until semantic analysis has resolved and
