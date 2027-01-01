@@ -1,0 +1,18 @@
+# Blocks: what they take from outside, what they reassign, and calling one.
+let twice(n: Integer, change: Integer -> Integer) -> Integer = change(change(n))
+
+let adder(by: Integer) -> (Integer -> Integer) = { |n| n + by }
+
+let counted(numbers: [Integer]) -> Integer do
+  var count = 0
+  numbers.each do |n|
+    count += n
+  end
+  return count
+end
+
+main do
+  IO.printLine([1, 2].map { |n| twice(n, adder(5)) })
+  IO.printLine([1, 2].map(~adder).map { |add| twice(1, add) })
+  IO.printLine(counted([1, 2, 3]))
+end

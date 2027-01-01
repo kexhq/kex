@@ -213,6 +213,7 @@ stdlib loader.
 ```
 make test-all     # unit tests, spec/, examples/, stdlib specs
 make spec-beam    # every spec through the BEAM
+make update-backend-output # write tests/backend_output/ anew (JavaScript, LLVM IR)
 make fuzz-differential         # 400 generated programs + targeted ones, walker vs BEAM
 make test-metamorphic   # program changes that must keep behaviour, or be refused
 make fuzz-metamorphic # those, plus spec programs broken the way a type error

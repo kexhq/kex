@@ -1,0 +1,19 @@
+# What fails: `.try`, `rescue`, and the places that failures name.
+let half(n: Integer) -> Result<Integer, String> = n.even? then Ok(n / 2) else Error("odd")
+
+let quarter(n: Integer) -> Result<Integer, String> do
+  let first = half(n).try
+  return half(first)
+end
+
+let orZero(n: Integer) -> Integer do
+  let result = quarter(n).try
+  return result
+rescue
+  return 0
+end
+
+main do
+  IO.printLine([4, 6].map(~quarter))
+  IO.printLine([4, 6].map(~orZero))
+end

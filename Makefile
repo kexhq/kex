@@ -378,6 +378,13 @@ fuzz-lsp: build
 
 SHELL := /bin/bash
 
+# Writes the JavaScript and LLVM IR that backend_output_test expects anew, after
+# a change to what the backends write. Look at the diff before committing it.
+.PHONY: update-backend-output
+update-backend-output: build
+	@KEX_UPDATE_BACKEND_OUTPUT=1 "$(BUILD_DIR)/backend_output_test" > /dev/null
+	@git diff --stat -- tests/backend_output
+
 # A spec that no target runs looks exactly like a passing one. `spec` and
 # `spec-beam` both skip any spec/*.kex with no .expected sibling, and the
 # describe/it suites live in spec/stdlib/ — so a suite dropped into spec/
