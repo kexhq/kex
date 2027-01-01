@@ -1,5 +1,5 @@
 .PHONY: docs
-.PHONY: build-tey spec-tey build format format-check test spec spec-orphans spec-prelude spec-stdlib spec-beam spec-stdlib-beam spec-examples spec-examples-beam check-examples run-examples run-examples-beam spec-wasm spec-source-interfaces test-all clean repl run check install uninstall help build-wasm test-wasm web-demo fuzz-differential bench-net
+.PHONY: build-tey spec-tey build format format-check test spec spec-orphans spec-prelude spec-stdlib spec-beam spec-stdlib-beam spec-examples spec-examples-beam check-examples run-examples run-examples-beam spec-wasm spec-browser spec-native spec-source-interfaces test-all clean repl run check install uninstall help build-wasm test-wasm web-demo fuzz-differential bench-net
 
 BUILD_DIR = build
 KEX = $(BUILD_DIR)/kex
@@ -553,6 +553,15 @@ spec-beam: build
 	echo ""; \
 	echo "  $$passed matching, $$failed differing"; \
 	[ $$failed -eq 0 ]
+
+# The same programs, and the examples against the interpreter, through the
+# backends beside BEAM: as JavaScript with Node, and as native programs with
+# clang. spec/browser.known and spec/native.known list what does not work yet
+# (tools/spec-backend.sh). BACKEND_SPEC_FILES picks the programs.
+BACKEND_SPEC_FILES ?= $(wildcard spec/*.kex) $(wildcard examples/*.kex)
+spec-browser spec-native: spec-%: build
+	@echo "Running specs and examples through the $* backend..."
+	@tools/spec-backend.sh "$(KEX)" $* $(JOBS) $(BACKEND_SPEC_FILES)
 
 # Same idea, but through the wasm-built `kex` CLI (via Node, using
 # NODERAWFS for real file access — see CMakeLists.txt) instead of BEAM —
