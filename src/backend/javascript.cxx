@@ -79,6 +79,9 @@ public:
             }
         }
         m_out += "\n" + shapes(program);
+        if (!program.layouts.empty()) {
+            m_out += "kex.setLayouts(" + anyVersion(key(program.layouts, 0)) + ");\n";
+        }
         if (program.allowsMocks) {
             m_out += "kex.allowMocks();\n";
         }

@@ -81,12 +81,10 @@ auto Lowering::threadsCapabilities() const -> bool {
     return true;
 }
 
-// A semantic::StructuredType as the `Type { name, args }` record it
-// stands for — a tagged tuple, the same shape a record literal lowers to.
-auto Lowering::structuredTypeLiteral(const semantic::StructuredType& type) -> ExprPtr {
+auto typeLiteral(const semantic::StructuredType& type) -> ExprPtr {
     std::vector<ExprPtr> args;
     for (const auto& arg : type.args) {
-        args.push_back(structuredTypeLiteral(arg));
+        args.push_back(typeLiteral(arg));
     }
     auto list = std::make_unique<Expr>();
     list->node = MakeList{std::move(args), std::nullopt};

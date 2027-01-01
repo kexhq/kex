@@ -43,6 +43,9 @@ struct WholeProgram {
     bool allowsMocks = false;
     // Of the values the functions make, by tag and number of fields.
     std::map<std::pair<std::string, int>, ProgramShape> shapes;
+    // The function that gives the runtime the types there are, or empty where
+    // the program never asks about them.
+    std::string layouts;
 };
 
 // Whether `op` is `&&` (true), `||` (false) or neither. Working the right side

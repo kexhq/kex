@@ -292,7 +292,15 @@ auto Lowering::valueShapes(const std::string& moduleName, const std::vector<FunD
             fields.push_back(field.name);
         }
         const auto arity = static_cast<int>(fields.size());
-        add(record, {record, arity, record, record, {}, std::move(fields), {}});
+        ValueShape shape{record, arity, record, record, {}, std::move(fields), {}, {}, {}, {}};
+        for (const auto& field : layout) {
+            shape.types.push_back(field.type);
+            shape.defaulted.push_back(field.hasDefault);
+        }
+        const auto& owner = records.at(record).owner;
+        shape.defaultsModule =
+            owner.empty() || lowersPrelude ? moduleName : names::moduleAtom(owner);
+        add(record, std::move(shape));
     }
     for (const auto& constructor : declaredConstructors) {
         add(constructor.type, {constructor.tag,
@@ -301,6 +309,9 @@ auto Lowering::valueShapes(const std::string& moduleName, const std::vector<FunD
                                constructor.name,
                                {},
                                std::nullopt,
+                               {},
+                               constructor.argTypes,
+                               {},
                                {}});
     }
     return shapes;
@@ -519,7 +530,7 @@ auto Lowering::registryOf(
                 std::vector<ExprPtr> parts;
                 parts.push_back(binaryLit(field.name));
                 const auto& type = field.type;
-                parts.push_back(structuredTypeLiteral(type));
+                parts.push_back(typeLiteral(type));
                 parts.push_back(litBool(type.name == names::kOptionalType));
                 parts.push_back(litBool(field.hasDefault));
                 // The default itself, as a fun evaluated only when
@@ -544,7 +555,7 @@ auto Lowering::registryOf(
             for (const auto& [name, argTypes, tag] : variants) {
                 std::vector<ExprPtr> types;
                 for (const auto& type : argTypes) {
-                    types.push_back(structuredTypeLiteral(type));
+                    types.push_back(typeLiteral(type));
                 }
                 described.push_back(
                     tupleOf(three(binaryLit(name), listOf(std::move(types)), atomLit(tag))));
@@ -567,7 +578,7 @@ auto Lowering::registryOf(
                 continue;
             }
             auto pair = std::make_unique<Expr>();
-            pair->node = MakeTuple{two(atomLit(name), structuredTypeLiteral(backing))};
+            pair->node = MakeTuple{two(atomLit(name), typeLiteral(backing))};
             backings.push_back(std::move(pair));
         }
         addTable(tables, "kex_distinct_types", std::move(backings));

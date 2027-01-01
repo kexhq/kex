@@ -376,7 +376,7 @@ auto lowerProgram(
         if (!td.variants) {
             // Its values are the runtime's, which tags them with the type's name.
             L.declaredConstructors.push_back(
-                {L.identityOf(scope, td.name), "", td.name, 1, td.name});
+                {L.identityOf(scope, td.name), "", td.name, 1, td.name, {}});
             return;
         }
         if (td.isDistinct) {
@@ -413,7 +413,7 @@ auto lowerProgram(
             }
             L.declaredConstructors.push_back(
                 {L.identityOf(scope, td.name), written, t, static_cast<int>(argTypes.size()),
-                 td.name});
+                 td.name, argTypes});
             layout.push_back({written, std::move(argTypes), t});
             L.variantTagSet.insert(t);
             if (auto* g = std::get_if<ast::GenericType>(&v->kind)) {

@@ -169,7 +169,8 @@ private:
                     "%Shape = type { %Text, i64, %Text, %Text, %Text, ptr, ptr, ptr, ptr }\n" +
                     m_globals + "@kex_shapes = constant [" + count + " x %Shape] " +
                     (all.empty() ? "zeroinitializer" : "[" + all + "]") +
-                    "\n@kex_shape_count = constant i64 " + count + "\n";
+                    "\n@kex_shape_count = constant i64 " + count +
+                    "\n@kex_layouts = constant ptr " + own(program.layouts, 0) + "\n";
     }
 
     // A function of the program's as the runtime calls it, with C's convention.

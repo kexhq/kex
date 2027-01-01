@@ -735,7 +735,7 @@ auto Lowering::lowerTypeOf(const ast::DotCall& n, const semantic::StaticTypeAnsw
             }
         }
     }
-    return wrapLets(binds, structuredTypeLiteral(answer.type));
+    return wrapLets(binds, typeLiteral(answer.type));
 }
 
 // In a trait's default copied into `make T` (inheritedDefaults), a function

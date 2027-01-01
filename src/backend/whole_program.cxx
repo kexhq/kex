@@ -55,6 +55,16 @@ const Tags kProcess = {{"Process", 1}};
 const Tags kStream = {{"Stream", 1}};
 const Tags kReadErrors = {{"ReadFailed", 0}, {"InvalidUtf8", 1}};
 
+// Those that read how the types are declared (`Gatherer::layouts`).
+const std::set<std::string> kReadLayouts = {"type.fieldsOf",       "type.fieldLayoutsOf",
+                                            "type.constructorsOf", "type.constructorLayoutsOf",
+                                            "type.construct",      "type.constructVariant"};
+
+// BEAM has faster ones of its own, and the library does the same in Kex where
+// there is none: that gives `None`.
+const std::set<std::string> kLeftToKex = {
+    "json.decode", "json.decodeCommented", "json.locateError", "json.encode"};
+
 // What an intrinsic makes of the library's, which no code of the program does.
 const std::map<std::string, Tags> kMadeBy = {
     {"type.ofValue", {{"Type", 3}}},
@@ -269,11 +279,11 @@ public:
                 m_hooks[owner].insert(hooks.begin(), hooks.end());
             }
             for (const auto& shape : module.shapes) {
-                m_shapes.try_emplace({shape.tag, shape.arity}, Declared{&shape, true});
+                declare(shape, true);
             }
         }
         for (const auto& shape : library.shapes) {
-            m_shapes.try_emplace({shape.tag, shape.arity}, Declared{&shape, false});
+            declare(shape, false);
         }
     }
 
@@ -283,7 +293,11 @@ public:
         program.mainArity = mainArity;
         do {
             gatherReached(program);
-        } while (choose() || release());
+        } while (choose() || release() || describeTypes());
+        if (m_readsLayouts) {
+            program.functions.push_back(layouts());
+            program.layouts = program.functions.back().name;
+        }
         dropHeld();
         for (auto& [_, choice] : m_choices) {
             program.functions.push_back(std::move(choice.function));
@@ -304,6 +318,111 @@ public:
     }
 
 private:
+    // Describes the types the program may ask about that are not described yet:
+    // its own, and the library's that it makes values of or names, which those of
+    // a described type's fields are. Whether there were any.
+    auto describeTypes() -> bool {
+        if (!m_readsLayouts) {
+            return false;
+        }
+        if (std::exchange(m_makesByName, false)) {
+            // Only what makes values asks for the defaults.
+            m_describesDefaults = true;
+            m_described.clear();
+            m_layouts.clear();
+        }
+        bool more = false;
+        m_picksByType = true;
+        for (const auto& [owner, type] : m_types) {
+            const bool isMet = type.isOwn || m_texts.contains(owner) ||
+                               m_texts.contains(type.shapes.front()->type) ||
+                               std::ranges::any_of(type.shapes, [&](const auto* shape) {
+                                   return m_seen.contains({shape->tag, shape->arity});
+                               });
+            if (!isMet || !m_described.insert(owner).second) {
+                continue;
+            }
+            auto layout = layoutOf(owner, type.shapes);
+            neutralize(layout);
+            m_layouts.push_back(std::move(layout));
+            for (const auto* shape : type.shapes) {
+                // By its name, any of them may be made.
+                if (m_describesDefaults) {
+                    made(shape->tag, shape->arity);
+                }
+            }
+            more = true;
+        }
+        m_picksByType = false;
+        return more;
+    }
+
+    // `("record", "Point", [("x", type, optional, hasDefault, { default })])`, and for a
+    // type with constructors `("sum", "Shape", [("Circle", [type], "Shapes.Circle")])`.
+    auto layoutOf(const std::string& owner, const std::vector<const ir::ValueShape*>& shapes) const
+        -> ExprPtr {
+        if (shapes.front()->fields) {
+            return tuple(text("record"), text(owner), list(fieldsOf(*shapes.front())));
+        }
+        std::vector<ExprPtr> constructors;
+        for (const auto* shape : shapes) {
+            std::vector<ExprPtr> types;
+            for (const auto& type : shape->types) {
+                types.push_back(ir::typeLiteral(type));
+            }
+            constructors.push_back(
+                tuple(text(shape->shown), list(std::move(types)), text(shape->tag)));
+        }
+        return tuple(text("sum"), text(owner), list(std::move(constructors)));
+    }
+
+    // Gives the runtime every type described.
+    auto layouts() -> ir::FunDef {
+        ir::FunDef function;
+        function.name = "types:layouts";
+        ir::FunClause clause;
+        clause.body = list(std::move(m_layouts));
+        function.clauses.push_back(std::move(clause));
+        return function;
+    }
+
+    auto fieldsOf(const ir::ValueShape& shape) const -> std::vector<ExprPtr> {
+        std::vector<ExprPtr> fields;
+        for (std::size_t i = 0; i < shape.fields->size(); i++) {
+            const auto& name = (*shape.fields)[i];
+            auto given = ir::lit(ir::LitKind::None, "none");
+            if (shape.defaulted[i] && m_describesDefaults) {
+                std::vector<ExprPtr> args;
+                args.push_back(ir::lit(ir::LitKind::Atom, shape.tag));
+                args.push_back(ir::lit(ir::LitKind::Atom, name));
+                ir::Lambda lambda;
+                lambda.body = expr(
+                    Call{shape.defaultsModule, names::kRecordDefaultFunction, 2, std::move(args)});
+                lambda.ownReturnScope = true;
+                given = expr(std::move(lambda));
+            }
+            const auto& type = shape.types[i];
+            fields.push_back(tuple(
+                text(name), ir::typeLiteral(type), ir::litBool(type.name == names::kOptionalType),
+                ir::litBool(shape.defaulted[i]), std::move(given)));
+        }
+        return fields;
+    }
+
+    static auto text(const std::string& written) -> ExprPtr {
+        return ir::lit(ir::LitKind::String, written);
+    }
+
+    static auto list(std::vector<ExprPtr> items) -> ExprPtr {
+        return expr(ir::MakeList{std::move(items), std::nullopt});
+    }
+
+    static auto tuple(auto... items) -> ExprPtr {
+        std::vector<ExprPtr> parts;
+        (parts.push_back(std::move(items)), ...);
+        return expr(ir::MakeTuple{std::move(parts)});
+    }
+
     // The functions reached so far, and what they reach.
     auto gatherReached(WholeProgram& program) -> void {
         while (const auto next = nextFunction()) {
@@ -427,6 +546,26 @@ private:
         const ir::ValueShape* shape;
         bool isOwn;
     };
+
+    struct DeclaredType {
+        bool isOwn;
+        // A record's one, or one for each constructor in order.
+        std::vector<const ir::ValueShape*> shapes;
+    };
+
+    auto declare(const ir::ValueShape& shape, bool isOwn) -> void {
+        m_shapes.try_emplace({shape.tag, shape.arity}, Declared{&shape, isOwn});
+        // The program's own come first. Nobody can name a value of the runtime's.
+        if (shape.shown.empty()) {
+            return;
+        }
+        auto& type = m_types.try_emplace(shape.owner, DeclaredType{isOwn, {}}).first->second;
+        if (type.isOwn == isOwn && std::ranges::none_of(type.shapes, [&](const auto* each) {
+                return each->tag == shape.tag && each->arity == shape.arity;
+            })) {
+            type.shapes.push_back(&shape);
+        }
+    }
 
     // What a call names that BEAM finds a function for when the program runs.
     struct Lookup {
@@ -606,6 +745,13 @@ private:
     auto intrinsic(const std::string& name, std::vector<ExprPtr> args, const std::string& site)
         -> ExprPtr {
         const auto arity = static_cast<int>(args.size());
+        if (kLeftToKex.contains(name)) {
+            return ir::lit(ir::LitKind::None, "none");
+        }
+        m_readsLayouts = m_readsLayouts || kReadLayouts.contains(name);
+        m_makesByName =
+            m_makesByName ||
+            (!m_describesDefaults && (name == "type.construct" || name == "type.constructVariant"));
         if (!has(name, arity)) {
             const auto spelled = "`" + name + "/" + std::to_string(arity) + "`";
             if (mayNeverRun()) {
@@ -716,6 +862,10 @@ private:
             made(value->tag, static_cast<int>(value->args.size()));
         } else if (const auto* tag = atomText(e)) {
             made(*tag, 0);
+            m_texts.insert(*tag);
+        } else if (const auto* literal = std::get_if<ir::Lit>(&e->node);
+                   literal && literal->kind == ir::LitKind::String) {
+            m_texts.insert(literal->text);
         }
         auto* call = std::get_if<Call>(&e->node);
         if (!call || (call->module.empty() && m_locals.contains({call->name, call->args.size()}))) {
@@ -734,6 +884,11 @@ private:
         if (call->module == kRuntimeIo && call->name == "call_field_or_fail" &&
             call->args.size() == 5) {
             e = chosen(std::move(*call), "", true);
+            return;
+        }
+        if (call->module == "code" && call->name == "ensure_loaded") {
+            // Everything is there from the start.
+            e = ir::lit(ir::LitKind::None, "none");
             return;
         }
         if (call->module == kProcessModule && call->name == "spawnServing" &&
@@ -1111,6 +1266,19 @@ private:
     std::map<std::string, std::map<std::string, std::set<std::string>>> m_hooks;
     // The shapes of the types there are, and those of the program's values.
     std::map<std::pair<std::string, int>, Declared> m_shapes;
+    // By the type's full name.
+    std::map<std::string, DeclaredType> m_types;
+    // Whether the program asks how types are declared, those described for it so
+    // far, and with what.
+    bool m_readsLayouts = false;
+    std::set<std::string> m_described;
+    std::vector<ExprPtr> m_layouts;
+    // Whether something new makes values of a type by its name, and whether the
+    // types are described for that.
+    bool m_makesByName = false;
+    bool m_describesDefaults = false;
+    // The texts written in what is gathered, names of types among them.
+    std::set<std::string> m_texts;
     std::map<Lookup, Choice> m_choices;
     std::map<std::pair<std::string, int>, ProgramShape> m_made;
     std::set<std::string> m_missing;

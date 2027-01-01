@@ -956,7 +956,7 @@ export function kex_kind(value) {
   if (isMap(value)) return atom("map");
   if (value instanceof Atom) return atom("atom");
   if (isChar(value)) return atom("char");
-  if (value instanceof Tagged) return atom(value.tag === "Range" ? "other" : "tuple");
+  if (value instanceof Tagged) return atom(value.tag === "Range" || value.tag === "Binary" ? "other" : "tuple");
   return atom(Array.isArray(value) ? "tuple" : "other");
 }
 
@@ -1753,6 +1753,143 @@ export function type_updateRecord(record, name, value) {
   const at = shapeOf(record)?.fields?.indexOf(name.name) ?? -1;
   if (at < 0) return fail("only a field that a record has can be assigned");
   return new Tagged(record.tag, record.fields.map((each, i) => (i === at ? value : each)));
+}
+
+/**
+ * Gives every type there is, as `("record", "Point", fields)` with a tuple of name,
+ * type, whether it is optional, whether it has a default, and that as a function;
+ * and `("sum", "Shape", constructors)` with a tuple of name, types and tag.
+ * @type {() => Value}
+ */
+let describeTypes;
+
+/** @type {Map<string, {name: string, parts: Value[][]}> | undefined} */
+let layouts;
+
+export function setLayouts(describe) {
+  describeTypes = describe;
+}
+
+/**
+ * The fields of the record type `name`, or the constructors of a sum type: that
+ * exact one, the one its last part names, or the only one that ends in it.
+ * @param {"record" | "sum"} kind @returns {{name: string, parts: Value[][]} | undefined}
+ */
+function layoutOf(kind, name) {
+  layouts ??= new Map(elementsOf(describeTypes()).map(([of, type, parts]) => [`${of} ${type}`, { name: type, parts: elementsOf(parts) }]));
+  const exact = layouts.get(`${kind} ${name}`) ?? layouts.get(`${kind} ${name.split(".").pop()}`);
+  if (exact) return exact;
+  const ending = [...layouts.keys()].filter((each) => each.startsWith(`${kind} `) && each.endsWith(`.${name}`));
+  return ending.length === 1 ? layouts.get(ending[0]) : undefined;
+}
+
+// intrinsic type.recordValues/1
+/** A record's fields, in the order they are declared in. */
+export const type_recordValues = (value) =>
+  value instanceof Tagged && shapeOf(value)?.fields ? just(listOf(value.fields)) : atom("None");
+
+// intrinsic type.recordField/2
+export function type_recordField(value, name) {
+  const at = value instanceof Tagged ? shapeOf(value)?.fields?.indexOf(name.name) ?? -1 : -1;
+  return at < 0 ? atom("None") : just(value.fields[at]);
+}
+
+// intrinsic type.fieldLayoutsOf/1
+export const type_fieldLayoutsOf = (name) =>
+  listOf((layoutOf("record", name)?.parts ?? []).map((field) => field.slice(0, 4)));
+
+// intrinsic type.fieldsOf/1
+export const type_fieldsOf = (name) => listOf((layoutOf("record", name)?.parts ?? []).map(([field]) => field));
+
+// intrinsic type.constructorLayoutsOf/1
+export const type_constructorLayoutsOf = (name) =>
+  listOf((layoutOf("sum", name)?.parts ?? []).map(([constructor, types]) => [constructor, types]));
+
+// intrinsic type.constructorsOf/1
+export const type_constructorsOf = (name) =>
+  listOf((layoutOf("sum", name)?.parts ?? []).map(([constructor]) => constructor));
+
+/** `List<Integer>`, of a value of `Type`. */
+function writtenType({ fields: [name, args] }) {
+  const inner = elementsOf(args).map(writtenType);
+  return inner.length === 0 ? name : `${name}<${inner.join(", ")}>`;
+}
+
+const checkedTypes = new Set([
+  "String", "Integer", "Float", "Bool", "Char", "List", "Map", "Range", "Result", "Tuple", "Function",
+]);
+
+/** Whether `value` may be where a value of `type` is declared. */
+function accepts(type, value) {
+  const [name, args] = type.fields;
+  const [first, second] = elementsOf(args);
+  if (name === "Any") return true;
+  if (name === "Optional") {
+    if (value === atom("None")) return true;
+    return isTagged(value, "Just", 1) && (!first || accepts(first, value.fields[0]));
+  }
+  if (name === "List" && first && isList(value)) return elementsOf(value).every((each) => accepts(first, each));
+  if (name === "Map" && second && isMap(value)) {
+    return elementsOf(map_entries(value)).every(([key, each]) => accepts(first, key) && accepts(second, each));
+  }
+  const actual = type_ofValue(value).fields[0];
+  return actual === name || actual.endsWith(`.${name}`) || name.endsWith(`.${actual}`) ||
+    !(checkedTypes.has(name) || layoutOf("record", name) || layoutOf("sum", name));
+}
+
+const errorOf = (message) => new Tagged("Error", [message]);
+
+const quotedKey = (key) => (typeof key === "string" ? `"${key}"` : prelude_showValue(key));
+
+// intrinsic type.construct/2
+/** A record of the type `name` with these fields, by their names. */
+export function type_construct(name, values) {
+  const layout = layoutOf("record", name);
+  if (!layout) return errorOf(`not a record type: ${name}`);
+  if (!isMap(values)) return errorOf("expected a map of field values");
+  const unknown = elementsOf(map_keys(values)).filter((key) => !layout.parts.some(([field]) => field === key));
+  if (unknown.length > 0) return errorOf(`unknown field ${quotedKey(unknown[0])} for ${name}`);
+  const fields = [];
+  for (const [field, type, optional, hasDefault, makeDefault] of layout.parts) {
+    const found = map_get(values, field);
+    const isGiven = found !== atom("None") && !(optional && found.fields[0] === atom("JSON.Null"));
+    if (!isGiven) {
+      if (!hasDefault && !optional) return errorOf(`missing field "${field}" for ${name}`);
+      fields.push(hasDefault ? apply(makeDefault) : atom("None"));
+      continue;
+    }
+    const value = found.fields[0];
+    const [inner] = elementsOf(type.fields[1]);
+    if (accepts(type, value)) {
+      fields.push(value);
+    } else if (optional && inner && accepts(inner, value)) {
+      fields.push(just(value));
+    } else {
+      return errorOf(
+        `field "${field}" of ${name} expects ${writtenType(type)}, got ${writtenType(type_ofValue(value))}`);
+    }
+  }
+  return new Tagged("Ok", [fields.length === 0 ? atom(layout.name) : new Tagged(layout.name, fields)]);
+}
+
+// intrinsic type.constructVariant/3
+/** A value of the sum type `name`, by its constructor's name. */
+export function type_constructVariant(name, constructor, args) {
+  const layout = layoutOf("sum", name);
+  if (!layout) return errorOf(`not a sum type: ${name}`);
+  const found = layout.parts.find(([each]) => each === constructor);
+  if (!found) return errorOf(`${name} has no constructor ${constructor}`);
+  const types = elementsOf(found[1]);
+  const given = elementsOf(args);
+  if (types.length !== given.length) {
+    return errorOf(`${constructor} takes ${types.length} argument(s), got ${given.length}`);
+  }
+  const wrong = types.findIndex((type, i) => !accepts(type, given[i]));
+  if (wrong >= 0) {
+    return errorOf(
+      `${constructor} expects ${writtenType(types[wrong])}, got ${writtenType(type_ofValue(given[wrong]))}`);
+  }
+  return new Tagged("Ok", [given.length === 0 ? atom(found[2]) : new Tagged(found[2], given)]);
 }
 
 // intrinsic io.call_field_or_fail/5

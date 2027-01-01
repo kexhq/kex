@@ -298,6 +298,7 @@ auto Waiting::use(const WholeProgram& program) -> void {
         reach(keyOf(shape.compare, 2), false);
         reach(keyOf(shape.fromNumber, 2), false);
     }
+    reach(keyOf(program.layouts, 0), false);
     while (!pending.empty()) {
         const auto [key, waiting] = pending.front();
         pending.pop_front();
