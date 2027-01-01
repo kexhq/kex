@@ -1,0 +1,14 @@
+# The smallest number of 64 bits divided by -1 is one too large for them, and
+# the processor traps on it: the interpreter crashed with SIGFPE.
+
+main do
+  let low = -9223372036854775807 - 1
+  let one = -1
+  IO.printLine(low / one)
+  IO.printLine(low % one)
+  IO.printLine(low.div(one))
+  IO.printLine(low.divmod(one))
+  IO.printLine(low.modulo(one))
+  IO.printLine((low + 1) / one)
+  IO.printLine([7 / one, 7 % one, -7 / one, 0 / one])
+end
