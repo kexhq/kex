@@ -48,7 +48,7 @@ jobs:
       # For `brew style` below. Pinned rather than @master, which Homebrew has
       # deprecated and will stop syncing.
       - name: Set up Homebrew
-        uses: Homebrew/actions/setup-homebrew@adc387859055a3361ce97cd8b835d79563269a3f
+        uses: Homebrew/actions/setup-homebrew@8cb84bb24421587dec8b6428eaff69339e71b29c
 
       - name: Rewrite the tap formula for the latest release
         id: rehearse
