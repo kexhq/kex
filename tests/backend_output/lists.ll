@@ -17,45 +17,33 @@ entry:
   %v11 = load i64, ptr @constant(#{})
   %v12 = call tailcc i64 @"Kex.IO:printLine/3"(i64 %v5, i64 %v8, i64 %v11)
   %v13 = call i64 @kex_value_leave(i64 %v10, i64 %v12)
-  br label %l0
-l0:
-  %v14 = phi i64 [ %v13, %entry ]
-  %v15 = load i64, ptr @constant([])
-  %v16 = call i64 @kex_cons(i64 5, i64 %v15)
-  %v17 = call i64 @kex_cons(i64 3, i64 %v16)
-  %v18 = load i64, ptr @constant([])
-  %v19 = call i64 @kex_cons(i64 7, i64 %v18)
-  %v20 = call i64 @kex_cons(i64 5, i64 %v19)
-  %v21 = call i64 @kex_cons(i64 3, i64 %v20)
-  %v22 = load i64, ptr @constant([])
-  %v23 = call i64 @kex_cons(i64 %v21, i64 %v22)
-  %v24 = call i64 @kex_cons(i64 %v17, i64 %v23)
-  %v25 = load i64, ptr @constant(lists.kex:20:39)
-  %v26 = call i64 @kex_value_enter(i64 %v25)
-  %v27 = call tailcc i64 @"kex_lists:map/List__block0/1"(i64 %v24)
-  %v28 = call i64 @kex_value_leave(i64 %v26, i64 %v27)
-  br label %l1
-l1:
-  %v29 = phi i64 [ %v28, %l0 ]
-  %v30 = ptrtoint ptr @block.1 to i64
-  %v31 = call i64 @kex_closure(i64 2)
-  call void @kex_set_part(i64 %v31, i64 0, i64 %v30)
-  call void @kex_set_part(i64 %v31, i64 1, i64 1)
-  %v32 = call i64 @kex_tuple(i64 1)
-  call void @kex_set_part(i64 %v32, i64 0, i64 %v31)
-  %v33 = load i64, ptr @constant(lists.kex:20:15)
-  %v34 = call i64 @kex_value_enter(i64 %v33)
-  %v35 = load i64, ptr @constant(#{})
-  %v36 = call tailcc i64 @"Kex.IO:printLine/3"(i64 %v29, i64 %v32, i64 %v35)
-  %v37 = call i64 @kex_value_leave(i64 %v34, i64 %v36)
-  br label %l2
-l2:
-  %v38 = phi i64 [ %v37, %l1 ]
-  %v39 = call i64 @kex_test_maybe_print_summary()
-  ret i64 %v38
-l3:
-  call void @kex_no_clause()
-  unreachable
+  %v14 = load i64, ptr @constant([])
+  %v15 = call i64 @kex_cons(i64 5, i64 %v14)
+  %v16 = call i64 @kex_cons(i64 3, i64 %v15)
+  %v17 = load i64, ptr @constant([])
+  %v18 = call i64 @kex_cons(i64 7, i64 %v17)
+  %v19 = call i64 @kex_cons(i64 5, i64 %v18)
+  %v20 = call i64 @kex_cons(i64 3, i64 %v19)
+  %v21 = load i64, ptr @constant([])
+  %v22 = call i64 @kex_cons(i64 %v20, i64 %v21)
+  %v23 = call i64 @kex_cons(i64 %v16, i64 %v22)
+  %v24 = load i64, ptr @constant(lists.kex:20:39)
+  %v25 = call i64 @kex_value_enter(i64 %v24)
+  %v26 = call tailcc i64 @"kex_lists:map/List__block0/1"(i64 %v23)
+  %v27 = call i64 @kex_value_leave(i64 %v25, i64 %v26)
+  %v28 = ptrtoint ptr @block.1 to i64
+  %v29 = call i64 @kex_closure(i64 2)
+  call void @kex_set_part(i64 %v29, i64 0, i64 %v28)
+  call void @kex_set_part(i64 %v29, i64 1, i64 1)
+  %v30 = call i64 @kex_tuple(i64 1)
+  call void @kex_set_part(i64 %v30, i64 0, i64 %v29)
+  %v31 = load i64, ptr @constant(lists.kex:20:15)
+  %v32 = call i64 @kex_value_enter(i64 %v31)
+  %v33 = load i64, ptr @constant(#{})
+  %v34 = call tailcc i64 @"Kex.IO:printLine/3"(i64 %v27, i64 %v30, i64 %v33)
+  %v35 = call i64 @kex_value_leave(i64 %v32, i64 %v34)
+  %v36 = call i64 @kex_test_maybe_print_summary()
+  ret i64 %v35
 }
 
 define internal tailcc i64 @block.0(i64 %self, i64 %p0) {
@@ -93,9 +81,6 @@ l2:
 l3:
   call void @kex_no_clause()
   unreachable
-l4:
-  call void @kex_no_clause()
-  unreachable
 }
 
 define internal tailcc i64 @"kex_lists:total/2"(i64 %p0, i64 %p1) {
@@ -117,9 +102,6 @@ l2:
   %v8 = musttail call tailcc i64 @"kex_lists:total/2"(i64 %v6, i64 %v7)
   ret i64 %v8
 l3:
-  call void @kex_no_clause()
-  unreachable
-l4:
   call void @kex_no_clause()
   unreachable
 }
@@ -202,18 +184,12 @@ l16:
   br label %l10
 l12:
   br label %l10
-l17:
-  call void @kex_no_clause()
-  unreachable
 l10:
   %v45 = phi i64 [ 25, %l9 ], [ %v41, %l16 ], [ 1, %l12 ]
   %v46 = call tailcc i64 @"kex_lists:map/List__block0/1"(i64 %v7)
   %v47 = call i64 @kex_cons(i64 %v45, i64 %v46)
   ret i64 %v47
 l3:
-  call void @kex_no_clause()
-  unreachable
-l18:
   call void @kex_no_clause()
   unreachable
 }
