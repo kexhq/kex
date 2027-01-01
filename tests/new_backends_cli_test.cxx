@@ -91,7 +91,7 @@ auto throughLlvm(const std::string& file) -> Ran {
         run("clang -O1 -std=c++20 -Wall -Wextra -Werror -Wno-override-module -I\"" KEX_GMP_INCLUDE
             "\" " +
             folder + "/" + stem(file) + ".ll " + folder +
-            "/kex_runtime.cxx \"" KEX_GMP_LIB "\" -o " + folder + "/program");
+            "/kex_runtime.cxx \"" KEX_GMP_LIB "\" -lm -o " + folder + "/program");
     return built.status == 0 ? run(folder + "/program") : built;
 }
 
@@ -221,7 +221,7 @@ int main() {
                 firstLine,
                 std::string(
                     "; Compile with: clang -O2 -std=c++20 -Wno-override-module <this file> "
-                    "kex_runtime.cxx $(pkg-config --cflags --libs gmp)"),
+                    "kex_runtime.cxx $(pkg-config --cflags --libs gmp) -lm"),
                 "the first line of fact.ll");
         });
 
@@ -706,6 +706,114 @@ end
                 "[Ok(1), Error(\"e\")] : [Result<Integer, ?>]\n");
         });
 
+        it("have the library's functions on lists, Strings and numbers", []() {
+            programPrints(
+                R"KEX(record Account do
+  owner : String
+  total : Integer
+end
+main do
+  let xs = [3, 1, 2]
+  IO.printLine(xs.sum)
+  IO.printLine([1, 2.5].sum)
+  IO.printLine(xs.push(9))
+  IO.printLine(xs.join("-"))
+  IO.printLine(["a", "é"].join)
+  IO.printLine(xs.drop(1))
+  IO.printLine(xs.take(2))
+  IO.printLine(xs.drop(-1))
+  IO.printLine(xs.drop(100000000000000000000000))
+  IO.printLine((1..5).drop(2))
+  IO.printLine(["aa", "b", "cc"].maxBy { |s| s.count })
+  IO.printLine(["aa", "b", "c"].minBy { |s| s.count })
+  IO.printLine([(1, "a"), (2, "b")].maxBy { |n, _| n })
+  IO.printLine(xs.partition { |x| x > 1 })
+  IO.printLine(xs.first)
+  IO.printLine(xs.last)
+  IO.printLine(xs.reverse)
+  IO.printLine(xs.map { |x| x * x })
+  IO.printLine([(1, 2), (3, 4)].map { |a, b| a + b })
+  IO.printLine(xs.reduce("") { |text, x| text + "${x}" })
+  IO.printLine(xs.all? { |x| x > 0 })
+  IO.printLine(xs.any? { |x| x > 5 })
+  IO.printLine("añ😀b".count)
+  IO.printLine("añ😀b".take(3))
+  IO.printLine("añ😀b".drop(2))
+  IO.printLine("añ😀b".take(-1) + "|")
+  IO.printLine("banana".contains?("nan"))
+  IO.printLine("banana".contains?(""))
+  IO.printLine("banana".startsWith?("ban"))
+  IO.printLine("banana".endsWith?("nab"))
+  IO.printLine("banana".replace("an", "é"))
+  IO.printLine("ñb".replace("", "-"))
+  IO.printLine("[" + " \t\u{3000}a b\u{a0}\n".trim + "]")
+  IO.printLine("[" + " a ".trimStart + "][" + " a ".trimEnd + "]")
+  IO.printLine("Hello, World 1".upperCase)
+  IO.printLine("Hello, World 1".lowerCase)
+  IO.printLine(-7.modulo(3))
+  IO.printLine(7.modulo(-3))
+  IO.printLine(2 ^ 100)
+  IO.printLine(-3 ^ 3)
+  IO.printLine(1.5 ^ 2)
+  IO.printLine(2.0 ^ -1)
+  IO.printLine(Math.sqrt(2.0))
+  IO.printLine(Math.sqrt(16))
+  IO.printLine(Math.sin(1.0))
+  IO.printLine(Math.cos(1.0))
+  var account = Account { owner: "ann", total: 1 }
+  account.total = account.total + 41
+  IO.printLine(account)
+end
+)KEX",
+                "6\n"
+                "3.5\n"
+                "[3, 1, 2, 9]\n"
+                "3-1-2\n"
+                "aé\n"
+                "[1, 2]\n"
+                "[3, 1]\n"
+                "[3, 1, 2]\n"
+                "[]\n"
+                "[3, 4, 5]\n"
+                "aa\n"
+                "b\n"
+                "(2, \"b\")\n"
+                "([3, 2], [1])\n"
+                "3\n"
+                "2\n"
+                "[2, 1, 3]\n"
+                "[9, 1, 4]\n"
+                "[3, 7]\n"
+                "312\n"
+                "true\n"
+                "false\n"
+                "4\n"
+                "añ😀\n"
+                "😀b\n"
+                "|\n"
+                "true\n"
+                "true\n"
+                "true\n"
+                "false\n"
+                "bééa\n"
+                "-ñ-b-\n"
+                "[a b]\n"
+                "[a ][ a]\n"
+                "HELLO, WORLD 1\n"
+                "hello, world 1\n"
+                "2\n"
+                "-2\n"
+                "1267650600228229401496703205376\n"
+                "-27\n"
+                "2.25\n"
+                "0.5\n"
+                "1.4142135623730951\n"
+                "4.0\n"
+                "0.8414709848078965\n"
+                "0.5403023058681398\n"
+                "Account { owner: \"ann\", total: 42 }\n");
+        });
+
         it("write a Float with the fewest digits that say it", []() {
             programPrints(
                 R"KEX(let twice(x: Float) -> Float = x * 2.0
@@ -908,6 +1016,9 @@ end
                 "let f(x: Float) -> Float = 1.0 / x\nmain do\n  IO.printLine(f(0.0))\nend\n",
                 ":1:34: runtime error: division by zero");
             fails(
+                "let f(x: Float) -> Float = x ^ 3\nmain do\n  IO.printLine(f(1.0e200))\nend\n",
+                ":1:32: runtime error: exponentiation: result overflowed (Infinity)");
+            fails(
                 "let f(n: Integer) -> Float = 2.5 / n\nmain do\n  IO.printLine(f(0))\nend\n",
                 ":1:36: runtime error: division by zero");
             fails(
@@ -941,6 +1052,7 @@ end
             const std::set<std::string> both{
                 "console.enabled?/0",
                 "fun.patternMismatch/2",
+                "integer.modulo/2",
                 "integer.text/1",
                 "io.inspectRendered/2",
                 "io.inspect_plain/1",
@@ -950,12 +1062,34 @@ end
                 "kex.inspect/2",
                 "kex.kind/1",
                 "kex.show/1",
+                "list.all?/2",
+                "list.any?/2",
                 "list.at/2",
+                "list.drop/2",
                 "list.find/2",
+                "list.first/1",
+                "list.flatMap/2",
+                "list.foldLeft/3",
                 "list.join/1",
+                "list.join/2",
+                "list.last/1",
                 "list.length/1",
+                "list.map/2",
                 "list.max/1",
+                "list.maxBy/2",
                 "list.min/1",
+                "list.minBy/2",
+                "list.partition/2",
+                "list.push/2",
+                "list.reverse/1",
+                "list.sum/1",
+                "list.take/2",
+                "lists.append/2",
+                "math.abs/1",
+                "math.cos/1",
+                "math.floor/1",
+                "math.sin/1",
+                "math.sqrt/1",
                 "number.abs/1",
                 "number.add/2",
                 "number.ceil/1",
@@ -968,14 +1102,17 @@ end
                 "number.lte/3",
                 "number.mul/3",
                 "number.neq/2",
+                "number.pow/3",
                 "number.round/1",
                 "number.sub/3",
                 "number.toInteger/1",
                 "prelude.==/2",
                 "prelude.compare/2",
+                "prelude.drop/2",
                 "prelude.inspectValue/2",
                 "prelude.items/1",
                 "prelude.showValue/1",
+                "prelude.take/2",
                 "prelude.size/2",
                 "prelude.to/2",
                 "prelude.to/Showable/3",
@@ -984,6 +1121,19 @@ end
                 "range.items/1",
                 "range.make/2",
                 "range.step/1",
+                "string.contains?/2",
+                "string.count/1",
+                "string.drop/2",
+                "string.endsWith?/2",
+                "string.lowerCase/1",
+                "string.replace/3",
+                "string.startsWith?/2",
+                "string.take/2",
+                "string.trim/1",
+                "string.trimEnd/1",
+                "string.trimStart/1",
+                "string.upperCase/1",
+                "type.updateRecord/3",
                 "value.error/1",
             };
             const std::set<std::string> onlyJavaScript{};
@@ -1036,9 +1186,9 @@ end
         });
 
         it("refuse what they cannot compile, and write nothing", []() {
-            refuses("main do\n  IO.printLine(1.5 ^ 2.0)\nend\n", "", "KEXEB-0041");
-            refuses("main do\n  IO.printLine(\"abc\".upperCase)\nend\n", "", "upperCase");
-            refuses("main do\n  let n = 2.0\n  IO.printLine(n.sqrt)\nend\n", "", "sqrt");
+            refuses("main do\n  IO.printLine('a')\nend\n", "", "KEXEB-0041");
+            refuses("main do\n  IO.printLine(\"a b\".split(\" \"))\nend\n", "", "split");
+            refuses("main do\n  IO.printLine(Math.tan(2.0))\nend\n", "", "tan");
             refuses("main do\n  IO.printLine(1 + \"a\")\nend\n", "", "KEXET-");
             refuses("main do\n  IO.printLine(1)\nend\n", "--no-check", "--no-check cannot be used");
         });

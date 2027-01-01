@@ -104,6 +104,7 @@ auto gmpArguments() -> std::vector<std::string> {
         arguments.push_back("-Wl,-rpath," + library);
     }
     arguments.emplace_back("-lgmp");
+    arguments.emplace_back("-lm");
     return arguments;
 }
 

@@ -479,6 +479,12 @@ private:
             coerceAll(n.args, kAny);
             return Type{Kind::Integer, {}};
         }
+        // The runtime tells which numbers they are: `2 ^ -1` is no Integer.
+        if (n.op == Op::Pow) {
+            coerceAll(n.args, kAny);
+            n.operands = ir::Operands::Unknown;
+            return kAny;
+        }
         // Arithmetic, and the comparisons.
         if (n.operands != ir::Operands::Unknown && !n.raw) {
             const Type number{
@@ -487,9 +493,7 @@ private:
             if (ir::returnsBool(n.op)) {
                 return boolean;
             }
-            // `2 ^ -1` is no Integer.
-            const bool leaves = n.op == Op::Pow || n.op == Op::Div;
-            return leaves && number.kind == Kind::Integer ? kAny : number;
+            return n.op == Op::Div && number.kind == Kind::Integer ? kAny : number;
         }
         std::vector<ResultType> types;
         ResultType both;
