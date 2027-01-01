@@ -662,8 +662,10 @@ private:
 
 // The program for a backend other than BEAM: the files it writes, by name.
 auto emitWholeProgram(
-    const kex::backend::Backend& backend, const std::string& filepath, kex::build::Program& build)
-    -> std::optional<std::vector<kex::ir::EmitResult>> {
+    const kex::backend::Backend& backend,
+    const std::string& filepath,
+    kex::build::Program& build,
+    bool allowsMocks) -> std::optional<std::vector<kex::ir::EmitResult>> {
     // The entry's unit is the last built; its first module holds `main`.
     std::vector<kex::ir::Module> modules;
     for (auto unit = build.units.rbegin(); unit != build.units.rend(); ++unit) {
@@ -671,8 +673,8 @@ auto emitWholeProgram(
     }
     const auto stem = std::filesystem::path(filepath).stem().string();
     try {
-        const auto whole =
-            kex::backend::gather(modules, {libraryFunction, libraryShapes()}, backend);
+        auto whole = kex::backend::gather(modules, {libraryFunction, libraryShapes()}, backend);
+        whole.allowsMocks = allowsMocks;
         std::vector<kex::ir::EmitResult> out;
         for (auto& [name, text] : backend.emit(whole, stem)) {
             out.push_back({std::move(text), std::move(name)});
@@ -772,7 +774,8 @@ auto buildModules(
         return std::nullopt;
     }
     if (!forBeam) {
-        return emitWholeProgram(*options.backend, filepath, build);
+        return emitWholeProgram(
+            *options.backend, filepath, build, options.allowMocks || isSpecEntry(filepath));
     }
     chunks = build.chunks();
     return build.takeModules();

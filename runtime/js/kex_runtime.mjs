@@ -2695,7 +2695,7 @@ export function type_ofValue(value) {
 
 // intrinsic io.inspectRendered/2
 export function io_inspectRendered(value, rendered) {
-  console.error(`${rendered} : ${typeName(value)}`);
+  say(`${rendered} : ${typeName(value)}\n`, printError);
   return value;
 }
 
@@ -2719,22 +2719,108 @@ function write(text) {
   for (const line of lines) writeLine(line);
 }
 
+/** What `Mock.ENV` puts over the environment: undefined where it is not set. */
+let mockedVariables = new Map();
+
+/** What was printed since `Mock.IO.start`, or undefined without one. */
+let mockedOutput;
+
+let mocksAllowed = false;
+
+/** The emitted code of a spec calls it, or of a program with `--allow-mocks`. */
+export function allowMocks() {
+  mocksAllowed = true;
+}
+
+// intrinsic test.require_mocks_allowed/1
+export function test_require_mocks_allowed(what) {
+  if (!mocksAllowed) {
+    fail(`${what} is test-only — Mock.* runs in spec files (*.spec.kex), the REPL, or with --allow-mocks`);
+  }
+  return voidValue;
+}
+
+/** The program's own output, which `Mock.IO` can take instead. */
+function say(text, print) {
+  if (mockedOutput === undefined) print(text);
+  else mockedOutput += text;
+}
+
+const printError = (text) => console.error(text.replace(/\n$/, ""));
+
+// intrinsic io.ioMockStart/0
+export function io_ioMockStart() {
+  test_require_mocks_allowed("Mock.IO.start");
+  mockedOutput = "";
+  return voidValue;
+}
+
+// intrinsic io.ioMockStop/0
+export function io_ioMockStop() {
+  test_require_mocks_allowed("Mock.IO.stop");
+  mockedOutput = undefined;
+  return voidValue;
+}
+
+// intrinsic io.ioMockOutput/0
+export function io_ioMockOutput() {
+  test_require_mocks_allowed("Mock.IO.output");
+  return mockedOutput ?? "";
+}
+
+// intrinsic io.ioMockClear/0
+export function io_ioMockClear() {
+  test_require_mocks_allowed("Mock.IO.clear");
+  if (mockedOutput !== undefined) mockedOutput = "";
+  return voidValue;
+}
+
+// intrinsic env.mockSet/2
+export function env_mockSet(name, value) {
+  test_require_mocks_allowed("Mock.ENV.set");
+  mockedVariables.set(name, value);
+  return voidValue;
+}
+
+// intrinsic env.mockVars/1
+export function env_mockVars(entries) {
+  for (const [name, value] of elementsOf(map_entries(entries))) env_mockSet(name, value);
+  return voidValue;
+}
+
+// intrinsic env.mockUnset/1
+export function env_mockUnset(name) {
+  test_require_mocks_allowed("Mock.ENV.unset");
+  mockedVariables.set(name, undefined);
+  return voidValue;
+}
+
+// intrinsic env.mockClear/0
+export function env_mockClear() {
+  test_require_mocks_allowed("Mock.ENV.clear");
+  mockedVariables.clear();
+  return voidValue;
+}
+
 // intrinsic io.printLine/1
 export function io_printLine(text) {
-  write(show(text) + "\n");
+  say(show(text) + "\n", write);
   return voidValue;
 }
 
 // intrinsic io.print/1
 export function io_print(text) {
-  write(show(text));
+  say(show(text), write);
   return voidValue;
 }
 
 // intrinsic io.env_map/0
 /** The environment, which a page does not have. */
-export const io_env_map = () => Object.entries(globalThis.process?.env ?? {})
-  .reduce((map, [name, value]) => map_put(map, name, value), emptyMap);
+export const io_env_map = () =>
+  [...Object.entries(globalThis.process?.env ?? {}), ...mockedVariables].reduce(
+    (map, [name, value]) => (value === undefined ? map_delete(map, name) : map_put(map, name, value)),
+    emptyMap,
+  );
 
 // intrinsic env.get/1
 export const env_get = (name) => map_get(io_env_map(), name);
@@ -2762,7 +2848,7 @@ export const env_each = (block) => list_each(env_entries(), block);
 
 // intrinsic io.printError/1
 export function io_printError(text) {
-  console.error(show(text));
+  say(show(text) + "\n", printError);
   return voidValue;
 }
 
@@ -2779,6 +2865,9 @@ class Exit {
 export function system_exit(status) {
   throw new Exit(Number(status), `the program ended with the status ${status}`);
 }
+
+// intrinsic system.stop/1
+export const system_stop = system_exit;
 
 // intrinsic system.die/1
 export function system_die(message) {
@@ -2840,9 +2929,11 @@ function attemptGroup(block, what) {
 export function test_it(name, block, _where) {
   const before = testHooks.flatMap((hooks) => hooks.before);
   const after = [...testHooks].reverse().flatMap((hooks) => [...hooks.after].reverse());
+  const outerVariables = new Map(mockedVariables);
   let failure;
   for (const each of [...before, block]) failure ??= attempt(each);
   failure = [failure, attemptAll(after)].find((each) => each !== undefined);
+  mockedVariables = outerVariables;
   tests[failure === undefined ? "passed" : "failed"]++;
   const mark = failure === undefined ? `${console_Green()}✓` : `${console_Red()}✗`;
   testLine(`${mark}${console_Reset()} ${show(name)}${failure === undefined ? "" : `: ${failure}`}`);

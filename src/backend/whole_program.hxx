@@ -39,6 +39,8 @@ struct WholeProgram {
     std::string main;
     // One where it takes the program's arguments, a list of Strings; else none.
     int mainArity = 0;
+    // Whether it may use `Mock.*`: a spec, or with `--allow-mocks`.
+    bool allowsMocks = false;
     // Of the values the functions make, by tag and number of fields.
     std::map<std::pair<std::string, int>, ProgramShape> shapes;
 };

@@ -2159,6 +2159,10 @@ end
                 "env.getWithDefault/2",
                 "env.has?/1",
                 "env.keys/0",
+                "env.mockClear/0",
+                "env.mockSet/2",
+                "env.mockUnset/1",
+                "env.mockVars/1",
                 "env.values/0",
                 "feed.collect/1",
                 "feed.drop/2",
@@ -2187,6 +2191,10 @@ end
                 "io.env_map/0",
                 "io.inspectRendered/2",
                 "io.inspect_plain/1",
+                "io.ioMockClear/0",
+                "io.ioMockOutput/0",
+                "io.ioMockStart/0",
+                "io.ioMockStop/0",
                 "io.print/1",
                 "io.printError/1",
                 "io.printLine/1",
@@ -2338,6 +2346,7 @@ end
                 "string.upperCase/1",
                 "system.die/1",
                 "system.exit/1",
+                "system.stop/1",
                 "test.after/1",
                 "test.after/2",
                 "test.assert_at/2",
@@ -2347,6 +2356,7 @@ end
                 "test.describe/3",
                 "test.it/3",
                 "test.maybe_print_summary/0",
+                "test.require_mocks_allowed/1",
                 "test.skip/3",
                 "time.localOffset/1",
                 "time.monotonicNanos/0",
@@ -2374,6 +2384,8 @@ end
                 "directory.home/0",
                 "directory.list/1",
                 "directory.temporary/0",
+                "env.set/2",
+                "env.unset/1",
                 "file.append/2",
                 "file.canonical/1",
                 "file.changeMode/2",
@@ -2405,10 +2417,18 @@ end
                 "filehandle.readLine/1",
                 "filehandle.reset/1",
                 "filehandle.seek/2",
+                "fs.clear/0",
+                "fs.directory/1",
+                "fs.file/2",
+                "fs.files/1",
+                "fs.onRead/1",
+                "io.ioMockInput/1",
                 "io.prompt/2",
                 "io.stderr/0",
                 "io.stdin/0",
                 "io.stdout/0",
+                "system.bitWidth/0",
+                "system.os/0",
             };
             defines(kex::backend::Kind::JavaScript, both, onlyJavaScript);
             defines(kex::backend::Kind::Native, both, onlyNative);
@@ -2565,6 +2585,42 @@ end
                     assertEqual(ran.status, 1, tool);
                     assertEqual(ran.output, std::string("1\nfatal: no more\n"), tool);
                 }
+            }
+        });
+
+        it("let a program use Mock only with --allow-mocks", []() {
+            const Folder out;
+            const auto folder = out.path.string();
+            const auto file = out.write("mocked.kex", R"KEX(main do
+  IO.printLine("before")
+  Mock.ENV.set("KEX_MOCKED", "yes")
+  IO.printLine(ENV.get("KEX_MOCKED", "no"))
+  Mock.IO.start()
+  IO.printLine("kept")
+  let kept = Mock.IO.output()
+  Mock.IO.stop()
+  IO.printLine("took ${kept.count}")
+end
+)KEX");
+            const auto refused = [](const Ran& ran, const std::string& what) {
+                assertEqual(ran.status, 1, what);
+                assertTrue(ran.output.starts_with("before\n"), what + ": " + ran.output);
+                assertTrue(
+                    ran.output.find("Mock.ENV.set is test-only") != std::string::npos,
+                    what + ": " + ran.output);
+            };
+            const std::string expected = "before\nyes\ntook 5\n";
+            if (has("node")) {
+                const auto emits = kKex + "-c -P browser -o " + folder + " ";
+                assertEqual(run(emits + file).status, 0, "");
+                refused(run("node " + folder + "/mocked.mjs"), "JavaScript");
+                assertEqual(run(emits + "--allow-mocks " + file).status, 0, "");
+                assertEqual(run("node " + folder + "/mocked.mjs").output, expected, "JavaScript");
+            }
+            if (has("clang")) {
+                refused(run(kKex + "-P native " + file), "native");
+                assertEqual(
+                    run(kKex + "-P native --allow-mocks " + file).output, expected, "native");
             }
         });
 
