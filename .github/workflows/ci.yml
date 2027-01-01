@@ -1,15 +1,16 @@
 name: CI
 
-# `push` is main ONLY. With `branches: ["**"]` on both events, every branch
+# `push` is main and the release branches ONLY. With `branches: ["**"]` on both events, every branch
 # with an open pull request ran the whole suite twice — once for the branch
 # tip, once for the pull request — which is what a PR showing 9 checks, four
 # of them the same four jobs a second time, was. The pull_request run tests
 # the MERGE of the branch into main, which is strictly the more relevant of
-# the two, so dropping the push half costs no coverage. What remains on main
-# is the post-merge signal: proof that what actually landed is green.
+# the two, so dropping the push half costs no coverage. What remains on
+# those is the post-merge signal: proof that what actually landed is green. A
+# release is built from its branch, so that gets the fuzzers and sanitizers too.
 on:
   push:
-    branches: [main]
+    branches: [main, "release/**"]
   pull_request:
     branches: ["**"]
 
@@ -17,16 +18,16 @@ on:
 # cancels that one instead of queueing behind it — the older run is testing a
 # commit nobody will merge.
 #
-# On main the group is keyed by SHA instead, which puts every main commit in a
-# group of its own. Two things follow, and both are wanted: nothing is ever
+# On a push the group is keyed by SHA instead, which puts every commit of main
+# and of a release branch in a group of its own. Two things follow, and both are wanted: nothing is ever
 # cancelled there — a post-merge run is the record for a commit that has
 # already landed, and cancelling it would leave that commit with no verdict —
 # and, because the groups differ, two merges in quick succession still run at
 # the same time. Keying main on the ref like everything else would serialize
 # them, which is not a safety property, just a slower answer.
 concurrency:
-  group: ci-${{ github.workflow }}-${{ github.ref }}-${{ github.ref == 'refs/heads/main' && github.sha || '' }}
-  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+  group: ci-${{ github.workflow }}-${{ github.ref }}-${{ github.event_name == 'push' && github.sha || '' }}
+  cancel-in-progress: ${{ github.event_name != 'push' }}
 
 jobs:
   # Which files this run is about. The compiler suites cannot be affected by
@@ -357,14 +358,13 @@ jobs:
 
   # Differential fuzzer (tools/fuzz.kex via `make fuzz-differential`): generates
   # correct-by-construction programs and fails on any walker/BEAM
-  # disagreement. PR-only: it is a probabilistic hunt, so it gates pull
-  # requests without also gating the post-merge record on main. Findings
+  # disagreement. Findings
   # upload as artifacts, with their seed for local replay. Linux-only: the
   # oracle compares the backends to each other rather than to golden files,
   # so a second platform adds minutes, not signal.
   fuzz:
     needs: [changes, native-build-linux]
-    if: github.event_name == 'pull_request' && needs.changes.outputs.extension-only != 'true'
+    if: needs.changes.outputs.extension-only != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -432,12 +432,9 @@ jobs:
   # the garbage, metamorphic and language-server fuzzers. A read past the end
   # of a vector or a use-after-free is reported where it happens; the release
   # build crashed on them only sometimes, or not at all (kexhq/kex#709).
-  # The tests and fuzzers are PR-only, like the fuzz job, with fresh fuzz
-  # seeds from the run id. On main the job only builds, to save the ccache
-  # every pull request starts from: a PR's run may restore a cache saved on
-  # main or on its own ref, never another PR's, so with no cache on main each
-  # PR's first run built all of it under the sanitizers (35-50 minutes), and
-  # the build and the ~42 minutes of tests together ran past the timeout.
+  # The fuzz seeds are fresh, from the run id. It runs after a merge too: a
+  # release is built from this branch, and the cache saved there is the one
+  # every pull request starts from.
   # A pull request runs it only when it changes the compiler's C++, its
   # build or this workflow: the sanitizers watch the compiler, and an hour of
   # them on a change to specs or the standard library's Kex held runners the
@@ -453,12 +450,12 @@ jobs:
       needs.changes.outputs.extension-only != 'true' &&
       (github.event_name != 'pull_request' || needs.changes.outputs.native == 'true')
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    # A slow machine has needed 87 minutes for the specs.
+    timeout-minutes: 150
     strategy:
       fail-fast: false
       matrix:
-        # On main only the part that builds everything, for its cache.
-        part: ${{ fromJSON(github.event_name == 'pull_request' && '["units", "specs"]' || '["units"]') }}
+        part: [units, specs]
     steps:
       - uses: actions/checkout@v7
 
@@ -493,7 +490,6 @@ jobs:
             ${{ matrix.part == 'specs' && '--target kex kex_prelude_beam lsp_sweep' || '' }}
 
       - name: Tests, or specs and fuzzers, under the sanitizers
-        if: github.event_name == 'pull_request'
         env:
           GARBAGE_SEED: ${{ github.run_id }}
           METAMORPHIC_SEED: ${{ github.run_id }}
