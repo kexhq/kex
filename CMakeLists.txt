@@ -315,6 +315,7 @@ add_library(kex_lib
     "${KEX_SKILL_SOURCE}"
     src/backend/backend.cxx
     src/backend/whole_program.cxx
+    src/backend/waiting.cxx
     src/backend/conversions.cxx
     src/backend/javascript.cxx
     src/backend/llvm.cxx

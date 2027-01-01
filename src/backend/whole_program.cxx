@@ -1125,13 +1125,14 @@ private:
 
 } // namespace
 
-auto intrinsicsIn(std::string_view runtimeSource) -> std::set<std::string> {
-    constexpr std::string_view marker = "// intrinsic ";
+auto intrinsicsIn(std::string_view runtimeSource, const std::string& marker)
+    -> std::set<std::string> {
+    const auto start = "// " + marker + " ";
     std::set<std::string> found;
     std::istringstream lines{std::string(runtimeSource)};
     for (std::string line; std::getline(lines, line);) {
-        if (line.starts_with(marker)) {
-            found.insert(line.substr(marker.size()));
+        if (line.starts_with(start)) {
+            found.insert(line.substr(start.size()));
         }
     }
     return found;
