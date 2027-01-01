@@ -22,7 +22,7 @@ trait Walk do
 end
 
 make Span<A> do
-  let has?(value: A) -> Bool = value >= @lo && value <= @hi
+  let has?(value: A) -> Bool = value == @lo || value == @hi
 end
 
 make A is Countable => Span<A>, implement: Walk do
@@ -43,5 +43,5 @@ main do
   IO.printLine(s.total)
   IO.printLine(sumAll(s))
   s.visit { |x| IO.printLine(x + 1) }
-  IO.printLine(Span { lo: 1.0, hi: 2.0 }.has?(1.5))
+  IO.printLine(Span { lo: 1.0, hi: 2.0 }.has?(2.0))
 end

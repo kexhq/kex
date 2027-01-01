@@ -1486,7 +1486,8 @@ auto TypeChecker::inferBinaryOp(
     // A written `Any` is the top type (decision 7): the same holds of it.
     if (op != TokenType::EqEq && op != TokenType::NotEq) {
         for (const auto& operand : {lhs, rhs}) {
-            if (const auto id = typeVariableId(operand); id && m_rigidVars.contains(*id)) {
+            if (const auto id = typeVariableId(operand);
+                id && m_rigidVars.contains(*id) && !hasMakeBound(operand)) {
                 error(
                     diag::Code::NotDefinedForEveryType, loc,
                     {{"name", std::string(tokenTypeName(op))}, {"type", m_rigidVars.at(*id)}});
@@ -3570,6 +3571,22 @@ auto TypeChecker::recordCalledLikeFunction(const std::string& name) const -> boo
            importedCandidates(name).empty();
 }
 
+auto TypeChecker::hasMakeBound(const TypePtr& letter) const -> bool {
+    const auto id = typeVariableId(resolve(letter));
+    if (!id || !m_currentMakeType) {
+        return false;
+    }
+    std::vector<TypePtr> arguments;
+    forEachTypeChild(resolve(m_currentMakeType), [&](const TypePtr& argument) {
+        arguments.push_back(argument);
+    });
+    return std::any_of(
+        m_currentMakeBounds.begin(), m_currentMakeBounds.end(), [&](const auto& bound) {
+            return bound.first < arguments.size() &&
+                   typeVariableId(resolve(arguments[bound.first])) == id;
+        });
+}
+
 auto TypeChecker::withWrittenLetters(const TypePtr& type) const -> TypePtr {
     std::function<TypePtr(const TypePtr&)> written = [&](const TypePtr& part) -> TypePtr {
         const auto resolved = resolve(part);
@@ -5075,7 +5092,9 @@ auto TypeChecker::mergedApplications(const TypePtr& type) const -> TypePtr {
 // does not take `1` and `"s"`, nor `Process<A>.send` a String for a
 // `Process<Msg>`. The arguments before bind it; the first one after that
 // fits neither way is the conflict, with the type it had to be. Two
-// numbers always agree (the numeric tower); an open type agrees.
+// numbers always agree (the numeric tower); an open type agrees. A letter of
+// the function being checked is its caller's to choose, so here it is one type
+// like any other: no String is an `A`.
 auto TypeChecker::genericConflict(
     const Signature& sig,
     const std::vector<TypePtr>& argTypes,
@@ -5088,7 +5107,10 @@ auto TypeChecker::genericConflict(
             return nullptr;
         }
         auto actual = resolve(given);
-        if (containsOpenType(actual)) {
+        const auto undecided = [&](const TypePtr& part) {
+            return isOpen(part) && !isRigidLetter(resolve(part));
+        };
+        if (undecided(actual)) {
             return nullptr;
         }
         int id = 0;
@@ -5099,8 +5121,12 @@ auto TypeChecker::genericConflict(
             id = c->genericId;
         }
         if (isGenericLetter(typeVarFromId(id))) {
-            const auto [it, fresh] = bound.try_emplace(id, actual);
-            if (fresh || argMatchesParam(actual, it->second) ||
+            // One known in part only (`Ok(1)`, whose error is not) can clash with what the letter
+            // is, but does not say what it is.
+            const auto it = anyType(actual, undecided, NullType::Unknown)
+                                ? bound.find(id)
+                                : bound.try_emplace(id, actual).first;
+            if (it == bound.end() || argMatchesParam(actual, it->second) ||
                 argMatchesParam(it->second, actual) ||
                 (isNumericType(actual) && isNumericType(it->second))) {
                 return nullptr;

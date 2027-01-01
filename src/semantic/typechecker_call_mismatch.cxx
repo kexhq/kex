@@ -290,8 +290,8 @@ auto TypeChecker::reportMismatch(CallSite& site) -> TypePtr {
             offIndex = clash->first;
             argumentOff = diag::Args{
                 {"index", std::to_string(clash->first + 1)},
-                {"expected", typeToString(resolve(clash->second))},
-                {"actual", typeToString(site.argTypes[clash->first])}};
+                {"expected", typeToString(withWrittenLetters(clash->second))},
+                {"actual", typeToString(withWrittenLetters(site.argTypes[clash->first]))}};
         }
     }
 

@@ -1522,6 +1522,9 @@ private:
     // `type` for a message: the letters the function being checked writes by
     // their written names (`T`), not as a renamed variable.
     auto withWrittenLetters(const TypePtr& type) const -> TypePtr;
+    // Whether `letter` is one the current `make` bounds: the `A` of `make A is
+    // Comparable => Span<A>`.
+    auto hasMakeBound(const TypePtr& letter) const -> bool;
     // `name` is a record's, and nothing callable has it: `Point(x: 1)` means
     // `Point { x: 1 }`.
     auto recordCalledLikeFunction(const std::string& name) const -> bool;

@@ -1165,7 +1165,12 @@ auto TypeChecker::inferKind(const ast::Expr& expr, const ast::DotCall& node) -> 
                     : (receiverNamed->typeArgs.empty() ? Type::unknown()
                                                        : receiverNamed->typeArgs.front()));
             const bool openUnwrapped = containsOpenType(unwrapped);
-            if (wrappedFallback) {
+            // What a `Result<X?, E>` holds is wrapped itself, so its default is too: `r.or(None)`.
+            // Whether this one fits is the call's own check.
+            const auto* heldNamed = std::get_if<NamedType>(&unwrapped->kind);
+            const bool holdsWrapped = std::holds_alternative<OptionalType>(unwrapped->kind) ||
+                                      (heldNamed && heldNamed->name == kex::names::kResultType);
+            if (wrappedFallback && !holdsWrapped) {
                 const std::string got =
                     constructedWrapped
                         ? "`" +

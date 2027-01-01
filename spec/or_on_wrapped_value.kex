@@ -1,0 +1,25 @@
+# What a `Result<X?, E>` holds is an optional, so that is what its `or` takes
+# and gives: one `or` for each layer (kexhq/kex#1746).
+let known(r: Result<Integer?, String>) -> Integer = r.or(Just(7)).or(5)
+let missing(r: Result<Integer?, String>) -> Integer = r.or(None).or(5)
+let open(r: Result<A?, String>, other: A) -> A = r.or(Just(other)).or(other)
+
+record Box<A> do
+  item : A? = None
+end
+
+make Box<A> do
+  let shown -> String = "-> ${@item.to(String).or("(nothing)")}"
+end
+
+make A is Comparable => Box<A> do
+  let above?(value: A) -> Bool = @item.map { |item| item > value }.or(false)
+end
+
+main do
+  IO.printLine("${known(Ok(Just(1)))} ${known(Ok(None))} ${known(Error("x"))}")
+  IO.printLine("${missing(Ok(Just(1)))} ${missing(Error("x"))}")
+  IO.printLine("${open(Ok(Just(1)), 9)} ${open(Ok(None), 9)} ${open(Error("x"), 9)}")
+  IO.printLine(Box { item: Just(90) }.shown)
+  IO.printLine(Box { item: Just(90) }.above?(3))
+end
