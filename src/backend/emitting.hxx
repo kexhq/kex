@@ -24,14 +24,8 @@ concept OneOf = (std::same_as<Node, Nodes> || ...);
 
 // Nodes no backend here compiles yet, as a message calls them.
 template <typename Node>
-concept Unsupported = OneOf<Node, ir::TryThrow, ir::TryCatch, ir::Receive>;
+concept Unsupported = OneOf<Node, ir::Receive>;
 
-inline auto described(const ir::TryThrow&) -> std::string {
-    return "`.try` or `rescue`";
-}
-inline auto described(const ir::TryCatch&) -> std::string {
-    return "`.try` or `rescue`";
-}
 inline auto described(const ir::Receive&) -> std::string {
     return "`receive`";
 }
@@ -117,9 +111,10 @@ inline auto clausesOf(const ir::FunDef& function) -> std::vector<Clause> {
     return out;
 }
 
-inline auto clausesOf(const ir::Match& match) -> std::vector<Clause> {
+template <OneOf<ir::Match, ir::TryCatch> Node>
+auto clausesOf(const Node& node) -> std::vector<Clause> {
     std::vector<Clause> out;
-    for (const auto& clause : match.clauses) {
+    for (const auto& clause : node.clauses) {
         out.push_back({&clause.patterns, &clause.guard, &clause.body});
     }
     return out;

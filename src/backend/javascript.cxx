@@ -120,7 +120,7 @@ private:
                    joined(
                        {quoted(key.first), std::to_string(key.second), quoted(made.shape->type),
                         quoted(made.shape->owner), quoted(made.shape->shown), fields,
-                        own(made.show, 1), own(made.compare, 2)}) +
+                        own(made.show, 1), own(made.compare, 2), own(made.fromNumber, 2)}) +
                    "],\n";
         }
         return out + "]);\n";
@@ -191,7 +191,8 @@ private:
     auto choose(
         const std::vector<std::string>& subjects,
         const std::vector<Clause>& clauses,
-        const Into& into) -> void {
+        const Into& into,
+        const std::string& otherwise = "kex.noClause();") -> void {
         const auto done = "chosen$" + std::to_string(m_count++);
         block(into.kind == Into::Return ? "" : done + ":", [&] {
             for (const auto& clause : clauses) {
@@ -224,7 +225,7 @@ private:
                 }
                 block(tests.empty() ? "" : "if (" + condition + ")", taken);
             }
-            line("kex.noClause();");
+            line(otherwise);
         });
     }
 
@@ -428,7 +429,15 @@ private:
         }
         return isBare(n.to) ? "kex.floatValue" : "new kex.Float";
     }
-    template <OneOf<ir::Let, ir::Seq, ir::Match, ir::Lambda, ir::Return, ir::LetRec> Node>
+    template <OneOf<
+        ir::Let,
+        ir::Seq,
+        ir::Match,
+        ir::Lambda,
+        ir::Return,
+        ir::LetRec,
+        ir::TryThrow,
+        ir::TryCatch> Node>
     auto simple(const Node&) -> std::nullopt_t {
         return std::nullopt;
     }
@@ -575,6 +584,27 @@ private:
         }
         emit(n.value, {Into::Return, {}});
     }
+    auto write(const ir::TryThrow& n, const Into&) -> void {
+        line("throw new kex.TryFailure(" + value(n.error) + ");");
+    }
+    auto write(const ir::TryCatch& n, const Into& into) -> void {
+        const auto site = fresh("site");
+        line("const " + site + " = kex.placeNow();");
+        block("try", [&] {
+            const Names<std::string>::Scope scope(m_names);
+            const bool outer = std::exchange(m_inTry, true);
+            emit(n.body, into);
+            m_inTry = outer;
+        });
+        const auto caught = fresh("caught");
+        block("catch (" + caught + ")", [&] {
+            const auto error = fresh("error");
+            line(
+                "const " + error + " = kex.rescued(" + caught + ", " +
+                (n.tryOnly ? "true" : "false") + ", " + site + ");");
+            choose({error}, clausesOf(n), into, "throw new kex.TryFailure(" + error + ");");
+        });
+    }
     auto write(const ir::Intrinsic& n, const Into& into) -> void {
         const auto both = connective(n.op);
         if (!both) {
@@ -592,7 +622,8 @@ private:
             write(n, *local, into);
             return;
         }
-        if (into.kind != Into::Return || m_inLambda || !n.module.empty() ||
+        // A call in a `trying` is over before that is.
+        if (into.kind != Into::Return || m_inLambda || m_inTry || !n.module.empty() ||
             key(n.name, n.arity) != m_self) {
             deliver(*simple(n), into);
             return;
@@ -695,10 +726,12 @@ private:
         }
         const auto name = fresh("block");
         const bool outer = std::exchange(m_inLambda, true);
+        const bool outerTry = std::exchange(m_inTry, false);
         block("const " + name + " = (" + joined(params) + ") =>", [&] {
             emit(n.body, {Into::Return, {}});
         });
         m_inLambda = outer;
+        m_inTry = outerTry;
         m_locals = outerLocals;
         deliver(name, into);
     }
@@ -736,6 +769,8 @@ private:
     std::string m_self;
     bool m_loops = false;
     bool m_inLambda = false;
+    // Whether it is in the body of a `trying`.
+    bool m_inTry = false;
 };
 
 class JavaScript : public Backend {

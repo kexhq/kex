@@ -117,22 +117,32 @@ auto throughLlvm(const std::string& file) -> Ran {
     return built.status == 0 ? run(folder + "/program") : built;
 }
 
-auto prints(const std::string& file, const std::string& expected) -> void {
+auto prints(const std::string& file, const std::string& expected, int status = 0) -> void {
     if (has("node")) {
         const auto js = throughJavaScript(file);
         assertEqual(js.output, expected, "JavaScript");
-        assertEqual(js.status, 0, "JavaScript");
+        assertEqual(js.status, status, "JavaScript");
     }
     if (has("clang")) {
         const auto native = throughLlvm(file);
         assertEqual(native.output, expected, "native");
-        assertEqual(native.status, 0, "native");
+        assertEqual(native.status, status, "native");
     }
 }
 
 auto programPrints(const std::string& source, const std::string& expected) -> void {
     const Folder folder;
     prints(folder.write("program.kex", source), expected);
+}
+
+// What a program that fails prints, with `FILE` for its own name.
+auto programFails(const std::string& source, std::string expected) -> void {
+    const Folder folder;
+    const auto file = folder.write("program.kex", source);
+    for (auto at = expected.find("FILE"); at != std::string::npos; at = expected.find("FILE")) {
+        expected.replace(at, 4, file);
+    }
+    prints(file, expected, 1);
 }
 
 // `backend`'s runtime defines `both` and `alone`, and nothing else.
@@ -1584,6 +1594,260 @@ end
                 "true\n");
         });
 
+        it("take `.try`, `trying` and `rescue`", []() {
+            programFails(
+                R"KEX(type Problem = Empty | Bad(Integer)
+
+let half(n: Integer) -> Result<Integer, Problem> = n % 2 == 0 then Ok(n / 2) else Error(Bad(n))
+
+let quarter(n: Integer) -> Result<Integer, Problem> do
+  let once = half(n).try
+  Ok(half(once).try)
+end
+
+let firstOf(list: [Integer]) -> Integer? do
+  let first = list.first.try
+  Just(first * 10)
+end
+
+let named(n: Integer) -> String do
+  let result = half(n).try
+  "half is ${result}"
+rescue
+  Bad(odd) => "odd ${odd}"
+  Empty => "empty"
+end
+
+let early(n: Integer) -> Integer do
+  trying do
+    return n * 100 if n > 5
+    half(n).try
+  rescue |problem|
+    0 - 1
+  end
+end
+
+let deep(n: Integer) -> Integer do
+  trying do
+    if n == 0
+      half(1).try
+    else
+      deep(n - 1)
+    end
+  rescue |problem|
+    n
+  end
+end
+
+let divide(a: Integer, b: Integer) -> Integer = a / b
+
+main do
+  IO.printLine([quarter(8), quarter(6), quarter(5)])
+  IO.printLine([firstOf([4]), firstOf([])])
+  IO.printLine([named(4), named(7)])
+  IO.printLine([early(4), early(3), early(9)])
+  IO.printLine(deep(3))
+  let caught = trying do
+    "half ${divide(1, 0)}"
+  rescue |problem|
+    "caught ${problem}"
+  end
+  IO.printLine(caught)
+  let nested = trying do
+    trying do
+      half(3).try
+    rescue
+      Empty => 0
+    end
+  rescue |outer|
+    IO.printLine("outer ${outer}")
+    7
+  end
+  IO.printLine(nested)
+  [1, 2, 3].each do |n|
+    trying do
+      IO.printLine(half(n).try)
+    rescue |problem|
+      IO.printLine("each ${problem}")
+    end
+  end
+  var i = 0
+  var bad = 0
+  while i < 4 do
+    i = i + 1
+    trying do
+      IO.printLine(half(i).try)
+    rescue |problem|
+      bad = bad + 1
+    end
+  end
+  IO.printLine(bad)
+  IO.printLine([2, 3].map { |n| Ok(half(n).try) })
+  half(1).try
+  IO.printLine("not reached")
+end
+)KEX",
+                "[Ok(2), Error(Bad(3)), Error(Bad(5))]\n"
+                "[Just(40), None]\n"
+                "[\"half is 2\", \"odd 7\"]\n"
+                "[2, -1, 900]\n"
+                "0\n"
+                "caught FILE:44:53: runtime "
+                "error: division by zero\n"
+                "outer Bad(3)\n"
+                "7\n"
+                "each Bad(1)\n"
+                "1\n"
+                "each Bad(3)\n"
+                "1\n"
+                "2\n"
+                "2\n"
+                "[Ok(1), Error(Bad(3))]\n"
+                "Error: .try failed with no rescue handler: Bad(1)\n");
+        });
+
+        it("run tests, and say which fail", []() {
+            programFails(
+                R"KEX(describe "outer" do
+  before(:all) { IO.printLine("once") }
+  before { IO.printLine("before") }
+  after { IO.printLine("after") }
+  after(:all) { IO.printLine("last") }
+
+  it "passes" do
+    assert(1 + 1 == 2)
+  end
+
+  describe "inner" do
+    before { IO.printLine("before inner") }
+    after { IO.printLine("after inner") }
+
+    it "fails" do
+      assert(1 == 2)
+    end
+
+    it "says why" do
+      assert(false, "because")
+    end
+
+    it "divides" do
+      IO.printLine(1 / [].count)
+    end
+
+    it "leaves by try" do
+      "x".to(Integer).try
+    end
+  end
+  skip("later", "not yet")
+end
+)KEX",
+                "outer\n"
+                "once\n"
+                "before\n"
+                "after\n"
+                "  ✓ passes\n"
+                "  inner\n"
+                "before\n"
+                "before inner\n"
+                "after inner\n"
+                "after\n"
+                "    ✗ fails: assertion failed\n"
+                "before\n"
+                "before inner\n"
+                "after inner\n"
+                "after\n"
+                "    ✗ says why: assertion failed: because\n"
+                "before\n"
+                "before inner\n"
+                "after inner\n"
+                "after\n"
+                "    ✗ divides: FILE:24:24: runtime error: division by zero\n"
+                "before\n"
+                "before inner\n"
+                "after inner\n"
+                "after\n"
+                "    ✓ leaves by try\n"
+                "  ? later (not yet)\n"
+                "last\n"
+                "\n"
+                "2 passed, 3 failed, 1 skipped\n");
+        });
+
+        it("name the call a library function failed at", []() {
+            programFails(
+                R"KEX(let root(x: Float) -> Float = Math.sqrt(x)
+
+main do
+  let caught = trying do
+    [1.0, 0.0 - 4.0].map { |x| root(x) }
+  rescue |problem|
+    IO.printLine(problem)
+    []
+  end
+  IO.printLine(caught)
+  IO.printLine(Math.log(0.0))
+end
+)KEX",
+                "FILE:1:40: runtime error: Math.sqrt: undefined result (NaN)\n"
+                "[]\n"
+                "Error: FILE:11:24: runtime error: Math.log: result overflowed (-Infinity)\n");
+        });
+
+        it("say that a program recurses too deep", []() {
+            programFails(
+                R"KEX(let down(n: Integer) -> Integer = n == 0 then 0 else 1 + down(n - 1)
+
+main do
+  IO.printLine(down(1000))
+  IO.printLine(down(1000000000))
+end
+)KEX",
+                "1000\n"
+                "Error: runtime error: stack overflow: recursion too deep\n");
+        });
+
+        it("compare and show Rationals and Complex numbers beside plain ones", []() {
+            programPrints(
+                R"KEX(let one?(x: Rational | Integer) -> Bool = x == 1
+let ones?(xs: [Rational | Integer]) -> Bool = xs == [1, 2]
+
+main do
+  let whole = Rational.of(2, 2)
+  let half = 2.pow(-1)
+  IO.printLine(whole == 1)
+  IO.printLine([whole, 1].uniq)
+  IO.printLine([1, whole, 1.0].uniq)
+  IO.printLine([half, 0.5].uniq)
+  IO.printLine([1, 1.0].uniq)
+  IO.printLine([whole, 2].contains?(1))
+  IO.printLine([whole, 2].indexOf(2))
+  IO.printLine([3, whole].indexOf(1))
+  IO.printLine([whole, 1, 3].count { |x| x == 1 })
+  IO.printLine([whole, 2].difference([1]))
+  IO.printLine([whole, 2].intersect([1, 3]))
+  IO.printLine([whole, 2].union([1, 3]))
+  IO.printLine([one?(whole), one?(half), one?(1), one?(2)])
+  IO.printLine([ones?([whole, 2]), ones?([half, 2])])
+  IO.printLine([half != 0.5, whole != 2])
+end
+)KEX",
+                "true\n"
+                "[(1/1)]\n"
+                "[1]\n"
+                "[(1/2)]\n"
+                "[1]\n"
+                "true\n"
+                "1\n"
+                "1\n"
+                "2\n"
+                "[2]\n"
+                "[(1/1)]\n"
+                "[(1/1), 2, 3]\n"
+                "[true, false, true, false]\n"
+                "[true, false]\n"
+                "[false, true]\n");
+        });
+
         it("write a Float with the fewest digits that say it", []() {
             programPrints(
                 R"KEX(let twice(x: Float) -> Float = x * 2.0
@@ -1873,6 +2137,7 @@ end
                 "env.values/0",
                 "float.formatFixed/2",
                 "float.fromDigits/1",
+                "fun.applyIndexed/3",
                 "fun.applyItem/2",
                 "fun.convertTo/2",
                 "fun.convertTo/3",
@@ -2019,13 +2284,25 @@ end
                 "string.upperCase/1",
                 "system.die/1",
                 "system.exit/1",
+                "test.after/1",
+                "test.after/2",
+                "test.assert_at/2",
+                "test.assert_at/3",
+                "test.before/1",
+                "test.before/2",
+                "test.describe/3",
+                "test.it/3",
+                "test.maybe_print_summary/0",
+                "test.skip/3",
                 "time.localOffset/1",
                 "time.monotonicNanos/0",
                 "time.nowNanos/0",
                 "tuple.items/1",
                 "type.ofValue/1",
                 "type.updateRecord/3",
+                "value.enter/1",
                 "value.error/1",
+                "value.leave/2",
             };
             const std::set<std::string> onlyJavaScript{};
             // A page has no files.
