@@ -182,7 +182,9 @@ auto Waiting::walkCall(const ir::Call& call, const Names& names) -> bool {
     for (const auto& arg : call.args) {
         isGiven = known(*arg, names).waits || isGiven;
     }
-    if (isGiven) {
+    const auto called = calledBy(call);
+    const bool keeps = isIntrinsic(call) && m_intrinsics.keeps.contains(called);
+    if (isGiven && !keeps) {
         // A block beside it may be given it: a statement, and the blocks in it.
         for (const auto& arg : call.args) {
             if (const auto* block = known(*arg, names).block;
@@ -191,10 +193,8 @@ auto Waiting::walkCall(const ir::Call& call, const Names& names) -> bool {
             }
         }
     }
-    const auto called = calledBy(call);
     if (isIntrinsic(call)) {
-        if (isGiven && !m_intrinsics.blocks.contains(called) &&
-            !m_intrinsics.keeps.contains(called) && !m_intrinsics.waits.contains(called)) {
+        if (isGiven && !keeps && !m_intrinsics.blocks.contains(called)) {
             m_changed = m_changed || !m_isKept;
             m_isKept = true;
         }

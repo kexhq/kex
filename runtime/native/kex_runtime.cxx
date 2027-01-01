@@ -6509,6 +6509,30 @@ static constexpr int64_t kNever = INT64_MAX;
 static const char* stackStart = nullptr;
 static int64_t stackSize = static_cast<int64_t>(kStackSize);
 
+struct Process;
+
+// A process a supervisor keeps going, and how it starts: `(:worker, block)`,
+// `(:server, (name, block))` or `(:supervisor, (strategy, children))`.
+struct Child {
+    Value start;
+    Process* process;
+};
+
+// How many restarts a supervisor may take in how long, and how long a child may
+// take to end.
+constexpr int kRestarts = 10;
+constexpr int64_t kRestartsWithin = int64_t{60} * 1000000000;
+constexpr int64_t kShutdown = int64_t{5} * 1000000000;
+
+struct Supervisor {
+    Value strategy;
+    Child* children;
+    int64_t count;
+    // When its last restarts were, the next of which replaces the oldest.
+    int64_t restarts[kRestarts];
+    int64_t restartCount;
+};
+
 struct Process {
     int64_t number;
     // Where its stack is, and how far it got on it. The first has the program's.
@@ -6540,6 +6564,9 @@ struct Process {
     Value context;
     Value sender; // whose call it is at
     Process* starter;
+    Supervisor* supervisor;
+    Process* stopper; // the supervisor that waits for its end
+    Value links;      // the processes that end with it
     // The server whose reply this waits for, to its call of this number.
     Process* asked;
     int64_t calls;
@@ -6557,6 +6584,8 @@ static Process** processes = nullptr;
 static int64_t processCount = 0;
 static int64_t sleepers = 0;
 static Value namedProcesses{};
+// The servers a supervisor registered, each by its type's name and its own.
+static Value registeredServers{};
 static Value sharedValues{}; // what all processes see, by the name it has
 static bool hasCrashed = false;
 static bool hasServers = false;
@@ -6570,11 +6599,13 @@ struct Timer {
     Timer* next;
 };
 
-// A message `server` gets at the end of `watched`.
+// What `watcher` is told of the end of `watched`: a server gets `message`, and
+// one that monitors it `(:DOWN, reference, :process, process, cause)`.
 struct Watch {
     int64_t number;
-    Process* server;
+    Process* watcher;
     Process* watched;
+    bool isMonitor;
     Value message;
     Watch* next;
 };
@@ -6582,7 +6613,7 @@ struct Watch {
 static Timer* timers = nullptr; // the soonest first
 static Watch* watches = nullptr;
 static int64_t timerCount = 0;
-static int64_t watchCount = 0;
+static int64_t referenceCount = 0;
 
 static struct {
     Process* first;
@@ -6787,19 +6818,97 @@ static auto isStopping(const Process* server) -> bool {
            known.yes;
 }
 
+static auto referenceOf(int64_t number) -> Value {
+    return taggedOf(atomNamed("Reference"), small(number));
+}
+
+static auto tellDown(Process* watcher, int64_t number, const Process* process, Value cause)
+    -> void {
+    const auto message = kex_tuple(5);
+    const auto parts = partsOf(message);
+    parts[0] = atomNamed("DOWN");
+    parts[1] = referenceOf(number);
+    parts[2] = atomNamed("process");
+    parts[3] = processValue(process);
+    parts[4] = cause;
+    deliver(watcher, message);
+}
+
+static auto exitMessage(const Process* process, Value cause) -> Value {
+    return tripleOf(atomNamed("EXIT"), processValue(process), cause);
+}
+
+static auto removeLink(Process* process, const Process* other) -> void {
+    ListWriter kept;
+    for (auto rest = process->links; isKind(rest, Kind::Cell); rest = partsOf(rest)[1]) {
+        if (processOf(partsOf(rest)[0]) != other) {
+            kept.add(partsOf(rest)[0]);
+        }
+    }
+    process->links = kept.before(known.nil);
+}
+
+static auto end(Process* process, Value cause) -> void;
+
+// What the end of a process does to one it is linked to: nothing if it ended
+// normally.
+static auto endLinked(Process* process, Value cause, const Process* ended) -> void {
+    if (process->hasEnded) {
+        return;
+    }
+    if (process->supervisor) {
+        deliver(process, exitMessage(ended, cause));
+        return;
+    }
+    if (isAtomNamed(cause, "normal") || (process->isServer && isStopping(process))) {
+        return;
+    }
+    if (process != &firstProcess) {
+        end(process, cause);
+        return;
+    }
+    fflush(stdout);
+    if (!hasCrashed) {
+        write(text("Error: a process linked to this one ended: "), stderr);
+        write(textOf(kex_kex_show(cause)), stderr);
+        write(text("\n"), stderr);
+    }
+    exit(1);
+}
+
 // Ends a process, and tells those that wait for that. `cause` is `:normal`, or
 // what ended it.
 static auto end(Process* process, Value cause) -> void {
+    if (process->hasEnded) {
+        return;
+    }
+    cause = isAtomNamed(cause, "kill") ? atomNamed("killed") : cause;
     sleepers -= process->wakeAt == kNever ? 0 : 1;
     process->wakeAt = kNever;
     process->hasEnded = true;
     // Nothing takes the stack for another process before this one has left it.
     *reinterpret_cast<char**>(process->memory + kGuard) = spareStacks;
     spareStacks = process->memory;
-    for (auto* watch = watches; watch; watch = watch->next) {
-        if (watch->watched == process) {
-            deliver(watch->server, pairOf(atomNamed("kex_ended"), small(watch->number)));
+    for (auto** at = &watches; *at;) {
+        auto* watch = *at;
+        if (watch->watched == process && watch->isMonitor) {
+            tellDown(watch->watcher, watch->number, process, cause);
+            *at = watch->next;
+            free(watch);
+            continue;
         }
+        if (watch->watched == process) {
+            deliver(watch->watcher, pairOf(atomNamed("kex_ended"), small(watch->number)));
+        }
+        at = &watch->next;
+    }
+    for (auto rest = process->links; isKind(rest, Kind::Cell); rest = partsOf(rest)[1]) {
+        auto* linked = processOf(partsOf(rest)[0]);
+        removeLink(linked, process);
+        endLinked(linked, cause, process);
+    }
+    if (process->stopper) {
+        makeReady(process->stopper);
     }
     for (int64_t i = 0; hasServers && i < processCount; i++) {
         auto* other = processes[i];
@@ -6813,7 +6922,7 @@ static auto end(Process* process, Value cause) -> void {
         }
         // A server ends with the crash of what started it, and one that has to be
         // told of its end with any end.
-        if (other->starter == process && other->hasStarted) {
+        if (other->isServer && other->starter == process && other->hasStarted) {
             if (isStopping(other)) {
                 deliver(other, pairOf(atomNamed("kex_stop"), cause));
             } else if (!isAtomNamed(cause, "normal")) {
@@ -6828,6 +6937,14 @@ static auto end(Process* process, Value cause) -> void {
     end(running, cause);
     runOthers();
     abort();
+}
+
+// Goes on with the others if what the running process did ended it.
+static auto leaveIfEnded() -> void {
+    if (running->hasEnded) {
+        runOthers();
+        abort();
+    }
 }
 
 static auto callHook(const char* hook, Value cause) -> Value {
@@ -6950,6 +7067,153 @@ static auto stopAfterCrash(Value cause) -> void {
     }
 }
 
+// What a process failed with, in words.
+static auto failureInWords() -> Value {
+    return isKind(failure, Kind::String) ? failure
+                                         : joined(
+                                               text(".try failed with no rescue handler: "),
+                                               textOf(kex_kex_show(failure)), text(""), text(""));
+}
+
+static auto reportCrash(Value message) -> void {
+    fflush(stdout);
+    write(text("Error: "), stderr);
+    write(textOf(message), stderr);
+    write(text("\n"), stderr);
+    hasCrashed = true;
+}
+
+extern "C" auto kex_process_link(Value value) -> Value;
+extern "C" auto kex_process_unlink(Value value) -> Value;
+extern "C" auto kex_supervisor_start(Value strategy, Value given) -> Value;
+
+// Gives the process a child's start makes.
+static auto startOf(Value start) -> Value {
+    const auto how = partsOf(start)[1];
+    if (isAtomNamed(partsOf(start)[0], "worker")) {
+        return kex_apply0(how);
+    }
+    if (isAtomNamed(partsOf(start)[0], "server")) {
+        const auto process = partsOf(kex_apply0(partsOf(how)[1]))[1];
+        registeredServers = kex_map_put(registeredServers, partsOf(how)[0], process);
+        return process;
+    }
+    const auto started = kex_supervisor_start(partsOf(how)[0], partsOf(how)[1]);
+    const auto value = partsOf(started)[1];
+    if (partsOf(started)[0] != known.ok) {
+        fail(textOf(kex_kex_show(value)));
+    }
+    return value;
+}
+
+// Starts a child. Returns why it did not start, or `None`.
+static auto startChild(Child* child) -> Value {
+    Handler handler;
+    kex_try_begin(&handler, 0);
+    if (_setjmp(handler.place) != 0) {
+        return failureInWords();
+    }
+    const auto process = startOf(child->start);
+    child->process = processOf(process);
+    kex_process_link(process);
+    kex_try_end(&handler);
+    return known.none;
+}
+
+static auto stopChild(Child* child) -> void {
+    auto* process = child->process;
+    child->process = nullptr;
+    if (!process || process->hasEnded) {
+        return;
+    }
+    kex_process_unlink(processValue(process));
+    const auto shutdown = atomNamed("shutdown");
+    if (process->supervisor) {
+        deliver(process, exitMessage(running, shutdown));
+    } else if (process->isServer && isStopping(process)) {
+        deliver(process, pairOf(atomNamed("kex_stop"), shutdown));
+    } else {
+        end(process, shutdown);
+        return;
+    }
+    process->stopper = running;
+    const auto until = process->supervisor ? kNever : monotonicNow() + kShutdown;
+    while (!process->hasEnded && (until == kNever || monotonicNow() < until)) {
+        waitUntil(until);
+    }
+    end(process, atomNamed("kill"));
+}
+
+// Ends the children from `first` to before `last`, the last first.
+static auto stopChildren(int64_t first, int64_t last) -> void {
+    for (auto i = last; i > first; i--) {
+        stopChild(&running->supervisor->children[i - 1]);
+    }
+}
+
+// Starts a child that ended again, and those its end concerns. Says whether that
+// was not too often.
+static auto restartChild(int64_t at) -> bool {
+    auto* supervisor = running->supervisor;
+    for (;;) {
+        auto* oldest = &supervisor->restarts[supervisor->restartCount % kRestarts];
+        const auto now = monotonicNow();
+        if (supervisor->restartCount++ >= kRestarts && *oldest > now - kRestartsWithin) {
+            return false;
+        }
+        *oldest = now;
+        const bool isAlone = isAtomNamed(supervisor->strategy, "only_crashed");
+        const auto first = isAtomNamed(supervisor->strategy, "all") ? 0 : at;
+        const auto last = isAlone ? at + 1 : supervisor->count;
+        stopChildren(first, last);
+        auto why = known.none;
+        for (at = first; at < last; at++) {
+            why = startChild(&supervisor->children[at]);
+            if (why != known.none) {
+                break;
+            }
+        }
+        if (why == known.none) {
+            return true;
+        }
+        reportCrash(why);
+    }
+}
+
+// What a supervisor does: it restarts its children, until that is too often or
+// what started it ends. Returns why it ended.
+static auto supervise() -> Value {
+    auto* supervisor = running->supervisor;
+    for (int64_t i = 0; i < supervisor->count; i++) {
+        const auto why = startChild(&supervisor->children[i]);
+        if (why != known.none) {
+            stopChildren(0, supervisor->count);
+            // Its starter is given the failure, and does not end with it.
+            kex_process_unlink(processValue(running->starter));
+            return why;
+        }
+    }
+    running->hasStarted = true;
+    makeReady(running->starter);
+    for (;;) {
+        const auto message = nextMessage();
+        if (!isOutcome(message, "EXIT") || !isProcess(partsOf(message)[1])) {
+            continue;
+        }
+        const auto* ended = processOf(partsOf(message)[1]);
+        int64_t at = 0;
+        while (at < supervisor->count && supervisor->children[at].process != ended) {
+            at++;
+        }
+        const bool isChild = at < supervisor->count;
+        if ((!isChild && ended != running->starter) || (isChild && restartChild(at))) {
+            continue;
+        }
+        stopChildren(0, supervisor->count);
+        return isChild ? atomNamed("shutdown") : partsOf(message)[2];
+    }
+}
+
 // What the running process does, all on its own stack.
 [[noreturn]] static auto runProcess() -> void {
     Handler handler;
@@ -6958,34 +7222,28 @@ static auto stopAfterCrash(Value cause) -> void {
     auto cause = atomNamed("normal");
     bool hasFailed = false;
     if (_setjmp(handler.place) == 0) {
-        if (running->isServer) {
+        if (running->supervisor) {
+            cause = supervise();
+        } else if (running->isServer) {
             cause = serve();
         } else {
             outcome = taggedOf(known.ok, kex_apply0(running->body));
         }
         kex_try_end(&handler);
     } else {
-        const auto message = isKind(failure, Kind::String)
-                                 ? failure
-                                 : joined(
-                                       text(".try failed with no rescue handler: "),
-                                       textOf(kex_kex_show(failure)), text(""), text(""));
+        const auto message = failureInWords();
         cause = message;
         hasFailed = true;
         // One that does not start fails in the process that starts it.
         if (!running->isServer || running->hasStarted) {
-            fflush(stdout);
-            write(text("Error: "), stderr);
-            write(textOf(message), stderr);
-            write(text("\n"), stderr);
-            hasCrashed = true;
+            reportCrash(message);
         }
         outcome = taggedOf(known.error, pairOf(atomNamed("exit"), pairOf(message, known.nil)));
     }
     if (running->owner) {
         deliver(running->owner, tripleOf(atomNamed("kex_task_done"), running->task, outcome));
     }
-    if (running->isServer && !running->hasStarted) {
+    if ((running->isServer || running->supervisor) && !running->hasStarted) {
         running->reply = cause;
         makeReady(running->starter);
     } else if (running->isServer && hasFailed) {
@@ -7019,18 +7277,24 @@ static auto addProcess(Process* process) -> void {
     process->number = processCount++;
     process->messages = known.nil;
     process->last = known.nil;
+    process->links = known.nil;
     process->before = known.nil;
     process->deadline = kNever;
     process->wakeAt = kNever;
     process->sender = known.none;
 }
 
-static auto startProcess(Value body) -> Process* {
+static auto newProcess() -> Process* {
     auto* process = static_cast<Process*>(calloc(1, sizeof(Process)));
     if (!process) {
         outOfMemory();
     }
     addProcess(process);
+    return process;
+}
+
+static auto startProcess(Value body) -> Process* {
+    auto* process = newProcess();
     process->body = body;
     process->mocks = {known.emptyMap, known.emptyMap, known.emptyMap, known.none, known.emptyMap};
     process->memory = newStack();
@@ -7086,16 +7350,89 @@ extern "C" auto kex_process_exit(Value value, Value reason) -> Value {
         fflush(stdout);
         exit(1);
     }
-    // A server that has to be told of its end ends by itself, or is killed.
-    if (process->hasEnded ||
-        (process->isServer && !isAtomNamed(reason, "kill") && isStopping(process))) {
+    if (process->hasEnded) {
         return known.yes;
     }
-    if (process == running) {
-        endProcess(reason);
+    if (!isAtomNamed(reason, "kill")) {
+        // A server that has to be told of its end ends by itself, or is killed.
+        if (process->isServer && isStopping(process)) {
+            return known.yes;
+        }
+        // A supervisor ends its children first, for the one that started it.
+        if (process->supervisor) {
+            deliver(process, exitMessage(running, reason));
+            return known.yes;
+        }
     }
     end(process, reason);
+    leaveIfEnded();
     return known.yes;
+}
+
+static auto isLinked(const Process* process, const Process* other) -> bool {
+    for (auto rest = process->links; isKind(rest, Kind::Cell); rest = partsOf(rest)[1]) {
+        if (processOf(partsOf(rest)[0]) == other) {
+            return true;
+        }
+    }
+    return false;
+}
+
+// intrinsic process.link/1
+extern "C" auto kex_process_link(Value value) -> Value {
+    auto* other = processOf(value);
+    if (other->hasEnded) {
+        endLinked(running, atomNamed("noproc"), other);
+    } else if (other != running && !isLinked(running, other)) {
+        running->links = kex_cons(value, running->links);
+        other->links = kex_cons(processValue(running), other->links);
+    }
+    leaveIfEnded();
+    return known.voidValue;
+}
+
+// intrinsic process.unlink/1
+extern "C" auto kex_process_unlink(Value value) -> Value {
+    removeLink(processOf(value), running);
+    removeLink(running, processOf(value));
+    return known.voidValue;
+}
+
+static auto addWatch(Process* watched, bool isMonitor, Value message) -> Watch* {
+    auto* watch = static_cast<Watch*>(malloc(sizeof(Watch)));
+    if (!watch) {
+        outOfMemory();
+    }
+    *watch = {++referenceCount, running, watched, isMonitor, message, watches};
+    watches = watch;
+    return watch;
+}
+
+static auto removeWatch(Value number) -> void {
+    for (auto** at = &watches; *at; at = &(*at)->next) {
+        if ((*at)->number == numberOf(number)) {
+            auto* removed = *at;
+            *at = removed->next;
+            free(removed);
+            return;
+        }
+    }
+}
+
+// intrinsic process.monitor/1
+extern "C" auto kex_process_monitor(Value value) -> Value {
+    auto* watched = processOf(value);
+    if (watched->hasEnded) {
+        tellDown(running, ++referenceCount, watched, atomNamed("noproc"));
+        return referenceOf(referenceCount);
+    }
+    return referenceOf(addWatch(watched, true, known.none)->number);
+}
+
+// intrinsic process.demonitor/1
+extern "C" auto kex_process_demonitor(Value reference) -> Value {
+    removeWatch(partsOf(reference)[1]);
+    return known.voidValue;
 }
 
 // intrinsic process.register/2
@@ -7196,7 +7533,7 @@ extern "C" auto kex_task_sleep(Value span) -> Value {
 extern "C" auto kex_task_start(Value block) -> Value {
     auto* process = startProcess(block);
     process->owner = running;
-    process->task = taggedOf(atomNamed("Reference"), small(process->number));
+    process->task = referenceOf(++referenceCount);
     return pairOf(process->task, processValue(process));
 }
 
@@ -7231,12 +7568,33 @@ extern "C" auto kex_task_awaitAll(Value tasks) -> Value {
 // request)`, `(:kex_cast, request)`, `(:kex_ended, number of a watch)` and
 // `(:kex_stop, cause)`, where a request is `(slot, arguments...)`.
 
-// The process of a server's handle.
+// What a name with no server behind it is taken for.
+static auto noProcess() -> Process* {
+    static Process* none = nullptr;
+    if (!none) {
+        none = newProcess();
+        none->hasEnded = true;
+    }
+    return none;
+}
+
+// The process of a server's handle, which has that or a name.
 static auto serverOf(Value server) -> Process* {
     if (!isKind(server, Kind::Tagged, 3) || !isAtomNamed(partsOf(server)[0], "Server")) {
         fail("not a server");
     }
-    return processOf(partsOf(server)[1]);
+    const auto who = partsOf(server)[1];
+    if (isProcess(who)) {
+        return processOf(who);
+    }
+    const auto found = kex_map_getWithDefault(registeredServers, who, known.none);
+    return found == known.none ? noProcess() : processOf(found);
+}
+
+// intrinsic process.serverOf/2
+// A handle on the server that is registered by a name whenever it is used.
+extern "C" auto kex_process_serverOf(Value type, Value name) -> Value {
+    return taggedOf(atomNamed("Server"), pairOf(type, name), small(5000));
 }
 
 static auto requestOf(Value slot, Value args) -> Value {
@@ -7399,12 +7757,7 @@ extern "C" auto kex_process_cancelTimer(Value timer) -> Value {
 // intrinsic process.watch/3
 // Has the server that is running get `message` at the end of a process.
 extern "C" auto kex_process_watch(Value, Value process, Value message) -> Value {
-    auto* watch = static_cast<Watch*>(malloc(sizeof(Watch)));
-    if (!watch) {
-        outOfMemory();
-    }
-    *watch = {++watchCount, running, processOf(process), message, watches};
-    watches = watch;
+    const auto* watch = addWatch(processOf(process), false, message);
     if (watch->watched->hasEnded) {
         deliver(running, pairOf(atomNamed("kex_ended"), small(watch->number)));
     }
@@ -7419,15 +7772,75 @@ extern "C" auto kex_process_watchSender(Value server, Value sender, Value messag
 
 // intrinsic process.unwatch/1
 extern "C" auto kex_process_unwatch(Value value) -> Value {
-    for (auto** at = &watches; *at; at = &(*at)->next) {
-        if ((*at)->number == numberOf(partsOf(value)[1])) {
-            auto* ended = *at;
-            *at = ended->next;
-            free(ended);
-            break;
-        }
-    }
+    removeWatch(partsOf(value)[1]);
     return known.voidValue;
+}
+
+// ── Supervisors ─────────────────────────────────────────────────────────────
+//
+// A supervisor is a process that is linked to its children. Its mailbox gets
+// `(:EXIT, process, cause)` at the end of each, and of what started it.
+
+static auto childrenOf(Value children) -> Value {
+    return isKind(children, Kind::Closure) ? kex_apply0(children) : children;
+}
+
+static auto isStrategy(Value value) -> bool {
+    return isAtomNamed(value, "only_crashed") || isAtomNamed(value, "all") ||
+           isAtomNamed(value, "crashed_and_newer");
+}
+
+// intrinsic supervisor.start/2
+// The children are a list, or a block that gives one.
+extern "C" auto kex_supervisor_start(Value strategy, Value given) -> Value {
+    if (!isStrategy(strategy)) {
+        return taggedOf(
+            known.error, joined(
+                             text("unknown restart strategy "), textOf(kex_kex_show(strategy)),
+                             text(""), text("")));
+    }
+    const auto children = childrenOf(given);
+    auto* supervisor = static_cast<Supervisor*>(calloc(1, sizeof(Supervisor)));
+    for (auto rest = children; isKind(rest, Kind::Cell); rest = partsOf(rest)[1]) {
+        supervisor ? supervisor->count++ : 0;
+    }
+    if (supervisor) {
+        supervisor->children =
+            static_cast<Child*>(calloc(static_cast<size_t>(supervisor->count + 1), sizeof(Child)));
+    }
+    if (!supervisor || !supervisor->children) {
+        outOfMemory();
+    }
+    supervisor->strategy = strategy;
+    auto* child = supervisor->children;
+    for (auto rest = children; isKind(rest, Kind::Cell); rest = partsOf(rest)[1]) {
+        *child++ = {partsOf(rest)[0], nullptr};
+    }
+    auto* process = startProcess(known.none);
+    process->supervisor = supervisor;
+    process->starter = running;
+    kex_process_link(processValue(process));
+    while (!process->hasStarted && !process->hasEnded) {
+        waitUntil(kNever);
+    }
+    return process->hasStarted ? taggedOf(known.ok, processValue(process))
+                               : taggedOf(known.error, process->reply);
+}
+
+// intrinsic supervisor.nested/2
+extern "C" auto kex_supervisor_nested(Value strategy, Value children) -> Value {
+    return pairOf(atomNamed("supervisor"), pairOf(strategy, childrenOf(children)));
+}
+
+// intrinsic supervisor.register/3
+// A server as a child, which has its name again after each start.
+extern "C" auto kex_supervisor_register(Value type, Value name, Value start) -> Value {
+    return pairOf(atomNamed("server"), pairOf(pairOf(partsOf(type)[1], name), start));
+}
+
+// intrinsic supervisor.worker/1
+extern "C" auto kex_supervisor_worker(Value start) -> Value {
+    return pairOf(atomNamed("worker"), start);
 }
 
 // intrinsic shared.named/1
@@ -7511,6 +7924,7 @@ extern "C" auto kex_start() -> void {
     firstProcess.stackStart = stackStart;
     running = &firstProcess;
     namedProcesses = known.emptyMap;
+    registeredServers = known.emptyMap;
     sharedValues = known.emptyMap;
 }
 

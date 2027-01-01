@@ -575,6 +575,11 @@ struct Lowering {
     auto constantSymbolOf(const ast::Expr& reference) const -> std::string;
 
     auto lowerFieldDefault(const RecordInfo& info, const ast::ExprPtr& e) -> ExprPtr;
+    auto omittedField(
+        const std::string& recordName,
+        const RecordInfo& info,
+        size_t field,
+        std::vector<Binding>& binds) -> ExprPtr;
 
     // ---- Expression lowering ---------------------------------------------
     auto lower(const ast::ExprPtr& e) -> ExprPtr;

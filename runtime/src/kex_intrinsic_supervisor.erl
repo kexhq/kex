@@ -14,13 +14,13 @@ worker(Start) ->
     kex_supervisor:worker(Start).
 
 %% Supervisor.register(X), lowered at its call site, which alone knows where
-%% X's slots live: Spawn starts a server of X from a state. Each start, the
-%% first and every restart, builds the state from X's field defaults and
-%% registers the new server under {Name, Variant}, where Server.of looks
+%% X's slots live and what its fields start with: Spawn starts a server of X
+%% from its field defaults. Each start, the first and every restart, registers
+%% the new server under {Name, Variant}, where Server.of looks
 %% (kex_intrinsic_process:'serverOf'/2).
 register({'Type', Name, _Args, _Pure}, Variant, Spawn) ->
     kex_supervisor:worker(fun() ->
-        {'Server', Pid, _Timeout} = Spawn(default_state(Name)),
+        {'Server', Pid, _Timeout} = Spawn(),
         yes = kex_registry:register_name({Name, Variant}, Pid),
         Pid
     end).
@@ -30,12 +30,6 @@ register({'Type', Name, _Args, _Pure}, Variant, Spawn) ->
 serve(Name, _Variant) ->
     erlang:error({cannot_register_server, Name,
                   <<"Supervisor.register needs the server's type where it is called">>}).
-
-default_state(Name) ->
-    case kex_intrinsic_type:'construct'(Name, #{}) of
-        {'Ok', State} -> State;
-        {'Error', Why} -> erlang:error({cannot_start_server, Name, Why})
-    end.
 
 %% The children block arrives as a 0-arity fun returning the collected list.
 spec(Strategy, Children) when is_function(Children, 0) ->
