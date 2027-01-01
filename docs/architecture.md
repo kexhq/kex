@@ -213,6 +213,7 @@ stdlib loader.
 ```
 make test-all     # unit tests, spec/, examples/, stdlib specs
 make spec-beam    # every spec through the BEAM
+make update-backend-output # write tests/backend_output/ anew (JavaScript, LLVM IR)
 make spec-browser # every spec and example as JavaScript, with Node
 make spec-native  # the same as native programs, with clang
 make fuzz-differential         # 400 generated programs + targeted ones, walker vs BEAM

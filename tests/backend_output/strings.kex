@@ -1,0 +1,13 @@
+# Text: put together, compared, and with characters beyond ASCII.
+let greeting(name: String, age: Integer) -> String = "Szia, ${name}! (${age}) ő"
+
+let known?(name: String) -> Bool = match name do
+  "Anna" => true
+  "Béla" => true
+  _ => false
+end
+
+main do
+  ["Anna", "Béla"].each { |name| IO.printLine(greeting(name, 7)) }
+  IO.printLine(["Anna", "Béla", "Cili"].map(~known?))
+end
