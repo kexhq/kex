@@ -4,7 +4,7 @@ examples/json_stdlib.kex	refused: json.decode/1
 examples/json_stdlib.spec.kex	refused: json.decode/1
 examples/mlp_xor.kex	refused: bits.and/2
 examples/net_values.kex	refused: nethttp.addHeader/3
-examples/proc_link.kex	refused: value.spawn/1
+examples/proc_link.kex	differs
 examples/proc_supervisor.kex	refused: supervisor.start/2
 examples/processes.kex	refused: supervisor.start/2
 examples/read_package.kex	refused: json.decode/1
