@@ -89,6 +89,7 @@ foul demo(ref: Any) -> Void do
   match query(ref, "UPDATE users SET age = age + 1 WHERE name = 'Ada'") do
     (:updated, n) => IO.printLine("updated ${n} row(s)")
     (:error, reason) => IO.printLine("update failed: ${reason}")
+    other => IO.printLine("update answered something else: ${other}")
   end
 
   # Rows is a list of tuples, one tuple per row, values in column order.
@@ -113,11 +114,13 @@ foul demo(ref: Any) -> Void do
       end
     end
     (:error, reason) => IO.printLine("select failed: ${reason}")
+    other => IO.printLine("select answered something else: ${other}")
   end
 
   match query(ref, "DELETE FROM users WHERE age > 60") do
     (:updated, n) => IO.printLine("deleted ${n} row(s)")
     (:error, reason) => IO.printLine("delete failed: ${reason}")
+    other => IO.printLine("delete answered something else: ${other}")
   end
 
   BEAM.odbc.disconnect(ref)
@@ -128,6 +131,7 @@ main do
   match connect("Driver={SQLite3};Database=kex_demo.db") do
     (:ok, ref) => demo(ref)
     (:error, reason) => IO.printLine("connect failed: ${reason} — see the prerequisites at the top of this file")
+    other => IO.printLine("connect answered something else: ${other}")
   end
   BEAM.odbc.stop()
 end
