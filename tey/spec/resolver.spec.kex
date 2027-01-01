@@ -2,6 +2,21 @@ using Tey.Manifest, only: [Dependency, GitSource, ManifestPackage, WorkspaceSour
 using Tey.Resolver, only: [resolveWorkspace]
 using Tey.Workspace, only: [Context, Member]
 
+# Why the workspace of `app` alone, in `root`, does not resolve.
+foul refusal(root: String, app: ManifestPackage) -> String do
+  let context = Context {
+    workspaceRoot: root,
+    members: [Member { memberRoot: "${root}/app", memberManifest: app }]
+  }
+  let binary = FS.Path.join(FS.Directory.current, "build/kex")
+  with ENV = Mock.Env { vars: { "TEY_KEX": binary, "TEY_CACHE": "${root}/cache" } } do
+    match Tey.Resolver.resolveWorkspace(context) do
+      Ok(_)      => "it resolved"
+      Error(why) => why
+    end
+  end
+end
+
 describe("Tey.Resolver.resolveWorkspace") do
   it("locks workspace members, their edges, and the selected compiler") do
     let parser = ManifestPackage { name: "parser", version: "1.2.0",
@@ -173,6 +188,35 @@ describe("Tey.Resolver path dependencies") do
   end
 
   after { FS.Directory.deleteAll(root) }
+
+  # Each of these was followed forever, or reported as "conflicting sources"
+  # (kexhq/kex#1716).
+  it("refuses a package that depends on itself") do
+    let sources = [Tey.Manifest.PathSource("."), GitSource("file:///nowhere/app", "tag", "v1.0.0", "")]
+    sources.each do |source|
+      let app = ManifestPackage {
+        name: "app", packageKexRequirement: ">= 0.3.0",
+        manifestDependencies: [Dependency { manifestName: "app", manifestSource: source }]
+      }
+      Assert.equal(refusal(root, app), "package `app` cannot depend on itself")
+    end
+  end
+
+  it("refuses packages that depend on each other by path") do
+    FS.File.write("${root}/dep/package.kex", `
+      package "dep" do
+        version("2.0.0")
+        tey("app", path: "../app")
+      end
+    `)
+    let app = ManifestPackage {
+      name: "app", packageKexRequirement: ">= 0.3.0",
+      manifestDependencies: [Dependency {
+        manifestName: "dep", manifestSource: Tey.Manifest.PathSource("../dep")
+      }]
+    }
+    Assert.equal(refusal(root, app), "packages depend on each other in a circle: app -> dep -> app")
+  end
 
   it("locks a path dependency as an immutable snapshot") do
     let app = ManifestPackage {
