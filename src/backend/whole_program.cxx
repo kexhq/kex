@@ -49,6 +49,11 @@ auto withReasons(Tags tags) -> Tags {
     return tags;
 }
 
+const Tags kHandle = {{"FileHandle", 2}};
+const Tags kFeed = {{"Feed", 1}};
+const Tags kStream = {{"Stream", 1}};
+const Tags kReadErrors = {{"ReadFailed", 0}, {"InvalidUtf8", 1}};
+
 // What an intrinsic makes of the library's, which no code of the program does.
 const std::map<std::string, Tags> kMadeBy = {
     {"type.ofValue", {{"Type", 3}}},
@@ -65,6 +70,42 @@ const std::map<std::string, Tags> kMadeBy = {
     {"file.readBytes", withReasons({{"Binary", 1}, {"FS.ReadFailed", 2}})},
     {"file.write", withReasons({{"FS.WriteFailed", 2}})},
     {"file.writeBytes", withReasons({{"FS.WriteFailed", 2}})},
+    {"file.open", withReasons({{"FileHandle", 2}, {"FS.OpenFailed", 2}})},
+    {"io.stdin", kHandle},
+    {"io.stdout", kHandle},
+    {"io.stderr", kHandle},
+    {"io.prompt", kReadErrors},
+    {"filehandle.readLine", kReadErrors},
+    {"filehandle.readChar", kReadErrors},
+    {"filehandle.read", kReadErrors},
+    {"filehandle.readBytes", {{"Binary", 1}, {"ReadFailed", 0}}},
+    {"filehandle.getChunk", {{"Binary", 1}, {"ReadFailed", 0}}},
+    {"filehandle.put", {{"WriteFailed", 1}}},
+    {"filehandle.seek", {{"ReadFailed", 0}}},
+    {"filehandle.reset", {{"ReadFailed", 0}}},
+    {"feed.empty", kFeed},
+    {"feed.elements", kFeed},
+    {"feed.map", kFeed},
+    {"feed.filter", kFeed},
+    {"feed.drop", kFeed},
+    {"feed.toStream", kStream},
+    {"stream.empty", kStream},
+    {"stream.generate", kStream},
+    {"stream.map", kStream},
+    {"stream.filter", kStream},
+    {"stream.drop", kStream},
+    {"stream.toFeed", kFeed},
+    {"filehandle.feed", kFeed},
+    {"file.feed", withReasons({{"Feed", 1}})},
+    {"file.info", kFileReasons},
+    {"file.canonical", withReasons({{"FS.ReadFailed", 2}})},
+    {"directory.create", kFileReasons},
+    {"directory.createPrivate", kFileReasons},
+    {"directory.delete", kFileReasons},
+    {"directory.deleteAll", kFileReasons},
+    {"directory.list", kFileReasons},
+    {"directory.files", kFileReasons},
+    {"directory.directories", kFileReasons},
     {"file.append", kFileReasons},
     {"file.size", kFileReasons},
     {"file.delete", kFileReasons},

@@ -1,0 +1,43 @@
+# What feeds and streams answer, and when they run their blocks: a feed is read
+# once and moves on, a stream can be walked again.
+
+using Stream
+
+foul double(n: Integer) -> Integer do
+  IO.printLine("doubling ${n}")
+  return n * 2
+end
+
+main do
+  let feed = Feed.Elements([1, 2, 3, 4, 5, 6, 7, 8])
+  IO.printLine(feed.spent?)
+  IO.printLine(feed.pull)
+  IO.printLine(feed.take(2))
+  let doubled = feed.filter { |n| n.even? }.map { |n| double(n) }
+  IO.printLine(doubled.pull)
+  IO.printLine(feed.take(1))
+  IO.printLine(feed.drop(1).pull)
+  IO.printLine(doubled.items)
+  IO.printLine("${feed.spent?} ${feed.pull} ${doubled.spent?} ${feed.take(3)} ${feed.items}")
+  Feed.Elements([1, 2, 3]).each do |n|
+    IO.printLine("each ${n}")
+  end
+  Feed.Elements([(1, "a"), (2, "b")]).map { |n, s| "${n}${s}" }.each { |s| IO.printLine(s) }
+  IO.printLine(Feed.empty.pull)
+  let pairs = Stream.from((0, 1)) { |a, b| (b, a + b) }
+  IO.printLine(pairs.map { |a, _| a }.take(10))
+  let naturals = Stream.from(0) { |n| n + 1 }
+  IO.printLine(naturals.filter { |n| n.dividesBy?(1000) }.take(3))
+  IO.printLine(naturals.drop(5).take(0))
+  IO.printLine(naturals.drop(20000).take(2))
+  IO.printLine(naturals.filter(&.odd?).map { |n| n * n }.drop(2).take(3))
+  let some = naturals.toFeed
+  IO.printLine([some.take(2), some.take(2)])
+  let back = Feed.Elements(["x", "y", "z"]).toStream
+  IO.printLine([back.take(2), back.take(5), back.drop(3).take(1)])
+  back.each do |s|
+    IO.printLine(s)
+  end
+  let none: Stream<Integer> = Stream.empty
+  IO.printLine([none.take(3), none.map { |n| n + 1 }.take(1), none.toFeed.items])
+end
