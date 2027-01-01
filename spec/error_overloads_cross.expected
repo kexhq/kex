@@ -1,0 +1,17 @@
+spec/error_overloads_cross.kex:21:16: [KEXET-0486]: Error, ambiguous overload for `greet`; candidates:
+
+greet : Named -> String -> String
+
+greet : Dog -> A -> String
+   |
+21 |   IO.printLine(greet(rex, "x"))
+   |                ^^^^^^^^^^^^^^^
+spec/error_overloads_cross.kex:22:25: [KEXET-0486]: Error, ambiguous overload for `greet`; candidates:
+
+greet : Named -> String -> String
+
+greet : Dog -> A -> String
+   |
+22 |   IO.printLine(rex.greet("x"))
+   |                ^^^^^^^^^^^^^^
+Aborted: 2 type errors. Fix them before running, or skip the check with --no-check.

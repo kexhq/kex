@@ -30,7 +30,7 @@ auto TypeChecker::argFit(
     const TypePtr& type, const TypePtr& param, const WrittenArgs& written, std::size_t index) const
     -> ArgFit {
     if (argMatchesParam(type, param)) {
-        return ArgFit::Type;
+        return typesEqual(resolve(type), resolve(param)) ? ArgFit::Exact : ArgFit::Type;
     }
     return index < written.size() && written[index] && literalCoercesTo(*written[index], param)
                ? ArgFit::Literal

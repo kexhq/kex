@@ -1,0 +1,24 @@
+# Of two overloads that both take the argument, the one written for its type is
+# meant, whichever is declared first and however the call is written.
+distinct type UserId = String
+
+let show(text: String) -> String = "text"
+let show(id: UserId) -> String = "user"
+
+let size(n: Integer) -> String = "integer"
+let size(n: Byte) -> String = "byte"
+
+let total(numbers: [Number]) -> String = "numbers"
+let total(numbers: [Integer]) -> String = "integers"
+
+let half(n: Float) -> String = "float"
+let half(n: Integer) -> String = "integer"
+
+main do
+  let id = "a".as(UserId)
+  let small: Byte = 7
+  IO.printLine("${show(id)} ${id.show} ${show("a")}")
+  IO.printLine("${size(small)} ${small.size} ${size(700)}")
+  IO.printLine("${total([1, 2])} ${[1, 2].total} ${total([1.5])}")
+  IO.printLine("${half(1)} ${1.half} ${half(1.5)}")
+end
