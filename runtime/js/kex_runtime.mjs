@@ -3245,8 +3245,12 @@ class Process {
     // What is told of its end.
     /** @type {((cause: Value) => void)[]} */
     this.atEnd = [];
+    /** @type {Set<Process>} */
+    this.links = new Set();
     /** @type {Server | undefined} */
     this.server = undefined;
+    /** @type {Supervisor | undefined} */
+    this.supervisor = undefined;
     // Whose reply this waits for, to its call of this number.
     /** @type {Process | undefined} */
     this.asked = undefined;
@@ -3273,6 +3277,9 @@ export const isProcess = (value) => value instanceof ProcessValue;
 export const isReference = (value) => isTagged(value, "Reference", 1);
 
 let processCount = 0;
+let referenceCount = 0;
+
+const newReference = () => new Tagged("Reference", [++referenceCount]);
 
 /** The process that runs, or none before the program starts. */
 let running;
@@ -3330,7 +3337,26 @@ function end(process, cause) {
   if (process.alarm) clearAlarm(process.alarm);
   process.hasEnded = true;
   process.messages = [];
-  for (const tell of process.atEnd) tell(cause);
+  const told = cause === atom("kill") ? atom("killed") : cause;
+  for (const tell of process.atEnd) tell(told);
+  for (const linked of process.links) {
+    linked.links.delete(process);
+    endLinked(linked, told, process);
+  }
+}
+
+/** What the end of a process does to one it is linked to: nothing if it ended normally. */
+function endLinked(process, cause, ended) {
+  if (process.hasEnded) return;
+  if (process.supervisor) deliver(process, [atom("EXIT"), new ProcessValue(ended), cause]);
+  else if (cause === normally || process.server?.isStopping) return;
+  else if (process.number !== 0) end(process, cause);
+  else throw new Exit(1, hasCrashed ? "" : `Error: a process linked to this one ended: ${show(cause)}`);
+}
+
+/** Leaves the body of the running process if what it did ended it. */
+function leaveIfEnded() {
+  if (running.hasEnded) throw new Ended();
 }
 
 /** What a process failed with, as it is printed. */
@@ -3414,7 +3440,7 @@ function finish(ended) {
     if (globalThis.process) {
       if (/^(fatal|Error): /.test(ended.message)) console.error(ended.message);
       process.exitCode = ended.status;
-    } else if (ended.status !== 0) fail(ended.message);
+    } else if (ended.status !== 0) fail(ended.message || "a process of the program failed");
   } finally {
     if (pending !== "") {
       writeLine(pending);
@@ -3464,11 +3490,72 @@ export const process_alive_ = (process) => !processOf(process).hasEnded;
 export function process_exit(value, reason) {
   const process = processOf(value);
   if (process.number === 0) throw new Exit(1, "");
-  // A server that has to be told of its end ends by itself, or is killed.
-  if (process.server?.isStopping && reason !== atom("kill")) return true;
+  if (reason !== atom("kill")) {
+    // A server that has to be told of its end ends by itself, or is killed.
+    if (process.server?.isStopping) return true;
+    // A supervisor ends its children first, for the one that started it.
+    if (process.supervisor) {
+      deliver(process, [atom("EXIT"), process_self(), reason]);
+      return true;
+    }
+  }
   end(process, reason);
-  if (process === running) throw new Ended();
+  leaveIfEnded();
   return true;
+}
+
+// intrinsic process.link/1
+export function process_link(value) {
+  const other = processOf(value);
+  if (other.hasEnded) endLinked(running, atom("noproc"), other);
+  else if (other !== running) {
+    other.links.add(running);
+    running.links.add(other);
+  }
+  leaveIfEnded();
+  return voidValue;
+}
+
+// intrinsic process.unlink/1
+export function process_unlink(value) {
+  processOf(value).links.delete(running);
+  running.links.delete(processOf(value));
+  return voidValue;
+}
+
+/** Has `tell` no longer called at the end of a process. */
+function forget(process, tell) {
+  if (!process.hasEnded) process.atEnd = process.atEnd.filter((each) => each !== tell);
+}
+
+/** What ends each monitor, by the number of its reference. @type {Map<number, () => void>} */
+const monitors = new Map();
+
+// intrinsic process.monitor/1
+/** Sends this process `(:DOWN, reference, :process, process, cause)` at the end of another. */
+export function process_monitor(value) {
+  const watcher = running;
+  const watched = processOf(value);
+  const reference = newReference();
+  const [number] = reference.fields;
+  const tell = (cause) => {
+    monitors.delete(number);
+    deliver(watcher, [atom("DOWN"), reference, atom("process"), value, cause]);
+  };
+  if (watched.hasEnded) tell(atom("noproc"));
+  else {
+    watched.atEnd.push(tell);
+    monitors.set(number, () => forget(watched, tell));
+  }
+  return reference;
+}
+
+// intrinsic process.demonitor/1
+export function process_demonitor(reference) {
+  const [number] = reference.fields;
+  monitors.get(number)?.();
+  monitors.delete(number);
+  return voidValue;
 }
 
 let namedProcesses = emptyMap;
@@ -3548,7 +3635,7 @@ export function* task_sleep(span) {
 /** The task: what tells its end from another's, and its process. */
 export function task_start(block) {
   const owner = running;
-  const reference = new Tagged("Reference", [processCount]);
+  const reference = newReference();
   const tell = (outcome) => deliver(owner, [atom("kex_task_done"), reference, outcome]);
   return [reference, new ProcessValue(startProcess(bodyOf(block, tell)))];
 }
@@ -3676,8 +3763,24 @@ const stopping = (cause) => function* (server) {
   return cause;
 };
 
-const serverOf = (server) =>
-  isTagged(server, "Server", 2) ? processOf(server.fields[0]) : fail("not a server");
+/** The servers a supervisor registered, each by its type's name and its own. */
+let registeredServers = emptyMap;
+
+/** What a name with no server behind it is taken for. */
+const noProcess = new Process(-1, function* () {});
+noProcess.hasEnded = true;
+
+function serverOf(server) {
+  if (!isTagged(server, "Server", 2)) return fail("not a server");
+  const [who] = server.fields;
+  if (isProcess(who)) return processOf(who);
+  const found = map_getWithDefault(registeredServers, who, atom("None"));
+  return isProcess(found) ? processOf(found) : noProcess;
+}
+
+// intrinsic process.serverOf/2
+/** A handle on the server that is registered by a name whenever it is used. */
+export const process_serverOf = (type, name) => new Tagged("Server", [[type, name], 5000]);
 
 // intrinsic value.get/1
 /** What a slot asks for: whose call it is at. */
@@ -3685,19 +3788,21 @@ export const value_get = (_name) => running.server?.sender ?? atom("None");
 
 // intrinsic process.serve/4
 // waits process.serve/4
+// keeps process.serve/4
 export function* process_serve(state, slots, hooks, context) {
   const starter = running;
   const process = startProcess(function* () { return yield* server.run(starter); });
   const server = new Server(process, state, slots, hooks, context);
   process.server = server;
   let failure;
-  process.atEnd.push((cause) => {
+  const onEnd = (cause) => {
     failure = cause;
     makeReady(starter);
-  });
+  };
+  process.atEnd.push(onEnd);
   while (!server.hasStarted && !process.hasEnded) yield* waitUntil(Infinity);
   if (!server.hasStarted) return fail(show(failure));
-  process.atEnd.length = 0;
+  forget(process, onEnd);
   // It ends with the crash of what started it, and one that has to be told of
   // its end with any end.
   starter.atEnd.push((cause) => {
@@ -3727,7 +3832,7 @@ export function* process_server_call(server, slot, args, timeout) {
   deliver(asked, (at) => at.answer(sender, [slot, ...elementsOf(args)]));
   const until = timeAfter(timeout === atom("default") ? server.fields[1] : timeout);
   while (caller.asked && now() < until) yield* waitUntil(until);
-  if (!asked.hasEnded) asked.atEnd.splice(asked.atEnd.indexOf(onEnd), 1);
+  forget(asked, onEnd);
   if (!caller.asked) return caller.reply;
   // A reply that comes after this is not its any more.
   caller.asked = undefined;
@@ -3831,6 +3936,168 @@ export function process_unwatch(watch) {
   watches.delete(watch.fields[0]);
   return voidValue;
 }
+
+// ── Supervisors ─────────────────────────────────────────────────────────────
+//
+// A supervisor is a process that is linked to its children. Its mailbox gets
+// `(:EXIT, process, cause)` at the end of each, and of what started it.
+
+/** How many restarts it may take in how long, and how long a child may take to end. */
+const kRestarts = 10;
+const kRestartsWithin = 60_000;
+const kShutdown = 5000;
+
+class Supervisor {
+  /** @param {Process} starter @param {Value} strategy @param {Value} children */
+  constructor(starter, strategy, children) {
+    this.starter = starter;
+    this.strategy = strategy;
+    /** @type {{ start: Value, process: Process | undefined }[]} */
+    this.children = elementsOf(children).map(([, start]) => ({ start, process: undefined }));
+    this.restarts = [];
+    this.hasStarted = false;
+  }
+
+  /** Starts children in order. Returns the one that did not start, and why. */
+  *startAll(children) {
+    for (const child of children) {
+      try {
+        const value = yield* apply$waiting(child.start);
+        child.process = processOf(value);
+        process_link(value);
+      } catch (caught) {
+        if (caught instanceof Exit || caught instanceof Ended) throw caught;
+        return { child, message: messageOf(caught) };
+      }
+    }
+    return undefined;
+  }
+
+  /** Ends children, the last first. */
+  *stopAll(children) {
+    for (const child of [...children].reverse()) {
+      const { process } = child;
+      child.process = undefined;
+      if (process && !process.hasEnded) yield* this.stop(process);
+    }
+  }
+
+  *stop(process) {
+    const supervisor = running;
+    const shutdown = atom("shutdown");
+    process_unlink(new ProcessValue(process));
+    if (process.server?.isStopping) deliver(process, stopping(shutdown));
+    else if (process.supervisor) deliver(process, [atom("EXIT"), process_self(), shutdown]);
+    else return end(process, shutdown);
+    process.atEnd.push(() => makeReady(supervisor));
+    const until = process.supervisor ? Infinity : now() + kShutdown;
+    while (!process.hasEnded && now() < until) yield* waitUntil(until);
+    return end(process, atom("kill"));
+  }
+
+  /** Starts a child that ended again, and those its end concerns. False if that is too often. */
+  *restart(child) {
+    for (;;) {
+      this.restarts = this.restarts.filter((time) => time > now() - kRestartsWithin);
+      if (this.restarts.push(now()) > kRestarts) return false;
+      const concerned = this.strategy === atom("only_crashed") ? [child]
+        : this.strategy === atom("all") ? this.children
+        : this.children.slice(this.children.indexOf(child));
+      yield* this.stopAll(concerned);
+      const failed = yield* this.startAll(concerned);
+      if (!failed) return true;
+      reportCrash(failed.message);
+      child = failed.child;
+    }
+  }
+
+  /** All it does. Returns why it ended. */
+  *run() {
+    const failed = yield* this.startAll(this.children);
+    if (failed) {
+      yield* this.stopAll(this.children);
+      // Its starter is given the failure, and does not end with it.
+      process_unlink(new ProcessValue(this.starter));
+      return failed.message;
+    }
+    this.hasStarted = true;
+    makeReady(this.starter);
+    for (;;) {
+      process_expect(atom("infinity"));
+      yield* process_hasMessage();
+      const message = process_message();
+      process_take();
+      if (!isTuple(message, 3) || message[0] !== atom("EXIT") || !isProcess(message[1])) continue;
+      const ended = message[1].process;
+      const child = this.children.find((each) => each.process === ended);
+      if (!child && ended !== this.starter) continue;
+      if (child && (yield* this.restart(child))) continue;
+      yield* this.stopAll(this.children);
+      return child ? atom("shutdown") : message[2];
+    }
+  }
+}
+
+const strategies = ["only_crashed", "all", "crashed_and_newer"].map(atom);
+
+function* startSupervisor(strategy, children) {
+  if (!strategies.includes(strategy)) {
+    return new Tagged("Error", [`unknown restart strategy ${show(strategy)}`]);
+  }
+  const starter = running;
+  const supervisor = new Supervisor(starter, strategy, children);
+  const process = startProcess(() => supervisor.run());
+  process.supervisor = supervisor;
+  let failure;
+  const onEnd = (cause) => {
+    failure = cause;
+    makeReady(starter);
+  };
+  process.atEnd.push(onEnd);
+  const value = new ProcessValue(process);
+  process_link(value);
+  while (!supervisor.hasStarted && !process.hasEnded) yield* waitUntil(Infinity);
+  if (!supervisor.hasStarted) return new Tagged("Error", [failure]);
+  forget(process, onEnd);
+  return new Tagged("Ok", [value]);
+}
+
+// intrinsic supervisor.start/2
+// waits supervisor.start/2
+// keeps supervisor.start/2
+/** The children are a list, or a block that gives one. */
+export function* supervisor_start(strategy, children) {
+  return yield* startSupervisor(
+    strategy, typeof children === "function" ? yield* apply$waiting(children) : children);
+}
+
+/** A supervisor as a child: its start gives its process, or fails. */
+const nested = (strategy, children) => [atom("supervisor"), function* () {
+  const started = yield* startSupervisor(strategy, children);
+  return started.tag === "Ok" ? started.fields[0] : fail(show(started.fields[0]));
+}];
+
+// intrinsic supervisor.nested/2
+export const supervisor_nested = (strategy, children) =>
+  nested(strategy, typeof children === "function" ? apply(children) : children);
+
+// blocks supervisor.nested/2
+export function* supervisor_nested$waiting(strategy, children) {
+  return nested(strategy, typeof children === "function" ? yield* apply$waiting(children) : children);
+}
+
+// intrinsic supervisor.worker/1
+// keeps supervisor.worker/1
+export const supervisor_worker = (start) => [atom("worker"), start];
+
+// intrinsic supervisor.register/3
+// keeps supervisor.register/3
+/** A server as a child, which has its name again after each start. */
+export const supervisor_register = (type, name, start) => [atom("worker"), function* () {
+  const [process] = (yield* apply$waiting(start)).fields;
+  registeredServers = map_put(registeredServers, [type.fields[0], name], process);
+  return process;
+}];
 
 /** What all processes see, by the name it has. */
 let shared = emptyMap;

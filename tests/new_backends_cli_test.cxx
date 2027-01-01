@@ -2292,12 +2292,15 @@ end
                 "process.cancelTimer/1",
                 "process.deliver/1",
                 "process.delivery/2",
+                "process.demonitor/1",
                 "process.exit/2",
                 "process.expect/1",
                 "process.flatten_slot/1",
                 "process.hasMessage/0",
+                "process.link/1",
                 "process.message/0",
                 "process.mockTimer/1",
+                "process.monitor/1",
                 "process.register/2",
                 "process.reply/2",
                 "process.self/0",
@@ -2305,12 +2308,14 @@ end
                 "process.sendAfter/2",
                 "process.sendFrom/2",
                 "process.serve/4",
+                "process.serverOf/2",
                 "process.serverProcess/1",
                 "process.server_call/4",
                 "process.server_cast/3",
                 "process.skip/0",
                 "process.take/0",
                 "process.timerId/1",
+                "process.unlink/1",
                 "process.unwatch/1",
                 "process.watch/3",
                 "process.watchSender/3",
@@ -2368,6 +2373,10 @@ end
                 "string.trimEnd/1",
                 "string.trimStart/1",
                 "string.upperCase/1",
+                "supervisor.nested/2",
+                "supervisor.register/3",
+                "supervisor.start/2",
+                "supervisor.worker/1",
                 "system.die/1",
                 "system.exit/1",
                 "system.stop/1",
@@ -3046,6 +3055,228 @@ end
                 "288\n"
                 "[72, 23]\n"
                 "[34, 45]\n",
+                0);
+        });
+
+        it("give a slot a block that waits", []() {
+            const Folder out;
+            prints(
+                out.write("given.kex", R"KEX(record Counter do
+  n : Integer = 0
+end
+
+serving Counter do
+  slot advance -> Integer do
+    new.n = @n + 1
+    new.n
+  end
+end
+
+record Teller do
+  n : Integer = 10
+end
+
+serving Teller do
+  slot using(work: Integer -> Integer) -> Integer = work(@n)
+end
+
+main do
+  let counter = Process.spawn(Counter {})
+  let teller = Process.spawn(Teller {})
+  IO.printLine(teller.using { |n| n + counter.advance.or(0) })
+  IO.printLine(teller.using { |n| n + 1 })
+end
+)KEX"),
+                "11\n11\n", 0);
+        });
+
+        it("end what is linked, and tell who monitors", []() {
+            const Folder out;
+            const std::string waiting = R"KEX(foul waiting -> Process<Atom> do
+  spawn do
+    receive do
+      :go => IO.printLine("going")
+    end
+  end
+end
+
+)KEX";
+            prints(
+                out.write("links.kex", waiting + R"KEX(main do
+  let inner = waiting()
+  let middle = spawn do
+    inner.link
+    receive do
+      :never => IO.printLine("not reached")
+    end
+  end
+  let free = spawn do
+    inner.link
+    inner.unlink
+    receive do
+      :never => IO.printLine("not reached")
+    end
+  end
+  Task.sleep(5)
+  let gone = inner.monitor
+  let kept = inner.monitor
+  gone.demonitor
+  inner.kill(:enough)
+  receive do
+    (:DOWN, reference, _, process, why) => IO.printLine([reference == kept, process == inner, why == :enough])
+  end
+  IO.printLine([inner.alive?, middle.alive?, free.alive?])
+  let late = inner.monitor
+  receive do
+    (:DOWN, reference, _, _, why) => IO.printLine("${reference == late} ${why}")
+  end
+
+  let quiet = waiting()
+  quiet.link
+  quiet.send(:go)
+  Task.sleep(5)
+  IO.printLine(quiet.alive?)
+  let last = waiting()
+  last.link
+  last.kill(:enough)
+  Task.sleep(5)
+  IO.printLine("not reached")
+end
+)KEX"),
+                "[true, true, true]\n[false, false, true]\ntrue :noproc\ngoing\nfalse\n"
+                "Error: a process linked to this one ended: :enough\n",
+                1);
+        });
+
+        it("restart what a supervisor keeps going", []() {
+            const Folder out;
+            const std::string named = R"KEX(foul start(name: Atom) -> Process<Atom> do
+  IO.printLine("start ${name}")
+  let process = spawn do
+    receive do
+      :never => IO.printLine("not reached")
+    end
+  end
+  Process.register(process, name)
+  process
+end
+
+foul crash(name: Atom) do
+  IO.printLine("crash ${name}")
+  match Process.whereIs(name) do
+    Just(process) => process.kill(:crashed)
+    None => IO.printLine("nobody is ${name}")
+  end
+  Task.sleep(5)
+end
+
+)KEX";
+            prints(
+                out.write("supervisors.kex", named + R"KEX(main do
+  using Supervisor, only: [worker, supervisor]
+  let started = Supervisor.start(restart: :only_crashed) do
+    worker { start(:solo) }
+    supervisor(restart: :crashed_and_newer) do
+      worker { start(:first) }
+      worker { start(:second) }
+    end
+    supervisor(restart: :all, [worker { start(:left) }, worker { start(:right) }])
+  end
+  IO.printLine(started.ok?)
+  crash(:solo)
+  crash(:second)
+  crash(:first)
+  crash(:right)
+end
+)KEX"),
+                "start :solo\nstart :first\nstart :second\nstart :left\nstart :right\ntrue\n"
+                "crash :solo\nstart :solo\ncrash :second\nstart :second\n"
+                "crash :first\nstart :first\nstart :second\ncrash :right\nstart :left\nstart "
+                ":right\n",
+                0);
+            prints(
+                out.write("failing.kex", named + R"KEX(foul failing(n: Integer) -> Process<Atom> do
+  IO.printLine(10 / n)
+  start(:never)
+end
+
+main do
+  let started = Supervisor.start(restart: :all) do
+    Supervisor.worker { start(:one) }
+    Supervisor.worker { failing(0) }
+  end
+  IO.printLine(started.ok?)
+  IO.printLine(Process.whereIs(:one).set?)
+  let other = Supervisor.start(restart: :only_crashed, [Supervisor.worker { start(:two) }])
+  IO.printLine(other.ok?)
+  11.times do
+    crash(:two)
+  end
+  IO.printLine("not reached")
+end
+)KEX"),
+                "start :one\nfalse\nfalse\nstart :two\ntrue\n" +
+                    []() {
+                        std::string all;
+                        for (int i = 0; i < 10; i++) {
+                            all += "crash :two\nstart :two\n";
+                        }
+                        return all;
+                    }() +
+                    "crash :two\nError: a process linked to this one ended: :shutdown\n",
+                1);
+        });
+
+        it("find a registered server, also after its restart", []() {
+            const Folder out;
+            const auto path = out.write("registered.kex", R"KEX(record Counter do
+  n : Integer = 0
+end
+
+serving Counter do
+  slot advance -> Integer do
+    new.n = @n + 1
+    new.n
+  end
+  slot crash -> Integer = 10 / (@n - @n)
+end
+
+record Book do
+  pages : Integer = 3
+end
+
+serving Book do
+  slot pages -> Integer = @pages
+
+  foul stopping(cause: StopCause) do
+    IO.printLine("book: ${cause}")
+  end
+end
+
+main do
+  let started = Supervisor.start(restart: :all) do
+    Supervisor.register(Book)
+    Supervisor.register(Counter)
+    Supervisor.register(Counter, as: :spare)
+    Supervisor.register(Counter, key: "north")
+  end
+  IO.printLine(started.ok?)
+  let counter = Server.of(Counter)
+  IO.printLine([counter.advance, counter.advance, Server.of(Counter, as: :spare).advance])
+  IO.printLine(Server.of(Counter, key: "north").advance)
+  IO.printLine(Server.of(Counter, key: "west").advance)
+  IO.printLine(Server.of(Counter, as: :missing).alive?)
+  IO.printLine(counter.crash)
+  Task.sleep(5)
+  IO.printLine([counter.alive?, Server.of(Book).alive?])
+  IO.printLine(counter.advance)
+end
+)KEX");
+            prints(
+                path,
+                "true\n[Ok(1), Ok(2), Ok(1)]\n1\nError(NoProcess)\nfalse\nError: " + path +
+                    ":10:32: runtime error: division by zero\nError(ServerCrashed)\n"
+                    "book: Shutdown\n[true, true]\n1\n",
                 0);
         });
 

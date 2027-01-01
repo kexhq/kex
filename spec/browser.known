@@ -9,9 +9,6 @@ examples/json_stdlib.kex	refused: json.decode/1
 examples/json_stdlib.spec.kex	refused: json.decode/1
 examples/mlp_xor.kex	refused: bits.and/2
 examples/net_values.kex	refused: nethttp.addHeader/3
-examples/proc_link.kex	differs
-examples/proc_supervisor.kex	refused: supervisor.start/2
-examples/processes.kex	refused: supervisor.start/2
 examples/read_package.kex	refused: file.read/1
 examples/socket_mocks.kex	refused: net.port/1
 examples/tiny_lisp.kex	refused: io.prompt/2
@@ -122,7 +119,6 @@ spec/return_in_block_scope.kex	refused
 spec/return_in_block_through_rescue.kex	refused
 spec/return_in_nested_block.kex	refused
 spec/serving_counter.kex	refused: filehandle.reset/1
-spec/serving_registry.kex	refused: process.serverOf/2
 spec/shared_constructor_name_display.kex	refused: digest.fileSha256/1
 spec/short_name_after_using.kex	refused: file.read/1
 spec/sized_integer_truncate.kex	refused: bits.and/2

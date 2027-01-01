@@ -1348,8 +1348,8 @@ auto Lowering::lowerProcessSpawn(const ast::DotCall& n, const std::string& state
 
 // `Supervisor.register(X)`, `as: name` or `key: k`: a child spec whose start
 // builds X from its field defaults and spawns it as `Process.spawn` would,
-// which only the call site can (lowerProcessSpawn), then registers it under
-// the type and the variant (kex_intrinsic_supervisor:register/3).
+// which only the call site can (lowerProcessSpawn). The supervisor registers
+// it under the type and the variant (kex_intrinsic_supervisor:register/3).
 auto Lowering::lowerSupervisorRegister(const ast::DotCall& n, const std::string& stateType)
     -> ExprPtr {
     std::vector<Binding> binds;
@@ -1364,10 +1364,20 @@ auto Lowering::lowerSupervisorRegister(const ast::DotCall& n, const std::string&
     }
     // The capability bindings where it is registered, not the supervisor's.
     auto context = atomize_ir(currentContext(), binds);
-    const auto state = fresh("State");
+    // Built at each start, so a default that is worked out is so again.
+    std::vector<Binding> stateBinds;
+    std::vector<ExprPtr> fields;
+    if (const auto record = records.find(stateType); record != records.end()) {
+        for (size_t i = 0; i < record->second.fields.size(); i++) {
+            fields.push_back(omittedField(stateType, record->second, i, stateBinds));
+        }
+    }
+    auto state = std::make_unique<Expr>();
+    state->node = Construct{stateType, std::move(fields)};
     Lambda spawner;
-    spawner.params.push_back(state);
-    spawner.body = spawnServingCall(var(state), stateType, std::move(context));
+    auto spawned =
+        spawnServingCall(atomize_ir(std::move(state), stateBinds), stateType, std::move(context));
+    spawner.body = wrapLets(stateBinds, std::move(spawned));
     auto fun = std::make_unique<Expr>();
     fun->node = std::move(spawner);
     std::vector<ExprPtr> args;
@@ -1808,6 +1818,30 @@ auto Lowering::lowerResolvedCall(
         binds, callE(target.backendModule, backendFunction, target.backendArity, std::move(args)));
 }
 
+// What a field has that a construction leaves out: its default, or `None`.
+auto Lowering::omittedField(
+    const std::string& recordName,
+    const RecordInfo& info,
+    size_t field,
+    std::vector<Binding>& binds) -> ExprPtr {
+    ExprPtr value;
+    if (field < info.defaultedApart.size() && info.defaultedApart[field]) {
+        value = callE(
+            info.defaultsModule, names::kRecordDefaultFunction, 2,
+            two(lit(LitKind::Atom, recordName), lit(LitKind::Atom, info.fields[field])));
+    } else if (info.defaults[field]) {
+        value = lowerFieldDefault(info, *info.defaults[field]);
+        if (isAtomic(*value)) {
+            return value;
+        }
+    } else {
+        return lit(LitKind::None, "none");
+    }
+    auto name = fresh("field");
+    binds.push_back({name, std::move(value)});
+    return var(name);
+}
+
 // record TypeName { f: v, ... } → {'TypeName', <fields in declared order,
 // defaults filled for omitted ones>}. Field ORDER and defaults come from
 // the record definition (the accessors read fixed positions).
@@ -1867,25 +1901,8 @@ auto Lowering::lowerRecordConstruction(const ast::Expr& e, const ast::RecordCons
                 auto name = fresh("field");
                 binds.push_back({name, std::move(read)});
                 args.push_back(var(name));
-            } else if (i < info.defaultedApart.size() && info.defaultedApart[i]) {
-                auto name = fresh("field");
-                binds.push_back(
-                    {name,
-                     callE(
-                         info.defaultsModule, names::kRecordDefaultFunction, 2,
-                         two(lit(LitKind::Atom, recordName), lit(LitKind::Atom, info.fields[i])))});
-                args.push_back(var(name));
-            } else if (info.defaults[i]) {
-                auto lowered = lowerFieldDefault(info, *info.defaults[i]);
-                if (isAtomic(*lowered)) {
-                    args.push_back(std::move(lowered));
-                } else {
-                    auto name = fresh();
-                    binds.push_back({name, std::move(lowered)});
-                    args.push_back(var(name));
-                }
             } else {
-                args.push_back(lit(LitKind::None, "none"));
+                args.push_back(omittedField(recordName, info, i, binds));
             }
         }
     }
