@@ -232,7 +232,7 @@ l0:
   %v6 = icmp eq i64 %v4, %v5
   br i1 %v6, label %l1, label %l2
 l1:
-  %v7 = call i64 @kex_div(i64 %p0, i64 5, ptr @bytes.154, i64 19)
+  %v7 = call i64 @kex_div(i64 %p0, i64 5, ptr @bytes(c"failures.kex:2:71: "), i64 19)
   %v8 = load i64, ptr @constant(Ok)
   %v9 = call i64 @kex_tagged(i64 2)
   call void @kex_set_part(i64 %v9, i64 0, i64 %v8)

@@ -4,26 +4,26 @@ function kex_numbers_main$0() {
     {
       const _ir_T$1 = new kex.Cons(3, new kex.Cons(4, kex.nil));
       let _ir_S$2;
-      const outer_site_0$3 = kex.value_enter("numbers.kex:18:15");
-      const placed_0$4 = kex_numbers_each_List__block0$5(_ir_T$1);
-      _ir_S$2 = kex.value_leave(outer_site_0$3, placed_0$4);
+      const outer_site_$3 = kex.value_enter("numbers.kex:18:15");
+      const placed_$4 = kex_numbers_each_List__block0$5(_ir_T$1);
+      _ir_S$2 = kex.value_leave(outer_site_$3, placed_$4);
       const t$6 = new kex.Float(1);
       const t$7 = new kex.Float(2);
       const _ir_T$8 = new kex.Cons(t$6, new kex.Cons(t$7, kex.nil));
       let _ir_S$9;
-      const outer_site_1$10 = kex.value_enter("numbers.kex:19:19");
-      const placed_1$11 = kex_numbers_each_List__block1$12(_ir_T$8);
-      _ir_S$9 = kex.value_leave(outer_site_1$10, placed_1$11);
+      const outer_site_$10 = kex.value_enter("numbers.kex:19:19");
+      const placed_$11 = kex_numbers_each_List__block1$12(_ir_T$8);
+      _ir_S$9 = kex.value_leave(outer_site_$10, placed_$11);
       const _ir_T$13 = new kex.Cons(5, new kex.Cons(11, kex.nil));
       let _ir_S$14;
-      const outer_site_2$15 = kex.value_enter("numbers.kex:20:16");
-      const placed_2$16 = kex_numbers_each_List__block2$17(_ir_T$13);
-      _ir_S$14 = kex.value_leave(outer_site_2$15, placed_2$16);
+      const outer_site_$15 = kex.value_enter("numbers.kex:20:16");
+      const placed_$16 = kex_numbers_each_List__block2$17(_ir_T$13);
+      _ir_S$14 = kex.value_leave(outer_site_$15, placed_$16);
       const _ir_T$18 = new kex.Cons(-3, new kex.Cons(0, new kex.Cons(3, kex.nil)));
       let _ir_T$19;
-      const outer_site_3$20 = kex.value_enter("numbers.kex:21:30");
-      const placed_3$21 = kex_numbers_map_List__block3$22(_ir_T$18);
-      _ir_T$19 = kex.value_leave(outer_site_3$20, placed_3$21);
+      const outer_site_$20 = kex.value_enter("numbers.kex:21:30");
+      const placed_$21 = kex_numbers_map_List__block3$22(_ir_T$18);
+      _ir_T$19 = kex.value_leave(outer_site_$20, placed_$21);
       let _ir_T$23;
       const block$24 = (arg0$25) => {
         return kex.prelude_showValue(arg0$25);
@@ -31,9 +31,9 @@ function kex_numbers_main$0() {
       _ir_T$23 = block$24;
       const _ir_T$26 = [_ir_T$23];
       let _ir_R$27;
-      const outer_site_4$28 = kex.value_enter("numbers.kex:21:15");
-      const placed_4$29 = Kex_IO_printLine$30(_ir_T$19, _ir_T$26, kex.emptyMap);
-      _ir_R$27 = kex.value_leave(outer_site_4$28, placed_4$29);
+      const outer_site_$28 = kex.value_enter("numbers.kex:21:15");
+      const placed_$29 = Kex_IO_printLine$30(_ir_T$19, _ir_T$26, kex.emptyMap);
+      _ir_R$27 = kex.value_leave(outer_site_$28, placed_$29);
       const _ir_Sum$31 = kex.test_maybe_print_summary();
       return _ir_R$27;
     }
@@ -59,9 +59,9 @@ function kex_numbers_each_List__block0$0(p0) {
           _ir_T_ir_B$3 = block$4;
           const _ir_T_ir_B$6 = [_ir_T_ir_B$3];
           let _ir_S$7;
-          const outer_site_5$8 = kex.value_enter("numbers.kex:18:33");
-          const placed_5$9 = Kex_IO_printLine$10(_ir_T_ir_B$2, _ir_T_ir_B$6, kex.emptyMap);
-          _ir_S$7 = kex.value_leave(outer_site_5$8, placed_5$9);
+          const outer_site_$8 = kex.value_enter("numbers.kex:18:33");
+          const placed_$9 = Kex_IO_printLine$10(_ir_T_ir_B$2, _ir_T_ir_B$6, kex.emptyMap);
+          _ir_S$7 = kex.value_leave(outer_site_$8, placed_$9);
           p0 = a0.tail;
           continue self;
         }
@@ -90,10 +90,10 @@ function kex_numbers_each_List__block1$0(p0) {
           _ir_T_ir_B$4 = block$5;
           const _ir_T_ir_B$7 = [_ir_T_ir_B$4];
           let _ir_S$8;
-          const outer_site_6$9 = kex.value_enter("numbers.kex:19:37");
+          const outer_site_$9 = kex.value_enter("numbers.kex:19:37");
           const t$10 = new kex.Float(_ir_T_ir_B$2);
-          const placed_6$11 = Kex_IO_printLine$12(t$10, _ir_T_ir_B$7, kex.emptyMap);
-          _ir_S$8 = kex.value_leave(outer_site_6$9, placed_6$11);
+          const placed_$11 = Kex_IO_printLine$12(t$10, _ir_T_ir_B$7, kex.emptyMap);
+          _ir_S$8 = kex.value_leave(outer_site_$9, placed_$11);
           p0 = a0.tail;
           continue self;
         }
@@ -133,9 +133,9 @@ function kex_numbers_each_List__block2$0(p0) {
           _ir_T_ir_B$4 = block$5;
           const _ir_T_ir_B$7 = [_ir_T_ir_B$4];
           let _ir_S$8;
-          const outer_site_7$9 = kex.value_enter("numbers.kex:20:34");
-          const placed_7$10 = Kex_IO_printLine$11(_ir_T_ir_B$1, _ir_T_ir_B$7, kex.emptyMap);
-          _ir_S$8 = kex.value_leave(outer_site_7$9, placed_7$10);
+          const outer_site_$9 = kex.value_enter("numbers.kex:20:34");
+          const placed_$10 = Kex_IO_printLine$11(_ir_T_ir_B$1, _ir_T_ir_B$7, kex.emptyMap);
+          _ir_S$8 = kex.value_leave(outer_site_$9, placed_$10);
           p0 = a0.tail;
           continue self;
         }

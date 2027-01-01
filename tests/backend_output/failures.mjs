@@ -4,9 +4,9 @@ function kex_failures_main$0() {
     {
       const _ir_T$1 = new kex.Cons(4, new kex.Cons(6, kex.nil));
       let _ir_T$2;
-      const outer_site_0$3 = kex.value_enter("failures.kex:17:26");
-      const placed_0$4 = kex_failures_map_List__block0$5(_ir_T$1);
-      _ir_T$2 = kex.value_leave(outer_site_0$3, placed_0$4);
+      const outer_site_$3 = kex.value_enter("failures.kex:17:26");
+      const placed_$4 = kex_failures_map_List__block0$5(_ir_T$1);
+      _ir_T$2 = kex.value_leave(outer_site_$3, placed_$4);
       let _ir_T$6;
       const block$7 = (arg0$8) => {
         return kex.prelude_showValue(arg0$8);
@@ -14,14 +14,14 @@ function kex_failures_main$0() {
       _ir_T$6 = block$7;
       const _ir_T$9 = [_ir_T$6];
       let _ir_S$10;
-      const outer_site_1$11 = kex.value_enter("failures.kex:17:15");
-      const placed_1$12 = Kex_IO_printLine$13(_ir_T$2, _ir_T$9, kex.emptyMap);
-      _ir_S$10 = kex.value_leave(outer_site_1$11, placed_1$12);
+      const outer_site_$11 = kex.value_enter("failures.kex:17:15");
+      const placed_$12 = Kex_IO_printLine$13(_ir_T$2, _ir_T$9, kex.emptyMap);
+      _ir_S$10 = kex.value_leave(outer_site_$11, placed_$12);
       const _ir_T$14 = new kex.Cons(4, new kex.Cons(6, kex.nil));
       let _ir_T$15;
-      const outer_site_2$16 = kex.value_enter("failures.kex:18:26");
-      const placed_2$17 = kex_failures_map_List__block1$18(_ir_T$14);
-      _ir_T$15 = kex.value_leave(outer_site_2$16, placed_2$17);
+      const outer_site_$16 = kex.value_enter("failures.kex:18:26");
+      const placed_$17 = kex_failures_map_List__block1$18(_ir_T$14);
+      _ir_T$15 = kex.value_leave(outer_site_$16, placed_$17);
       let _ir_T$19;
       const block$20 = (arg0$21) => {
         return kex.prelude_showValue(arg0$21);
@@ -29,9 +29,9 @@ function kex_failures_main$0() {
       _ir_T$19 = block$20;
       const _ir_T$22 = [_ir_T$19];
       let _ir_R$23;
-      const outer_site_3$24 = kex.value_enter("failures.kex:18:15");
-      const placed_3$25 = Kex_IO_printLine$13(_ir_T$15, _ir_T$22, kex.emptyMap);
-      _ir_R$23 = kex.value_leave(outer_site_3$24, placed_3$25);
+      const outer_site_$24 = kex.value_enter("failures.kex:18:15");
+      const placed_$25 = Kex_IO_printLine$13(_ir_T$15, _ir_T$22, kex.emptyMap);
+      _ir_R$23 = kex.value_leave(outer_site_$24, placed_$25);
       const _ir_Sum$26 = kex.test_maybe_print_summary();
       return _ir_R$23;
     }

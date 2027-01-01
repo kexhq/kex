@@ -271,7 +271,7 @@ entry:
   %v2 = fcmp one double %v1, 0x7FF0000000000000
   br i1 %v2, label %l0, label %l1
 l1:
-  call void @kex_float_failed(i64 0, double %p0, double %p1, ptr @bytes.185, i64 18)
+  call void @kex_float_failed(i64 0, double %p0, double %p1, ptr @bytes(c"numbers.kex:4:49: "), i64 18)
   unreachable
 l0:
   %v3 = fdiv double %v0, 0x4000000000000000
@@ -279,7 +279,7 @@ l0:
   %v5 = fcmp one double %v4, 0x7FF0000000000000
   br i1 %v5, label %l2, label %l3
 l3:
-  call void @kex_float_failed(i64 3, double %v0, double 0x4000000000000000, ptr @bytes.191, i64 18)
+  call void @kex_float_failed(i64 3, double %v0, double 0x4000000000000000, ptr @bytes(c"numbers.kex:4:54: "), i64 18)
   unreachable
 l2:
   ret double %v3
