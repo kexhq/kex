@@ -17,10 +17,14 @@
 #include <fstream>
 #include <unistd.h>
 #include <vector>
-#ifdef __linux__
+#include <csignal>
 #include <poll.h>
-#include <pty.h>
+#include <sys/stat.h>
 #include <sys/wait.h>
+#ifdef __linux__
+#include <pty.h>
+#else
+#include <util.h>
 #endif
 
 using namespace test;
@@ -221,6 +225,54 @@ auto runBeamFile(const std::string& source, const std::string& argument, bool no
     }
     std::remove(sourcePath);
     return stripAnsi(result);
+}
+
+// The REPL on a terminal in `directory`, with `flag` when there is one: each
+// of `steps` is keys typed, and what the terminal must show for them before the
+// next. The text of the first that is not shown within half a minute, or ""
+// when all are.
+auto unansweredKeys(
+    const std::string& directory,
+    const char* flag,
+    const std::vector<std::pair<std::string, std::string>>& steps) -> std::string {
+    int master = -1;
+    const pid_t pid = forkpty(&master, nullptr, nullptr, nullptr);
+    if (pid == 0) {
+        setenv("TERM", "xterm", 1);
+        if (chdir(directory.c_str()) == 0) {
+            execl(KEX_BINARY_PATH, "kex", "--no-colors", flag, static_cast<char*>(nullptr));
+        }
+        _exit(127);
+    }
+    std::string missing;
+    for (const auto& [keys, expected] : steps) {
+        (void)!write(master, keys.data(), keys.size());
+        std::string output;
+        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(30);
+        while (stripAnsi(output).find(expected) == std::string::npos) {
+            pollfd ready{master, POLLIN, 0};
+            std::array<char, 4096> buf;
+            ssize_t n = 0;
+            if (poll(&ready, 1, 100) > 0) {
+                n = read(master, buf.data(), buf.size());
+                if (n > 0) {
+                    output.append(buf.data(), static_cast<size_t>(n));
+                    std::erase(output, '\a'); // readline rings before it completes
+                }
+            }
+            if (n < 0 || std::chrono::steady_clock::now() > deadline) {
+                missing = expected + " in: " + stripAnsi(output);
+                break;
+            }
+        }
+        if (!missing.empty()) {
+            break;
+        }
+    }
+    kill(pid, SIGKILL);
+    close(master);
+    waitpid(pid, nullptr, 0);
+    return missing;
 }
 
 #ifdef __linux__
@@ -2621,6 +2673,78 @@ int main() {
             assertTrue(
                 out.find("=> true : Bool") != std::string::npos,
                 "the project module's DateTime call did not run: " + out);
+        });
+
+        // `Date` and `FS` name types of their own (`Weekday`, `Permission`)
+        // that no module declares. Each was looked for in every file below the
+        // source roots, so `Date.now` took ten seconds in a home directory. The
+        // misplaced files are what such a search finds.
+        it("looks for no name of the standard library's own in the project", [kex]() {
+            const auto root = std::filesystem::temp_directory_path() /
+                              ("kex_repl_stdlib_walk_" + std::to_string(::getpid()));
+            std::filesystem::create_directories(root / "lib");
+            std::ofstream(root / "lib" / "first.kex") << "module Weekday.Weekday\n";
+            std::ofstream(root / "lib" / "second.kex") << "module Permission.Permission\n";
+            const auto run = [&](const std::string& input) {
+                return runCommand(
+                    "cd " + root.string() + " && echo '" + input + "' | " + kex + " 2>&1");
+            };
+            const auto date = run("Date.now");
+            const auto dateTime = run("DateTime.now");
+            const auto file = run("FS.File.exists?(\"lib/first.kex\")");
+            std::filesystem::remove_all(root);
+            assertTrue(date.find(": Date.Date") != std::string::npos, "Date.now: " + date);
+            assertTrue(
+                dateTime.find(": DateTime.DateTime") != std::string::npos,
+                "DateTime.now: " + dateTime);
+            assertTrue(file.find("=> true : Bool") != std::string::npos, "File: " + file);
+        });
+
+        // With no lib/ or src/ the working directory is the root: a module the
+        // REPL does not know is unknown, without a search through all of it. In
+        // a project the search still names the misplaced file.
+        it("searches a project, and no bare directory, for a misplaced module", [kex]() {
+            const auto root = std::filesystem::temp_directory_path() /
+                              ("kex_repl_misplaced_" + std::to_string(::getpid()));
+            std::filesystem::create_directories(root / "bare");
+            std::filesystem::create_directories(root / "project" / "lib");
+            std::ofstream(root / "bare" / "other.kex") << "module Misplaced\n";
+            std::ofstream(root / "project" / "lib" / "other.kex") << "module Misplaced\n";
+            for (const auto* flags : {"", " -i"}) {
+                const auto run = [&](const std::string& directory) {
+                    return runCommand(
+                        "cd " + (root / directory).string() + " && echo 'Misplaced.go' | " + kex +
+                        flags + " 2>&1");
+                };
+                const auto bare = run("bare");
+                const auto project = run("project");
+                assertTrue(bare.find("unknown module `Misplaced`") != std::string::npos, bare);
+                assertTrue(project.find("[KEXEM-0011]") != std::string::npos, project);
+            }
+            std::filesystem::remove_all(root);
+        });
+
+        // Opening a named pipe nothing writes to never returns, so a Tab that
+        // waits for the files below the working directory is never answered: not
+        // for the modules it offers, nor to check the receiver.
+        it("answers Tab without reading the files below the working directory", []() {
+            const auto root = std::filesystem::temp_directory_path() /
+                              ("kex_repl_tab_" + std::to_string(::getpid()));
+            std::filesystem::create_directories(root);
+            assertEqual(mkfifo((root / "endless.kex").c_str(), 0600), 0);
+            const std::string clear = "\x15";
+            std::string missing;
+            for (const char* flag : {static_cast<const char*>(nullptr), "-i"}) {
+                missing += unansweredKeys(
+                    root.string(), flag,
+                    {{"", "> "},
+                     {"\"a\".upp\t", "upperCase"},
+                     {clear + "Date.now.yea\t", "Date.now.year"},
+                     {clear + "DateTime.now.offs\t", "DateTime.now.offset"},
+                     {clear + "Nope.fo\t" + clear + "\"b\".upp\t", "\"b\".upperCase"}});
+            }
+            std::filesystem::remove_all(root);
+            assertTrue(missing.empty(), "not shown: " + missing);
         });
 
         // Names outside ASCII: the BEAM REPL found a binding's name with an
