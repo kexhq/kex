@@ -50,6 +50,7 @@ const std::map<std::string, std::string> kWalkerOnly = {
 const std::map<std::string, std::string> kBeamOnly = {
     // Helpers of the runtime itself, called by other runtime modules or by
     // compiled code, never from Kex source.
+    {"binary.slice", "compiled Binary.slice: its drop and take as one call"},
     {"evaluator.answer_atoms", "runtime helper: the atoms an answer may always hold"},
     {"feed.of_device", "runtime helper: a Feed over an Erlang IO device"},
     {"feed.of_handle", "runtime helper: a Feed over a file handle"},

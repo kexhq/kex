@@ -14,7 +14,7 @@
 //   spec-base,load-dependencies,run-cache,
 //   unit(unit-cache,assemble,check,lower,load-order,companion-forwards,
 //        receiver-forwards,link-inlinable,module(clause-tests,simplify),record-inlinable,
-//        module(specialize-blocks,simplify,fuse-lists,bool-conditions,tail-returns,guards,upgrade-points,hoist-arith-checks,verify),
+//        module(specialize-blocks,simplify,fuse-lists,fuse-bytes,unpack-state,bool-conditions,tail-returns,guards,upgrade-points,hoist-arith-checks,verify),
 //        emit-core,
 //        describe,store-unit,return-items),
 //   merge-dependencies

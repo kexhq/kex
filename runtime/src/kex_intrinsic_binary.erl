@@ -1,6 +1,6 @@
 %% Kex.Intrinsic.Binary — primitives over the opaque {'Binary', Bin} value.
 -module(kex_intrinsic_binary).
--export([fromBytes/1, bytes/1, length/1, at/2, take/2, drop/2, concat/2,
+-export([fromBytes/1, bytes/1, length/1, at/2, take/2, drop/2, slice/3, concat/2,
          hex/1, fromHex/1, base64/1, fromBase64/1, render/1]).
 
 fromBytes(Values) -> {'Binary', list_to_binary(Values)}.
@@ -16,6 +16,12 @@ drop({'Binary', Bin}, N) when N =< 0 -> {'Binary', Bin};
 drop({'Binary', Bin}, N) ->
     Size = min(N, byte_size(Bin)),
     {'Binary', binary:part(Bin, Size, byte_size(Bin) - Size)}.
+%% `take(drop(Binary, From), Length)` as one: the compiler's `fuse-bytes` pass
+%% calls it.
+slice({'Binary', Bin}, From, Length) ->
+    Size = byte_size(Bin),
+    Start = min(max(From, 0), Size),
+    {'Binary', binary:part(Bin, Start, max(0, min(Length, Size - Start)))}.
 concat({'Binary', A}, {'Binary', B}) -> {'Binary', iolist_to_binary([A, B])}.
 hex({'Binary', Bin}) -> string:lowercase(binary:encode_hex(Bin)).
 fromHex(Text) when is_binary(Text), byte_size(Text) rem 2 =:= 0 ->
