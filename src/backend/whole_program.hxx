@@ -58,7 +58,9 @@ class Backend;
 
 // The intrinsics a runtime's source says it defines: a line
 // `// intrinsic range.bounds/1` above each.
-auto intrinsicsIn(std::string_view runtimeSource) -> std::set<std::string>;
+// Another `marker` says something else of an intrinsic.
+auto intrinsicsIn(std::string_view runtimeSource, const std::string& marker = "intrinsic")
+    -> std::set<std::string>;
 
 // `range.supported?` as part of an identifier of the runtime's language.
 auto intrinsicIdentifier(const std::string& name) -> std::string;

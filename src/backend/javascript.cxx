@@ -5,6 +5,7 @@
 #include "../common/utf8.hxx"
 #include "../ir/walk.hxx"
 #include "generated_runtimes.hxx"
+#include "waiting.hxx"
 
 #include <cstdio>
 #include <functional>
@@ -60,18 +61,28 @@ auto bareFloat(const std::string& text) -> std::string {
 
 class Emitter {
 public:
-    explicit Emitter(const WholeProgram& program) {
+    explicit Emitter(const WholeProgram& program) : m_waiting(program, waitingIntrinsics()) {
         for (const auto& function : program.functions) {
-            m_functions.emplace(key(function.name, function.arity), fresh(function.name));
+            const auto name = key(function.name, function.arity);
+            for (const bool waiting : {false, true}) {
+                if (m_waiting.uses(name, waiting)) {
+                    m_functions.emplace(std::pair{name, waiting}, fresh(function.name));
+                }
+            }
         }
         for (const auto& function : program.functions) {
-            emitFunction(function);
+            for (const bool waiting : {false, true}) {
+                if (m_waiting.uses(key(function.name, function.arity), waiting)) {
+                    m_inWaiting = waiting;
+                    emitFunction(function);
+                }
+            }
         }
         m_out += "\n" + shapes(program);
         if (program.allowsMocks) {
             m_out += "kex.allowMocks();\n";
         }
-        m_out += "kex.start(" + m_functions.at(key(program.main, program.mainArity)) + ");\n";
+        m_out += "kex.start(" + anyVersion(key(program.main, program.mainArity)) + ");\n";
     }
 
     auto text() const -> std::string {
@@ -118,7 +129,14 @@ private:
                 fields = "[" + joined(names) + "]";
             }
             const auto own = [&](const std::string& name, int arity) {
-                return name.empty() ? "null" : m_functions.at(this->key(name, arity));
+                if (name.empty()) {
+                    return std::string("null");
+                }
+                const auto found = m_functions.find({this->key(name, arity), false});
+                if (found == m_functions.end()) {
+                    unsupported("a `showValue` or `compare` that waits", kTarget);
+                }
+                return found->second;
             };
             out += "  [" +
                    joined(
@@ -128,6 +146,19 @@ private:
                    "],\n";
         }
         return out + "]);\n";
+    }
+
+    static auto waitingIntrinsics() -> const WaitingIntrinsics& {
+        static const WaitingIntrinsics found{
+            intrinsicsIn(kJavaScriptRuntime, "waits"), intrinsicsIn(kJavaScriptRuntime, "blocks"),
+            intrinsicsIn(kJavaScriptRuntime, "keeps")};
+        return found;
+    }
+
+    // The function, in the version that waits where it has no other.
+    auto anyVersion(const std::string& name) const -> std::string {
+        const auto plain = m_functions.find({name, false});
+        return plain == m_functions.end() ? m_functions.at({name, true}) : plain->second;
     }
 
     static auto key(const std::string& name, int arity) -> std::string {
@@ -239,7 +270,8 @@ private:
         std::swap(before, m_out);
         m_depth = 0;
         m_out += "\n// " + m_self + "\n";
-        m_out += "function " + m_functions.at(m_self) + "(" + joined(m_loops ? params : subjects) +
+        m_out += (m_inWaiting ? "function* " : "function ") +
+                 m_functions.at({m_self, m_inWaiting}) + "(" + joined(m_loops ? params : subjects) +
                  ") {\n";
         if (m_loops) {
             m_out += "  self: for (;;) {\n";
@@ -479,17 +511,32 @@ private:
         if (localOf(n)) {
             return std::nullopt;
         }
-        if (n.module.empty() && !m_functions.contains(key(n.name, n.arity))) {
+        const bool waits = m_waiting.waits(&n, m_inWaiting);
+        const auto function = m_functions.find({key(n.name, n.arity), waits});
+        if (n.module.empty() && function == m_functions.end()) {
             unsupportedCall(kTarget);
         }
-        const auto name = n.module == kIntrinsic ? "kex." + intrinsicIdentifier(n.name)
-                                                 : m_functions.at(key(n.name, n.arity));
-        return name + "(" + joined(values(n.args)) + ")";
+        const auto name =
+            n.module == kIntrinsic ? "kex." + intrinsicIdentifier(n.name) : function->second;
+        return whereItWaits(
+            waits, name + (waits && isGivenBlocks(n) ? "$waiting" : "") + "(" +
+                       joined(values(n.args)) + ")");
+    }
+    // An intrinsic with another version for blocks that wait.
+    static auto isGivenBlocks(const ir::Call& n) -> bool {
+        const auto& blocks = waitingIntrinsics().blocks;
+        return n.module == kIntrinsic &&
+               (blocks.contains(n.name) || blocks.contains(key(n.name, n.arity)));
+    }
+    static auto whereItWaits(bool waits, const std::string& call) -> std::string {
+        return waits ? "(yield* " + call + ")" : call;
     }
     auto simple(const ir::CallIndirect& n) -> std::string {
         auto args = values(n.args);
         args.insert(args.begin(), value(n.callee));
-        return "kex.apply(" + joined(args) + ")";
+        const bool waits = m_waiting.waits(&n, m_inWaiting);
+        return whereItWaits(
+            waits, (waits ? "kex.apply$waiting(" : "kex.apply(") + joined(args) + ")");
     }
     auto simple(const ir::Construct& n) -> std::string {
         return n.args.empty()
@@ -611,9 +658,8 @@ private:
                 return "kex.isTagged(" + tested + ", " + quoted(shape.tag) + ", " +
                        std::to_string(shape.fields) + ")";
             }
-            // No program has such a value yet.
-            case Op::IsProcess:
-            case Op::IsReference: (void)value(n.args[0]); return "false";
+            case Op::IsProcess: return "kex.isProcess(" + value(n.args[0]) + ")";
+            case Op::IsReference: return "kex.isReference(" + value(n.args[0]) + ")";
         }
         return std::nullopt;
     }
@@ -723,7 +769,7 @@ private:
         }
         // A call in a `trying` is over before that is.
         if (into.kind != Into::Return || m_inLambda || m_inTry || !n.module.empty() ||
-            key(n.name, n.arity) != m_self) {
+            key(n.name, n.arity) != m_self || m_waiting.waits(&n, m_inWaiting) != m_inWaiting) {
             deliver(*simple(n), into);
             return;
         }
@@ -842,9 +888,11 @@ private:
         }
         const bool outer = std::exchange(m_inLambda, true);
         const bool outerTry = std::exchange(m_inTry, false);
-        block("const " + name + " = (" + joined(params) + ") =>", [&] {
-            emit(n.body, {Into::Return, {}});
-        });
+        const bool waits = m_waiting.waits(&n, m_inWaiting);
+        block(
+            "const " + name + " = " + (waits ? "function* " : "") + "(" + joined(params) + ")" +
+                (waits ? "" : " =>"),
+            [&] { emit(n.body, {Into::Return, {}}); });
         m_inLambda = outer;
         m_inTry = outerTry;
         m_locals = outerLocals;
@@ -877,7 +925,11 @@ private:
         }
     }
 
-    std::unordered_map<std::string, std::string> m_functions;
+    Waiting m_waiting;
+    // Each version's name.
+    std::map<std::pair<std::string, bool>, std::string> m_functions;
+    // Whether it writes the version of a function that may wait.
+    bool m_inWaiting = false;
     Names<std::string> m_names;
     std::vector<Local*> m_locals;
     std::string m_out;

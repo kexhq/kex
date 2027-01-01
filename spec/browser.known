@@ -1,6 +1,5 @@
 # Programs the browser backend cannot run yet, or that print something else there
 # (tools/spec-backend.sh), and for a refused one the first function it lacks.
-examples/brew.kex	refused: task.awaitAll/1
 examples/capabilities.kex	refused: file.read/1
 examples/elm_todo.kex	refused: filehandle.readLine/1
 examples/file_modes.kex	refused: file.open/2
@@ -10,15 +9,10 @@ examples/json_stdlib.kex	refused: json.decode/1
 examples/json_stdlib.spec.kex	refused: json.decode/1
 examples/mlp_xor.kex	refused: bits.and/2
 examples/net_values.kex	refused: nethttp.addHeader/3
-examples/proc_link.kex	refused: process.expect/1
-examples/proc_ping.kex	refused: process.expect/1
-examples/proc_supervisor.kex	refused: process.expect/1
-examples/proc_task.kex	refused: process.await/2
-examples/processes.kex	refused: process.await/2
+examples/proc_link.kex	differs
+examples/proc_supervisor.kex	refused: supervisor.start/2
+examples/processes.kex	refused: supervisor.start/2
 examples/read_package.kex	refused: file.read/1
-examples/serving_rate_limiter.kex	refused: process.self/0
-examples/serving_shared_document.kex	refused: process.self/0
-examples/shopping_list.kex	refused: process.self/0
 examples/socket_mocks.kex	refused: net.port/1
 examples/tiny_lisp.kex	refused: io.prompt/2
 examples/toc.kex	refused: file.read/1
@@ -26,7 +20,6 @@ examples/wc.kex	refused: file.exists?/1
 examples/wc.spec.kex	refused: file.exists?/1
 spec/any_to_bool.kex	refused: json.decode/1
 spec/arity_dispatch.kex	refused: list.sort/2
-spec/assign_as_expression.kex	refused: process.expect/1
 spec/ast_located.kex	refused: ast.parse/1
 spec/ast_reference_text_all_types.kex	refused: ast.parseType/1
 spec/atom_module.kex	refused: atom.from/1
@@ -36,30 +29,22 @@ spec/binary.spec.kex	refused: digest.sha256/1
 spec/binary_io.spec.kex	refused: directory.temporary/0
 spec/bits.spec.kex	refused: bits.and/2
 spec/bits_literal_positions.kex	refused: bits.and/2
-spec/block_scope_shadowing.kex	refused: process.expect/1
-spec/call_form_slot.kex	refused: process.self/0
 spec/call_form_supports.kex	refused: module.describe/2
-spec/capabilities.kex	refused: process.expect/1
 spec/capability_io.kex	refused: filehandle.readChar/1
 spec/capability_mock_files.spec.kex	refused: file.exists?/1
 spec/capability_stdlib_fs.kex	refused: file.exists?/1
-spec/capability_time_clock.spec.kex	refused: process.expect/1
 spec/comparable_natural_sort.kex	refused: list.sort/2
 spec/comparable_sort_stability.kex	refused: list.sort/2
-spec/constant_in_loop_receive.kex	refused: process.expect/1
-spec/constant_in_pattern.kex	refused: process.expect/1
 spec/constructor_pattern_qualified.kex	refused: file.read/1
 spec/digest_sha256_binary_hex.kex	refused: digest.sha256/1
 spec/display_other_module_types.kex	refused: json.decode/1
 spec/distinct_type_reflection.kex	refused: type.construct/2
 spec/distinct_type_reflection_beam.kex	refused: type.construct/2
 spec/error_math_sqrt_negative.kex	refused: number.sqrt/1
-spec/error_spawn_crash.kex	refused: process.expect/1
 spec/errorable_stdlib_errors.kex	refused: ast.parse/1
 spec/evaluator_both_backends.kex	refused: evaluator.run/1
 spec/evaluator_embed.kex	refused: evaluator.run/2
 spec/evaluator_file_digest.kex	refused: evaluator.run/1
-spec/feed_owner.kex	refused: process.await/2
 spec/feeds_of_files.kex	refused: file.delete/1
 spec/file_feed_ends.kex	refused: file.delete/1
 spec/file_open_block.spec.kex	refused: file.open/2
@@ -73,11 +58,9 @@ spec/fs_error_reasons.kex	refused: directory.create/1
 spec/fs_file_info.spec.kex	refused: directory.create/1
 spec/fs_receiver_no_shadow.kex	refused: file.read/1
 spec/fs_temporary_directory.spec.kex	refused: directory.directory?/1
-spec/if_let_elif.kex	refused: process.self/0
 spec/imported_constructor_type.kex	refused: type.constructorsOf/1
 spec/imported_constructor_type_beam.kex	refused: type.constructorsOf/1
 spec/inspect_literals.kex	refused: atom.from/1
-spec/inspect_opaque_runtime_values.kex	refused: process.self/0
 spec/io_ops.kex	refused: file.append/2
 spec/io_process_parity.spec.kex	refused: directory.current/0
 spec/json_error_parity.kex	refused: json.decode/1
@@ -89,7 +72,6 @@ spec/kex_hash.kex	refused: kex.hash/1
 spec/kex_version.kex	refused: kex.version/0
 spec/kex_version_order.kex	refused: kex.version/0
 spec/list_sort_ordering.kex	refused: list.sort/2
-spec/make_clauses_match_receiver.kex	refused: process.delivery/2
 spec/make_defaults_foreign_receiver_beam.kex	refused: uri.parse/1
 spec/make_list_overload_beside_prelude.kex	refused: list.product/1
 spec/make_type_functions_across_modules.kex	refused: code.ensure_loaded/1
@@ -97,7 +79,6 @@ spec/match_guard_type_order.kex	refused: lists.all/2
 spec/match_same_everywhere.kex	refused: range.first/1
 spec/mock_file_handle_identity.spec.kex	refused: file.open/2
 spec/mock_gate.kex	refused: file.exists?/1
-spec/mock_io_spawn.spec.kex	refused: process.expect/1
 spec/mock_map_and_callback.spec.kex	refused: file.exists?/1
 spec/mock_net_substitution.kex	refused: net.port/1
 spec/mock_scoped_to_test.spec.kex	refused: file.read/1
@@ -115,13 +96,9 @@ spec/net_using_constructor_module.kex	refused: net.port/1
 spec/net_websocket_beam.kex	refused: netwebsocket.connect/2
 spec/node_local.kex	refused: node.alive?/0
 spec/opt_in_module_qualified_without_using.kex	refused: bits.and/2
-spec/process_register_typed.kex	refused: process.expect/1
 spec/process_run_timeout.kex	refused: process.run/3
-spec/process_shared.kex	refused: process.await/2
-spec/process_spawn_receive.kex	refused: process.expect/1
 spec/process_stream_inherits.kex	refused: process.stream/2
 spec/process_streams.kex	refused: process.run/2
-spec/process_task.kex	refused: process.await/2
 spec/random_invalid_descending.kex	refused: bits.and/2
 spec/random_invalid_float_descending.kex	refused: bits.and/2
 spec/random_invalid_probability.kex	refused: bits.and/2
@@ -135,8 +112,6 @@ spec/range_pattern_membership.kex	refused: range.first/1
 spec/readable_read_char.kex	refused: directory.current/0
 spec/readable_read_errors.kex	refused: directory.current/0
 spec/readable_writable_traits.spec.kex	refused: file.open/2
-spec/receive_after_body.kex	refused: process.expect/1
-spec/receive_loop_assignment.kex	refused: process.expect/1
 spec/receiver_pattern_kinds.kex	refused: range.first/1
 spec/record_name_value_collision.kex	refused: type.construct/2
 spec/regex_global_matches.kex	differs
@@ -146,29 +121,11 @@ spec/return_guard_end_of_branch.kex	refused
 spec/return_in_block_scope.kex	refused
 spec/return_in_block_through_rescue.kex	refused
 spec/return_in_nested_block.kex	refused
-spec/serving_account.kex	refused: process.flatten_slot/1
-spec/serving_contextual_names.kex	refused: process.self/0
 spec/serving_counter.kex	refused: filehandle.reset/1
-spec/serving_fork.kex	refused: process.await/2
-spec/serving_hooks.kex	refused: process.self/0
-spec/serving_message_error.kex	refused: process.self/0
-spec/serving_message_error_constructors.kex	refused: process.self/0
-spec/serving_module_record_identity.kex	refused: process.self/0
-spec/serving_registry.kex	refused: process.self/0
-spec/serving_sender_printed.kex	refused: process.reply/2
-spec/serving_server_functions.kex	refused: process.self/0
-spec/serving_slot_name_collision.kex	refused: process.self/0
-spec/serving_slot_through_unimported_module.kex	refused: process.self/0
-spec/serving_tally.kex	refused: process.self/0
-spec/serving_timers.spec.kex	refused: process.deliver/1
-spec/serving_watches.kex	refused: process.expect/1
-spec/serving_within_infinity.kex	refused: process.self/0
-spec/serving_zero_arg_slot_name_collision.kex	refused: process.self/0
+spec/serving_registry.kex	refused: process.serverOf/2
 spec/shared_constructor_name_display.kex	refused: digest.fileSha256/1
 spec/short_name_after_using.kex	refused: file.read/1
 spec/sized_integer_truncate.kex	refused: bits.and/2
-spec/slot_tail_patterns.kex	refused: process.self/0
-spec/spawn_copies_vars.kex	refused: process.expect/1
 spec/stdlib_block_specialization.kex	refused
 spec/string_bytes_tuple_items.kex	refused: string.fromBytes/1
 spec/string_codepoint_parity.kex	refused: string.graphemeCount/1
@@ -177,11 +134,8 @@ spec/string_to_existing_atom.kex	refused: atom.from/1
 spec/system_os.spec.kex	refused: system.bitWidth/0
 spec/tail_call_of_function_value.kex	refused: number.sqrt/1
 spec/tail_returns.kex	refused
-spec/task_await_checked.kex	refused: process.await/2
-spec/task_await_timeout.kex	refused: process.await/2
 spec/testing_dsl.spec.kex	refused: file.read/1
-spec/time_monotonic_clock.spec.kex	refused: task.sleep/1
-spec/timeout_duration_or_integer.kex	refused: process.await/2
+spec/timeout_duration_or_integer.kex	refused: process.run/3
 spec/to_known_and_unknown_types.kex	differs
 spec/trait_dispatch_generic_receiver.kex	refused: directory.current/0
 spec/traverse_sequence.kex	differs
@@ -207,11 +161,9 @@ spec/type_pattern_open_record.kex	refused: type.recordField/2
 spec/type_pattern_recursive_alias.kex	refused: lists.all/2
 spec/type_token_select.kex	refused: type.construct/2
 spec/type_token_select_beam.kex	refused: type.construct/2
-spec/types_through_blocks.kex	refused: process.await/2
 spec/ufcs_free_function_vs_unimported_receiver.kex	refused: nethttp.getHeader/2
 spec/unit_is_no_atom.kex	refused: json.encode/1
 spec/uri_net_map_overloads.kex	refused: nethttp.headers/1
 spec/uri_normalize_resolve_parity.kex	refused: uri.formParse/1
 spec/uri_rejected_input_parity.kex	refused: uri.host/1
 spec/using_nested_http_module.kex	refused: nethttp.get/1
-spec/using_prelude_module.kex	refused: process.register/2

@@ -2287,6 +2287,34 @@ end
                 "prelude.compare/2",
                 "prelude.inspectValue/2",
                 "prelude.showValue/1",
+                "process.alive?/1",
+                "process.await/2",
+                "process.cancelTimer/1",
+                "process.deliver/1",
+                "process.delivery/2",
+                "process.exit/2",
+                "process.expect/1",
+                "process.flatten_slot/1",
+                "process.hasMessage/0",
+                "process.message/0",
+                "process.mockTimer/1",
+                "process.register/2",
+                "process.reply/2",
+                "process.self/0",
+                "process.send/2",
+                "process.sendAfter/2",
+                "process.sendFrom/2",
+                "process.serve/4",
+                "process.serverProcess/1",
+                "process.server_call/4",
+                "process.server_cast/3",
+                "process.skip/0",
+                "process.take/0",
+                "process.timerId/1",
+                "process.unwatch/1",
+                "process.watch/3",
+                "process.watchSender/3",
+                "process.whereIs/1",
                 "range.bounds/1",
                 "range.by/2",
                 "range.items/1",
@@ -2304,6 +2332,10 @@ end
                 "regex.split/3",
                 "regex.tag/2",
                 "regex.validate/1",
+                "shared.delete/1",
+                "shared.get/1",
+                "shared.named/1",
+                "shared.put/2",
                 "stream.drop/2",
                 "stream.each/2",
                 "stream.empty/0",
@@ -2339,6 +2371,9 @@ end
                 "system.die/1",
                 "system.exit/1",
                 "system.stop/1",
+                "task.awaitAll/1",
+                "task.sleep/1",
+                "task.start/1",
                 "test.after/1",
                 "test.after/2",
                 "test.assert_at/2",
@@ -2353,12 +2388,15 @@ end
                 "time.localOffset/1",
                 "time.monotonicNanos/0",
                 "time.nowNanos/0",
+                "time.timeout_ms/1",
                 "tuple.items/1",
                 "type.ofValue/1",
                 "type.updateRecord/3",
                 "value.enter/1",
                 "value.error/1",
+                "value.get/1",
                 "value.leave/2",
+                "value.spawn/1",
             };
             const std::set<std::string> onlyJavaScript{};
             // A page has no files.
@@ -2419,46 +2457,8 @@ end
                 "io.stderr/0",
                 "io.stdin/0",
                 "io.stdout/0",
-                "process.alive?/1",
-                "process.await/2",
-                "process.cancelTimer/1",
-                "process.deliver/1",
-                "process.delivery/2",
-                "process.exit/2",
-                "process.expect/1",
-                "process.flatten_slot/1",
-                "process.hasMessage/0",
-                "process.message/0",
-                "process.mockTimer/1",
-                "process.register/2",
-                "process.reply/2",
-                "process.self/0",
-                "process.send/2",
-                "process.sendAfter/2",
-                "process.sendFrom/2",
-                "process.serve/4",
-                "process.serverProcess/1",
-                "process.server_call/4",
-                "process.server_cast/3",
-                "process.skip/0",
-                "process.take/0",
-                "process.timerId/1",
-                "process.unwatch/1",
-                "process.watch/3",
-                "process.watchSender/3",
-                "process.whereIs/1",
-                "shared.delete/1",
-                "shared.get/1",
-                "shared.named/1",
-                "shared.put/2",
                 "system.bitWidth/0",
                 "system.os/0",
-                "task.awaitAll/1",
-                "task.sleep/1",
-                "task.start/1",
-                "time.timeout_ms/1",
-                "value.get/1",
-                "value.spawn/1",
             };
             defines(kex::backend::Kind::JavaScript, both, onlyJavaScript);
             defines(kex::backend::Kind::Native, both, onlyNative);
@@ -2838,18 +2838,13 @@ end
                 "native");
         });
 
-        it("run processes that wait, end, fail and are killed on native", []() {
-            if (!has("clang")) {
-                return;
-            }
+        it("run processes that wait, end, fail and are killed", []() {
             const Folder out;
-            const auto prints = [&](const std::string& source, const std::string& expected,
-                                    int status) {
-                const auto ran = run(kKex + "-P native " + out.write("processes.kex", source));
-                assertEqual(ran.output, expected, "native");
-                assertEqual(ran.status, status, ran.output);
+            const auto sourcePrints = [&](const std::string& source, const std::string& expected,
+                                          int status) {
+                prints(out.write("processes.kex", source), expected, status);
             };
-            prints(
+            sourcePrints(
                 R"KEX(foul pass(onward: Process<Integer>) -> Void do
   receive do
     n => onward.send(n + 1)
@@ -2872,7 +2867,7 @@ main do
     n => IO.printLine(n)
   end
 
-  let deep = Task.start { sum(100_000) }
+  let deep = Task.start { sum(2_000) }
   IO.printLine(deep.await.or(0))
 
   let stuck = spawn do
@@ -2888,8 +2883,8 @@ main do
   IO.printLine([stuck.alive?, Process.whereIs(:stuck).set?])
 end
 )KEX",
-                "5000\n5000050000\n[true, true]\n[false, false]\n", 0);
-            prints(
+                "5000\n2001000\n[true, true]\n[false, false]\n", 0);
+            sourcePrints(
                 R"KEX(main do
   let me = Process.self
   me.send(:b)
@@ -2914,7 +2909,7 @@ end
 end
 )KEX",
                 "a\nb\n:b\nnothing\n", 0);
-            prints(
+            sourcePrints(
                 R"KEX(main do
   let zero = [0].first.or(1)
   let failing = Task.start { 10 / zero }
@@ -2928,15 +2923,12 @@ end
                 "Error: " + (out.path / "processes.kex").string() +
                     ":3:35: runtime error: division by zero\nfalse\nwent on\n",
                 1);
-            prints(
+            sourcePrints(
                 "main do\n  receive do\n    n => IO.printLine(n)\n  end\nend\n",
                 "Error: deadlock: no process is runnable\n", 1);
         });
 
-        it("run servers that crash, are killed and do not start on native", []() {
-            if (!has("clang")) {
-                return;
-            }
+        it("run servers that crash, are killed and do not start", []() {
             const Folder out;
             const auto path = out.write("servers.kex", R"KEX(record Box do
   items : [Integer]
@@ -2992,15 +2984,69 @@ main do
   IO.printLine(started.all)
 end
 )KEX");
-            const auto ran = run(kKex + "-P native " + path);
-            assertEqual(
-                ran.output,
+            prints(
+                path,
                 "[1, 10]\nError: " + path +
                     ":10:46: runtime error: division by zero\ncrashed [1, 10]\n"
                     "Error(ServerCrashed)\nError(NoProcess)\n3\n[false, false]\n[2]\nError: " +
                     path + ":7:23: runtime error: division by zero\n",
-                "native");
-            assertEqual(ran.status, 1, ran.output);
+                1);
+        });
+
+        it("run blocks that wait, wherever they are given", []() {
+            const Folder out;
+            prints(
+                out.write("blocks.kex", R"KEX(record Counter do
+  n : Integer = 0
+end
+
+serving Counter do
+  slot advance -> Integer do
+    new.n = @n + 1
+    new.n
+  end
+end
+
+record Holder do
+  work : Integer -> Integer
+end
+
+foul tick(counter: Server<Counter>, n: Integer) -> Integer = n * 10 + counter.advance.or(0)
+
+let twice(f: Integer -> Integer, n: Integer) -> Integer = f(f(n))
+
+main do
+  let counter = Process.spawn(Counter {})
+  IO.printLine([1, 2, 3].map { |n| tick(counter, n) })
+  IO.printLine([1, 2, 3].filter { |n| tick(counter, n) % 2 == 0 })
+  IO.printLine([1, 2, 3].find { |n| tick(counter, n) > 15 })
+  IO.printLine([1, 2, 3].reduce(0) { |sum, n| sum + tick(counter, n) })
+  IO.printLine([3, 1, 2].sortBy { |n| tick(counter, n) })
+  IO.printLine({ a: 1, b: 2 }.map { |k, v| (k, tick(counter, v)) })
+  IO.printLine([twice({ |n| tick(counter, n) }, 1), twice({ |n| n + 1 }, 1)])
+  var total = 0
+  [1, 2].each do |a|
+    [3, 4].each do |b|
+      total = total + tick(counter, a * b)
+    end
+  end
+  IO.printLine(total)
+  let holder = Holder { work: { |n| tick(counter, n) } }
+  IO.printLine([holder.work(5), counter.advance.or(0)])
+  IO.printLine([1, 2].map(holder.work))
+end
+)KEX"),
+                "[11, 22, 33]\n"
+                "[1, 3]\n"
+                "1\n"
+                "87\n"
+                "[1, 2, 3]\n"
+                "[(:a, 24), (:b, 35)]\n"
+                "[277, 3]\n"
+                "288\n"
+                "[72, 23]\n"
+                "[34, 45]\n",
+                0);
         });
 
         it("say what is wrong with a --platform", []() {

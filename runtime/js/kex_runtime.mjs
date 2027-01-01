@@ -230,6 +230,7 @@ export function field(value, position) {
  */
 export function apply(callee, ...args) {
   if (typeof callee !== "function") return fail("not a function");
+  if (isWaiting(callee)) return fail("this block waits for a message or a time, which it cannot do here yet");
   const takes = callee.length;
   if (takes === args.length) return callee(...args);
   if (args.length === 1 && isTuple(args[0], takes)) return callee(...args[0]);
@@ -240,6 +241,56 @@ export function apply(callee, ...args) {
   const result = callee(...args.slice(0, takes));
   return takes === 0 && typeof result !== "function" ? result : apply(result, ...args.slice(takes));
 }
+
+const WaitingBlock = Object.getPrototypeOf(function* () {}).constructor;
+
+/**
+ * Whether a function value waits for a message or a time. Such a one is a
+ * generator, as is each function that may call one: it stops where it waits, and
+ * `run` goes on with it later. What ends in `$waiting` does as the function of the
+ * name before it, for blocks that may wait.
+ */
+const isWaiting = (callee) => callee instanceof WaitingBlock;
+
+/** Calls it as it is, and waits where it does. */
+function* called(callee, ...args) {
+  const result = callee(...args);
+  return isWaiting(callee) ? yield* result : result;
+}
+
+/** `apply`, of a function value that may wait. */
+export function* apply$waiting(callee, ...args) {
+  if (typeof callee !== "function") return fail("not a function");
+  if (!isWaiting(callee)) return apply(callee, ...args);
+  const takes = callee.length;
+  if (takes === args.length) return yield* callee(...args);
+  if (args.length === 1 && isTuple(args[0], takes)) return yield* callee(...args[0]);
+  if (args.length < takes) {
+    const rest = function* (...more) { return yield* callee(...args, ...more); };
+    return Object.defineProperty(rest, "length", { value: takes - args.length });
+  }
+  const result = yield* callee(...args.slice(0, takes));
+  return takes === 0 && typeof result !== "function" ? result : yield* apply$waiting(result, ...args.slice(takes));
+}
+
+// blocks fun.threadStates/3
+export function* fun_threadStates$waiting(blocks, initial, statement) {
+  let state = initial;
+  const steps = elementsOf(blocks).map((block) => {
+    const step = function* (...args) {
+      const [value, next] = yield* called(block, ...args, state);
+      state = next;
+      return value;
+    };
+    return Object.defineProperty(step, "length", { value: block.length - 1 });
+  });
+  const value = yield* called(statement, ...steps);
+  return [value, state];
+}
+
+// blocks fun.threadState/3
+export const fun_threadState$waiting = (block, initial, statement) =>
+  fun_threadStates$waiting(listOf([block]), initial, statement);
 
 // intrinsic fun.threadStates/3
 /**
@@ -810,6 +861,12 @@ export function inspect(value) {
   }  // Of a type that says nothing of its values, which only this runtime makes, or of none.
   if (!shape?.name) {
     if (isTagged(value, "Binary", 1)) return binary_render(value);
+    if (value instanceof ProcessValue) return `#Process<${value.process.number}>`;
+    if (isTagged(value, "Reference", 1)) return `#Reference<${value.fields[0]}>`;
+    if (isTagged(value, "Sender", 1)) {
+      const [process, number] = value.fields[0];
+      return `Sender { pid: ${inspect(process)}, ref: #Reference<${number}> }`;
+    }
     return shape ? `<${shape.type}>` : unknown();
   }
   if (shape.fields === null) return `${shape.name}(${inspectAll(value.fields)})`;
@@ -1090,6 +1147,79 @@ export function list_each(list, block) {
   return voidValue;
 }
 
+/** What the block gives for each item, one after the other. */
+function* resultsOf(list, block) {
+  const results = [];
+  for (const item of elementsOf(list)) results.push(yield* apply$waiting(block, item));
+  return results;
+}
+
+/** The items the block holds for, or does not. */
+function* chosenOf(list, block, wanted) {
+  const chosen = [];
+  for (const item of elementsOf(list)) {
+    if (isTruthy(yield* apply$waiting(block, item)) === wanted) chosen.push(item);
+  }
+  return chosen;
+}
+
+/** The first item for which the block says `wanted`, in an array. */
+function* firstOf(list, block, wanted) {
+  for (let rest = asList(list); rest instanceof Cons; rest = rest.tail) {
+    if (isTruthy(yield* apply$waiting(block, rest.head)) === wanted) return [rest.head];
+  }
+  return undefined;
+}
+
+function* best$waiting(list, block, wins) {
+  const keys = yield* resultsOf(list, block);
+  let at = 0;
+  return best(list, () => keys[at++], wins);
+}
+
+// blocks list.each/2
+export function* list_each$waiting(list, block) {
+  for (let rest = asList(list); rest instanceof Cons; rest = rest.tail) yield* apply$waiting(block, rest.head);
+  return voidValue;
+}
+// blocks list.map/2
+export function* list_map$waiting(list, block) { return listOf(yield* resultsOf(list, block)); }
+// blocks list.flatMap/2
+export function* list_flatMap$waiting(list, block) {
+  return listOf((yield* resultsOf(list, block)).flatMap(elementsOf));
+}
+// blocks list.foldLeft/3
+export function* list_foldLeft$waiting(list, first, block) {
+  let value = first;
+  for (const item of elementsOf(list)) value = yield* apply$waiting(block, value, item);
+  return value;
+}
+// blocks list.filter/2
+export function* list_filter$waiting(list, block) { return listOf(yield* chosenOf(list, block, true)); }
+// blocks list.reject/2
+export function* list_reject$waiting(list, block) { return listOf(yield* chosenOf(list, block, false)); }
+// blocks list.count/2
+export function* list_count$waiting(list, block) { return (yield* chosenOf(list, block, true)).length; }
+// blocks list.partition/2
+export function* list_partition$waiting(list, block) {
+  const holding = (yield* resultsOf(list, block)).map(isTruthy);
+  const where = (wanted) => listOf(elementsOf(list).filter((_, i) => holding[i] === wanted));
+  return [where(true), where(false)];
+}
+// blocks list.find/2
+export function* list_find$waiting(list, block) {
+  const found = yield* firstOf(list, block, true);
+  return found ? just(found[0]) : atom("None");
+}
+// blocks list.any?/2
+export function* list_any_$waiting(list, block) { return (yield* firstOf(list, block, true)) !== undefined; }
+// blocks list.all?/2
+export function* list_all_$waiting(list, block) { return (yield* firstOf(list, block, false)) === undefined; }
+// blocks list.maxBy/2
+export const list_maxBy$waiting = (list, block) => best$waiting(list, block, isGreater);
+// blocks list.minBy/2
+export const list_minBy$waiting = (list, block) => best$waiting(list, block, isLess);
+
 // intrinsic list.flatten/1
 export const list_flatten = (list) => listOf(elementsOf(list).flatMap(elementsOf));
 
@@ -1142,6 +1272,16 @@ export function list_zip(list, other) {
 
 // intrinsic fun.applyItem/2
 export const fun_applyItem = apply;
+
+// blocks fun.applyItem/2
+export const fun_applyItem$waiting = apply$waiting;
+
+// blocks fun.applyIndexed/3
+export function* fun_applyIndexed$waiting(block, item, index) {
+  if (block.length === 1) return yield* called(block, item);
+  return block.length > 2 && isTuple(item, block.length - 1)
+    ? yield* called(block, ...item, index) : yield* apply$waiting(block, item, index);
+}
 
 // intrinsic fun.applyIndexed/3
 /** With an item and its index, which comes last: after the parts of a tuple where it takes them. */
@@ -1536,6 +1676,13 @@ export function io_call_field_or_fail(record, name, args, site, _context) {
   return failAt(site, `the function ${name} of a value of the type ${typeName(record)} cannot be found yet`);
 }
 
+// blocks io.call_field_or_fail/5
+export function* io_call_field_or_fail$waiting(record, name, args, site, context) {
+  const at = shapeOf(record)?.fields?.indexOf(name) ?? -1;
+  if (at >= 0 && isWaiting(record.fields[at])) return yield* apply$waiting(record.fields[at], ...elementsOf(args));
+  return io_call_field_or_fail(record, name, args, site, context);
+}
+
 // ── For any type ────────────────────────────────────────────────────────────
 //
 // Library functions that find the one for the type of their argument, and so
@@ -1697,13 +1844,19 @@ class Feed extends Tagged {
   constructor(source) {
     super("Feed", [source]);
     this.source = source;
-    this.spent = false;
+    this.maker = running;
+    this.isSpent = false;
+  }
+
+  /** It ends with the process that made it. */
+  get spent() {
+    return this.isSpent || (this.maker?.hasEnded ?? false);
   }
 
   /** @returns {Value | undefined} */
   next() {
     const element = this.spent ? undefined : this.source();
-    if (element === undefined) this.spent = true;
+    if (element === undefined) this.isSpent = true;
     return element;
   }
 }
@@ -1789,6 +1942,12 @@ export function feed_each(feed, block) {
   return voidValue;
 }
 
+// blocks feed.each/2
+export function* feed_each$waiting(feed, block) {
+  for (let element = feed.next(); element !== undefined; element = feed.next()) yield* apply$waiting(block, element);
+  return voidValue;
+}
+
 // intrinsic feed.collect/1
 export const feed_collect = (feed) => feed_take(feed, Infinity);
 
@@ -1851,6 +2010,12 @@ export const stream_filter = (stream, block) =>
 // intrinsic stream.each/2
 export function stream_each(stream, block) {
   for (let parts = stream.split(); parts; parts = parts[1].split()) apply(block, parts[0]);
+  return voidValue;
+}
+
+// blocks stream.each/2
+export function* stream_each$waiting(stream, block) {
+  for (let parts = stream.split(); parts; parts = parts[1].split()) yield* apply$waiting(block, parts[0]);
   return voidValue;
 }
 
@@ -2850,6 +3015,9 @@ export const env_entries = () => map_entries(io_env_map());
 // intrinsic env.each/1
 export const env_each = (block) => list_each(env_entries(), block);
 
+// blocks env.each/1
+export const env_each$waiting = (block) => list_each$waiting(env_entries(), block);
+
 // intrinsic io.printError/1
 export function io_printError(text) {
   say(show(text) + "\n", printError);
@@ -2903,18 +3071,26 @@ const attemptAll = (blocks) =>
 
 const testLine = (text) => write(`${"  ".repeat(tests.depth)}${text}\n`);
 
-// intrinsic test.describe/3
-export function test_describe(name, block, _where) {
+/** Begins a `describe`: its hooks, and what ends it. */
+function enterGroup(name) {
   testLine(show(name));
   tests.depth++;
   const hooks = { before: [], after: [], afterAll: [] };
   testHooks.push(hooks);
+  const leave = (failure, after) => {
+    testHooks.pop();
+    tests.depth--;
+    if (failure) throw failure;
+    if (after !== undefined) fail(after);
+  };
+  return { hooks, leave };
+}
+
+// intrinsic test.describe/3
+export function test_describe(name, block, _where) {
+  const { hooks, leave } = enterGroup(name);
   const failure = attemptGroup(block, "describe body");
-  const after = attemptAll(hooks.afterAll.reverse());
-  testHooks.pop();
-  tests.depth--;
-  if (failure) throw failure;
-  if (after !== undefined) fail(after);
+  leave(failure, attemptAll(hooks.afterAll.reverse()));
   return atom("None");
 }
 
@@ -2929,18 +3105,70 @@ function attemptGroup(block, what) {
   }
 }
 
-// intrinsic test.it/3
-export function test_it(name, block, _where) {
+/** Begins a case: what runs around it, and what ends it. */
+function enterCase(name) {
   const before = testHooks.flatMap((hooks) => hooks.before);
   const after = [...testHooks].reverse().flatMap((hooks) => [...hooks.after].reverse());
   const outerVariables = new Map(mockedVariables);
+  const leave = (...failures) => {
+    const failure = failures.find((each) => each !== undefined);
+    mockedVariables = outerVariables;
+    tests[failure === undefined ? "passed" : "failed"]++;
+    const mark = failure === undefined ? `${console_Green()}✓` : `${console_Red()}✗`;
+    testLine(`${mark}${console_Reset()} ${show(name)}${failure === undefined ? "" : `: ${failure}`}`);
+  };
+  return { before, after, leave };
+}
+
+// intrinsic test.it/3
+export function test_it(name, block, _where) {
+  const { before, after, leave } = enterCase(name);
   let failure;
   for (const each of [...before, block]) failure ??= attempt(each);
-  failure = [failure, attemptAll(after)].find((each) => each !== undefined);
-  mockedVariables = outerVariables;
-  tests[failure === undefined ? "passed" : "failed"]++;
-  const mark = failure === undefined ? `${console_Green()}✓` : `${console_Red()}✗`;
-  testLine(`${mark}${console_Reset()} ${show(name)}${failure === undefined ? "" : `: ${failure}`}`);
+  leave(failure, attemptAll(after));
+  return atom("None");
+}
+
+/** `attempt`, `attemptAll` and `attemptGroup`, of blocks that may wait. */
+function* attempt$waiting(block) {
+  const outcome = yield* settled(block);
+  return attempt(() => outcome());
+}
+
+function* attemptAll$waiting(blocks) {
+  let failure;
+  for (const block of blocks) {
+    const next = yield* attempt$waiting(block);
+    failure ??= next;
+  }
+  return failure;
+}
+
+/** Calls the block: a function that gives what it gave, or fails as it did. */
+function* settled(block) {
+  try {
+    const result = yield* apply$waiting(block);
+    return () => result;
+  } catch (caught) {
+    return () => { throw caught; };
+  }
+}
+
+// blocks test.describe/3
+export function* test_describe$waiting(name, block, where) {
+  const { hooks, leave } = enterGroup(name);
+  const outcome = yield* settled(block);
+  const failure = attemptGroup(() => outcome(), "describe body");
+  leave(failure, yield* attemptAll$waiting(hooks.afterAll.reverse()));
+  return atom("None");
+}
+
+// blocks test.it/3
+export function* test_it$waiting(name, block, _where) {
+  const { before, after, leave } = enterCase(name);
+  let failure;
+  for (const each of [...before, block]) failure ??= yield* attempt$waiting(each);
+  leave(failure, yield* attemptAll$waiting(after));
   return atom("None");
 }
 
@@ -2991,16 +3219,195 @@ export function test_maybe_print_summary() {
   return voidValue;
 }
 
-/** Runs a program's `main`, with its arguments if it takes them; a page gives none. */
-export function start(main) {
+// ── Processes ───────────────────────────────────────────────────────────────
+//
+// They take turns on one thread: each runs until it waits for a message or a
+// time, which a `yield` says, and `run` goes on with the next. While all wait,
+// the thread is the host's. Values never change, so a message is not copied.
+
+class Process {
+  /** @param {number} number @param {() => Generator} body */
+  constructor(number, body) {
+    this.number = number;
+    this.steps = body();
+    /** @type {Value[]} the messages in the order they came */
+    this.messages = [];
+    // Which of them a `receive` looks at, and when it gives up.
+    this.looked = 0;
+    this.deadline = Infinity;
+    this.isReady = false;
+    this.hasEnded = false;
+    // What it is waiting for, if that is a time.
+    this.alarm = undefined;
+    // What the runtime keeps for it while others run.
+    this.place = "";
+    this.variables = new Map();
+    // What is told of its end.
+    /** @type {((cause: Value) => void)[]} */
+    this.atEnd = [];
+    /** @type {Server | undefined} */
+    this.server = undefined;
+    // Whose reply this waits for, to its call of this number.
+    /** @type {Process | undefined} */
+    this.asked = undefined;
+    this.calls = 0;
+    this.reply = undefined;
+  }
+}
+
+/** What a process that ends itself leaves its body with. */
+class Ended {}
+
+class ProcessValue extends Tagged {
+  /** @param {Process} process */
+  constructor(process) {
+    super("Process", [process.number]);
+    this.process = process;
+  }
+}
+
+/** @param {Value} value */
+export const isProcess = (value) => value instanceof ProcessValue;
+
+/** @param {Value} value */
+export const isReference = (value) => isTagged(value, "Reference", 1);
+
+let processCount = 0;
+
+/** The process that runs, or none before the program starts. */
+let running;
+/** @type {Process[]} */
+let ready = [];
+/** What happens at a time, the soonest first. @type {{ time: number, act: () => void }[]} */
+const alarms = [];
+let hasCrashed = false;
+
+const now = () => performance.now();
+const normally = atom("normal");
+
+function setAlarm(time, act) {
+  const alarm = { time, act };
+  let at = alarms.length;
+  while (at > 0 && alarms[at - 1].time > time) at--;
+  alarms.splice(at, 0, alarm);
+  return alarm;
+}
+
+function clearAlarm(alarm) {
+  const at = alarms.indexOf(alarm);
+  if (at >= 0) alarms.splice(at, 1);
+}
+
+function makeReady(process) {
+  if (process.isReady || process.hasEnded) return;
+  if (process.alarm) clearAlarm(process.alarm);
+  process.alarm = undefined;
+  process.isReady = true;
+  ready.push(process);
+}
+
+/** Lets the others run until something makes this process ready, or it is `time`. */
+function* waitUntil(time) {
+  const process = running;
+  if (time !== Infinity) process.alarm = setAlarm(time, () => makeReady(process));
+  yield;
+}
+
+function* giveTurn() {
+  makeReady(running);
+  yield;
+}
+
+function startProcess(body) {
+  const process = new Process(processCount++, body);
+  makeReady(process);
+  return process;
+}
+
+/** Ends a process, and tells those that wait for that. `cause` is `:normal`, or what ended it. */
+function end(process, cause) {
+  if (process.hasEnded) return;
+  if (process.alarm) clearAlarm(process.alarm);
+  process.hasEnded = true;
+  process.messages = [];
+  for (const tell of process.atEnd) tell(cause);
+}
+
+/** What a process failed with, as it is printed. */
+function messageOf(caught) {
+  const ended = caught instanceof TryFailure
+    ? new KexError(`.try failed with no rescue handler: ${show(caught.value)}`) : caught;
+  return rescued(ended, false, "");
+}
+
+function reportCrash(message) {
+  if (pending !== "") {
+    writeLine(pending);
+    pending = "";
+  }
+  hasCrashed = true;
+  console.error(`Error: ${message}`);
+}
+
+/** The body of a process that is not a server. `tell` is given how it ended. */
+const bodyOf = (block, tell) => function* () {
+  let outcome;
+  let cause = normally;
   try {
-    main(...(main.length === 1 ? [listOf(globalThis.process?.argv.slice(2) ?? [])] : []));
-  } catch (ended) {
-    if (ended instanceof TryFailure) {
-      ended = new KexError(`.try failed with no rescue handler: ${show(ended.value)}`);
+    outcome = new Tagged("Ok", [yield* apply$waiting(block)]);
+  } catch (caught) {
+    if (caught instanceof Exit) throw caught;
+    if (caught instanceof Ended) return normally;
+    cause = messageOf(caught);
+    reportCrash(cause);
+    outcome = new Tagged("Error", [[atom("exit"), [cause, nil]]]);
+  }
+  tell?.(outcome);
+  return cause;
+};
+
+/** How long `run` keeps the thread while there is something to do. */
+const kTurn = 50;
+
+/** Goes on with the processes that are ready, and comes back for those that wait. */
+function run() {
+  try {
+    const until = now() + kTurn;
+    for (;;) {
+      while (alarms.length > 0 && alarms[0].time <= now()) alarms.shift().act();
+      if (ready.length === 0) break;
+      if (now() > until) return void setTimeout(run, 0);
+      const turn = ready;
+      ready = [];
+      for (const process of turn) {
+        process.isReady = false;
+        if (process.hasEnded) continue;
+        running = process;
+        place = process.place;
+        mockedVariables = process.variables;
+        const { done, value } = process.steps.next();
+        process.place = place;
+        process.variables = mockedVariables;
+        if (done && process.number === 0) return finish();
+        if (done) end(process, value);
+      }
     }
+    if (alarms.length > 0) return void setTimeout(run, Math.min(Math.max(alarms[0].time - now(), 0), 2 ** 31 - 1));
+    // All wait for a message, which none is there to send.
+    finish(new Exit(1, hasCrashed ? "" : "Error: deadlock: no process is runnable"));
+  } catch (caught) {
+    finish(caught);
+  }
+}
+
+/** The end of the program, and of its processes, with what ended it unless that was `main`'s. */
+function finish(ended) {
+  ready = [];
+  alarms.length = 0;
+  try {
+    if (ended === undefined) return;
     if (!(ended instanceof Exit)) {
-      const message = rescued(ended, false, "");
+      const message = messageOf(ended);
       if (!globalThis.process) throw new KexError(message);
       ended = new Exit(1, `Error: ${message}`);
     }
@@ -3014,4 +3421,434 @@ export function start(main) {
       pending = "";
     }
   }
+}
+
+/** Runs a program's `main`, with its arguments if it takes them; a page gives none. */
+export function start(main) {
+  const args = main.length === 1 ? [listOf(globalThis.process?.argv.slice(2) ?? [])] : [];
+  const first = startProcess(() => called(main, ...args));
+  first.variables = mockedVariables;
+  run();
+}
+
+/** @param {Value} value @returns {Process} */
+const processOf = (value) => (value instanceof ProcessValue ? value.process : fail("not a process"));
+
+/** @param {Process} process @param {Value} message */
+function deliver(process, message) {
+  if (process.hasEnded) return;
+  process.messages.push(message);
+  if (process !== running) makeReady(process);
+}
+
+// intrinsic value.spawn/1
+// keeps value.spawn/1
+export const value_spawn = (block) => new ProcessValue(startProcess(bodyOf(block)));
+
+// intrinsic process.self/0
+export const process_self = () => new ProcessValue(running);
+
+// intrinsic process.send/2
+export function process_send(process, message) {
+  deliver(processOf(process), message);
+  return voidValue;
+}
+
+// intrinsic process.sendFrom/2
+export const process_sendFrom = (process, message) => process_send(process, [process_self(), message]);
+
+// intrinsic process.alive?/1
+export const process_alive_ = (process) => !processOf(process).hasEnded;
+
+// intrinsic process.exit/2
+export function process_exit(value, reason) {
+  const process = processOf(value);
+  if (process.number === 0) throw new Exit(1, "");
+  // A server that has to be told of its end ends by itself, or is killed.
+  if (process.server?.isStopping && reason !== atom("kill")) return true;
+  end(process, reason);
+  if (process === running) throw new Ended();
+  return true;
+}
+
+let namedProcesses = emptyMap;
+
+// intrinsic process.register/2
+export function process_register(process, name) {
+  processOf(process);
+  namedProcesses = map_put(namedProcesses, name, process);
+  return true;
+}
+
+// intrinsic process.whereIs/1
+export function process_whereIs(name) {
+  const process = map_getWithDefault(namedProcesses, name, atom("None"));
+  return process === atom("None") || process.process.hasEnded ? atom("None") : just(process);
+}
+
+// intrinsic time.timeout_ms/1
+/** A span as the milliseconds it takes, rounded up, or `:infinity`. */
+export function time_timeout_ms(span) {
+  return isTagged(span, "Measure", 3) ? Math.max(Math.ceil(Number(span.fields[0]) / 1e6), 0) : span;
+}
+
+function timeAfter(span) {
+  const milliseconds = time_timeout_ms(span);
+  return milliseconds === atom("infinity") ? Infinity : now() + Math.max(Number(milliseconds), 0);
+}
+
+// intrinsic process.expect/1
+/** A `receive` begins, which waits this long. */
+export function process_expect(timeout) {
+  running.looked = 0;
+  running.deadline = timeAfter(timeout);
+  return voidValue;
+}
+
+// intrinsic process.hasMessage/0
+// waits process.hasMessage/0
+/** Waits for a message to look at: false once the time is up. */
+export function* process_hasMessage() {
+  let isLate = false;
+  while (running.looked >= running.messages.length) {
+    if (isLate) return false;
+    isLate = now() >= running.deadline;
+    // One that only asks lets the others run too, which may send it one.
+    yield* isLate ? giveTurn() : waitUntil(running.deadline);
+  }
+  return true;
+}
+
+// intrinsic process.message/0
+export const process_message = () => running.messages[running.looked];
+
+// intrinsic process.skip/0
+export function process_skip() {
+  running.looked++;
+  return voidValue;
+}
+
+// intrinsic process.take/0
+export function process_take() {
+  running.messages.splice(running.looked, 1);
+  running.looked = 0;
+  return voidValue;
+}
+
+// intrinsic task.sleep/1
+// waits task.sleep/1
+export function* task_sleep(span) {
+  const until = timeAfter(span);
+  do yield* waitUntil(until); while (now() < until);
+  return voidValue;
+}
+
+// intrinsic task.start/1
+// keeps task.start/1
+/** The task: what tells its end from another's, and its process. */
+export function task_start(block) {
+  const owner = running;
+  const reference = new Tagged("Reference", [processCount]);
+  const tell = (outcome) => deliver(owner, [atom("kex_task_done"), reference, outcome]);
+  return [reference, new ProcessValue(startProcess(bodyOf(block, tell)))];
+}
+
+// intrinsic process.await/2
+// waits process.await/2
+export function* process_await(task, timeout) {
+  process_expect(timeout);
+  while (yield* process_hasMessage()) {
+    const message = process_message();
+    if (isTuple(message, 3) && message[0] === atom("kex_task_done") && same(message[1], task[0])) {
+      process_take();
+      return message[2];
+    }
+    process_skip();
+  }
+  return new Tagged("Error", [atom("timeout")]);
+}
+
+// intrinsic task.awaitAll/1
+// waits task.awaitAll/1
+export function* task_awaitAll(tasks) {
+  const results = [];
+  for (const task of elementsOf(tasks)) results.push(yield* process_await(task, atom("infinity")));
+  return listOf(results);
+}
+
+// ── Servers ─────────────────────────────────────────────────────────────────
+//
+// A server is a process with a state. Its mailbox holds functions, which the
+// runtime puts there, each for one message: it says whether the server goes on,
+// with `undefined`, or why it ends.
+
+class Server {
+  constructor(process, state, slots, hooks, context) {
+    this.process = process;
+    this.state = state;
+    this.slots = slots;
+    this.hooks = hooks;
+    this.context = context;
+    // Whose call it is at.
+    this.sender = atom("None");
+    this.hasStarted = false;
+    // Whether it has to be told of its end.
+    this.isStopping = false;
+  }
+
+  *hook(name, cause) {
+    return yield* apply$waiting(this.hooks, atom(name), this.state, cause, this.context);
+  }
+
+  /** Runs the slot for `request`, and keeps the state it leaves. */
+  *slot(request) {
+    const outcome = yield* apply$waiting(this.slots, request, this.state, this.context);
+    // One left by a failing `.try` gives that failure, and changes nothing.
+    if (!isTuple(outcome, 3)) return undefined;
+    this.state = outcome[2];
+    return outcome;
+  }
+
+  *answer(sender, request) {
+    this.sender = sender;
+    const outcome = yield* this.slot(request);
+    this.sender = atom("None");
+    if (!outcome) return fail("this slot gave no reply");
+    const [kind, value] = outcome;
+    if (kind === atom("kex_slot")) process_reply(sender, value);
+    else if (isTagged(value, "Answer", 1)) process_reply(sender, value.fields[0]);
+    else if (isTagged(value, "Conclude", 1)) {
+      yield* this.hook("stopping", atom("Concluded"));
+      process_reply(sender, value.fields[0]);
+      return normally;
+    }
+    return undefined;
+  }
+
+  *take(request) {
+    const outcome = yield* this.slot(request);
+    if (outcome?.[0] !== atom("kex_async_stop") || outcome[1] !== atom("Done")) return undefined;
+    yield* this.hook("stopping", atom("Concluded"));
+    return normally;
+  }
+
+  *serve(starter) {
+    const started = yield* this.hook("starting", atom("None"));
+    if (isTuple(started, 3)) this.state = started[2];
+    this.isStopping = (yield* this.hook("stopping?", atom("None"))) === true;
+    this.hasStarted = true;
+    makeReady(starter);
+    for (;;) {
+      process_expect(atom("infinity"));
+      yield* process_hasMessage();
+      const message = process_message();
+      process_take();
+      const cause = typeof message === "function" ? yield* message(this) : undefined;
+      if (cause !== undefined) return cause;
+    }
+  }
+
+  /** All it does: `serve`, and `stopping` after a crash. */
+  *run(starter) {
+    try {
+      return yield* this.serve(starter);
+    } catch (caught) {
+      if (caught instanceof Exit) throw caught;
+      if (caught instanceof Ended) return normally;
+      const message = messageOf(caught);
+      // One that does not start fails in the process that starts it.
+      if (!this.hasStarted) return message;
+      reportCrash(message);
+      const server = this;
+      yield* settled(function* () { yield* server.hook("stopping", crashed(message)); });
+      return message;
+    }
+  }
+}
+
+const crashed = (message) => new Tagged("Crashed", [new Tagged("Crash", [message])]);
+
+const casting = (request) => (server) => server.take(request);
+
+const stopping = (cause) => function* (server) {
+  const why = cause === normally ? atom("Concluded") : cause === atom("shutdown") ? atom("Shutdown") : crashed(show(cause));
+  yield* server.hook("stopping", why);
+  return cause;
+};
+
+const serverOf = (server) =>
+  isTagged(server, "Server", 2) ? processOf(server.fields[0]) : fail("not a server");
+
+// intrinsic value.get/1
+/** What a slot asks for: whose call it is at. */
+export const value_get = (_name) => running.server?.sender ?? atom("None");
+
+// intrinsic process.serve/4
+// waits process.serve/4
+export function* process_serve(state, slots, hooks, context) {
+  const starter = running;
+  const process = startProcess(function* () { return yield* server.run(starter); });
+  const server = new Server(process, state, slots, hooks, context);
+  process.server = server;
+  let failure;
+  process.atEnd.push((cause) => {
+    failure = cause;
+    makeReady(starter);
+  });
+  while (!server.hasStarted && !process.hasEnded) yield* waitUntil(Infinity);
+  if (!server.hasStarted) return fail(show(failure));
+  process.atEnd.length = 0;
+  // It ends with the crash of what started it, and one that has to be told of
+  // its end with any end.
+  starter.atEnd.push((cause) => {
+    if (process.hasEnded) return;
+    if (server.isStopping) deliver(process, stopping(cause));
+    else if (cause !== normally) end(process, cause);
+  });
+  return new Tagged("Server", [new ProcessValue(process), 5000]);
+}
+
+const failedCall = (why) => new Tagged("Error", [atom(`MessageError.${why}`)]);
+
+// intrinsic process.server_call/4
+// waits process.server_call/4
+export function* process_server_call(server, slot, args, timeout) {
+  const asked = serverOf(server);
+  const caller = running;
+  if (asked.hasEnded) return failedCall("NoProcess");
+  if (asked === caller) return failedCall("ServerCrashed");
+  const number = ++caller.calls;
+  caller.asked = asked;
+  const onEnd = () => {
+    if (caller.calls === number && caller.asked) replyTo(caller, failedCall("ServerCrashed"));
+  };
+  asked.atEnd.push(onEnd);
+  const sender = new Tagged("Sender", [[new ProcessValue(caller), number]]);
+  deliver(asked, (at) => at.answer(sender, [slot, ...elementsOf(args)]));
+  const until = timeAfter(timeout === atom("default") ? server.fields[1] : timeout);
+  while (caller.asked && now() < until) yield* waitUntil(until);
+  if (!asked.hasEnded) asked.atEnd.splice(asked.atEnd.indexOf(onEnd), 1);
+  if (!caller.asked) return caller.reply;
+  // A reply that comes after this is not its any more.
+  caller.asked = undefined;
+  return failedCall("Timeout");
+}
+
+function replyTo(process, reply) {
+  process.asked = undefined;
+  process.reply = reply;
+  makeReady(process);
+}
+
+// intrinsic process.reply/2
+export function process_reply(sender, value) {
+  const [{ process }, number] = sender.fields[0];
+  if (!process.hasEnded && process.asked && process.calls === number) replyTo(process, new Tagged("Ok", [value]));
+  return voidValue;
+}
+
+// intrinsic process.server_cast/3
+export function process_server_cast(server, slot, args) {
+  deliver(serverOf(server), casting([slot, ...elementsOf(args)]));
+  return voidValue;
+}
+
+// intrinsic process.flatten_slot/1
+/** Of a slot that can refuse, a reply in one level. */
+export function process_flatten_slot(reply) {
+  const [value] = reply.fields;
+  if (reply.tag === "Error") return new Tagged("Error", [new Tagged("SlotError.Failed", [value])]);
+  return value.tag === "Error" ? new Tagged("Error", [new Tagged("SlotError.Refused", value.fields)]) : value;
+}
+
+// intrinsic process.serverProcess/1
+export const process_serverProcess = (server) => new ProcessValue(serverOf(server));
+
+// intrinsic process.delivery/2
+/** A message on its way to a server. */
+export const process_delivery = (server, message) =>
+  new Tagged("Delivery", [[process_serverProcess(server), message]]);
+
+// intrinsic process.deliver/1
+export function process_deliver(delivery) {
+  const [process, message] = delivery.fields[0];
+  deliver(processOf(process), casting(message));
+  return voidValue;
+}
+
+// intrinsic process.mockTimer/1
+export const process_mockTimer = (number) => new Tagged("Timer", [number]);
+
+// intrinsic process.timerId/1
+export const process_timerId = (timer) => timer.fields[0];
+
+/** The alarm of each timer that has not rung, by a number below zero, where no timer of a test's is. */
+const timers = new Map();
+let timerCount = 0;
+
+// intrinsic process.sendAfter/2
+export function process_sendAfter(milliseconds, delivery) {
+  const number = --timerCount;
+  timers.set(number, setAlarm(timeAfter(milliseconds), () => {
+    timers.delete(number);
+    process_deliver(delivery);
+    makeReady(processOf(delivery.fields[0][0]));
+  }));
+  return process_mockTimer(number);
+}
+
+// intrinsic process.cancelTimer/1
+export function process_cancelTimer(timer) {
+  clearAlarm(timers.get(timer.fields[0]));
+  timers.delete(timer.fields[0]);
+  return voidValue;
+}
+
+/** What each watch tells of, by its number. */
+const watches = new Map();
+let watchCount = 0;
+
+// intrinsic process.watch/3
+/** Has the server that is running get `message` at the end of a process. */
+export function process_watch(_server, value, message) {
+  const number = ++watchCount;
+  const watcher = running;
+  const watched = processOf(value);
+  watches.set(number, message);
+  const tell = () => deliver(watcher, function* (server) {
+    return watches.delete(number) ? yield* server.take(message) : undefined;
+  });
+  if (watched.hasEnded) tell();
+  else watched.atEnd.push(tell);
+  return new Tagged("Watch", [number]);
+}
+
+// intrinsic process.watchSender/3
+export const process_watchSender = (server, sender, message) => process_watch(server, sender.fields[0][0], message);
+
+// intrinsic process.unwatch/1
+export function process_unwatch(watch) {
+  watches.delete(watch.fields[0]);
+  return voidValue;
+}
+
+/** What all processes see, by the name it has. */
+let shared = emptyMap;
+
+// intrinsic shared.named/1
+export const shared_named = (name) => new Tagged("Shared", [name]);
+
+// intrinsic shared.put/2
+export function shared_put(at, value) {
+  shared = map_put(shared, at.fields[0], value);
+  return voidValue;
+}
+
+// intrinsic shared.get/1
+export const shared_get = (at) => map_get(shared, at.fields[0]);
+
+// intrinsic shared.delete/1
+export function shared_delete(at) {
+  shared = map_delete(shared, at.fields[0]);
+  return voidValue;
 }
