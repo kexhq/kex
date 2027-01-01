@@ -100,7 +100,7 @@ auto renumbered(const std::string& text, const std::regex& pattern, Name name) -
 // before it, which counts through the library too.
 auto javaScriptOf(const std::string& text, const std::string& stem) -> std::string {
     static const std::regex numbered(R"re(\$(\d+)\b)re");
-    static const std::regex madeUp(R"re((_ir_[A-Za-z]+)\d+(_i\d+)*)re");
+    static const std::regex madeUp(R"re(((?:_ir_|outer_site_|placed_)[A-Za-z]*)\d+|_i\d+)re");
     std::string kept;
     for (const auto& part : partsOf(text)) {
         if (!part.starts_with("// kex_" + stem + ":")) {
@@ -119,12 +119,18 @@ auto javaScriptOf(const std::string& text, const std::string& stem) -> std::stri
 auto llvmOf(const std::string& text, const std::string& stem) -> std::string {
     static const std::regex constant(R"re(@constant\.(\d+) = .* ; (.*))re");
     static const std::regex constantUse(R"re(@constant\.(\d+)\b)re");
+    static const std::regex bytes(R"re(@bytes\.(\d+) = .* (c".*"))re");
+    static const std::regex bytesUse(R"re(@bytes\.(\d+)\b)re");
     static const std::regex block(R"re(@(block\.\d+)\b)re");
     static const std::regex value(R"re(%v(\d+)\b)re");
     static const std::regex label(R"re((?:%|^|\n)(l\d+)\b)re");
     std::map<std::string, std::string> constants;
     for (std::sregex_iterator at(text.begin(), text.end(), constant), end; at != end; ++at) {
         constants[(*at)[1]] = (*at)[2];
+    }
+    std::map<std::string, std::string> texts;
+    for (std::sregex_iterator at(text.begin(), text.end(), bytes), end; at != end; ++at) {
+        texts[(*at)[1]] = (*at)[2];
     }
     std::map<std::string, std::string> blocks;
     std::vector<std::string> waiting;
@@ -158,6 +164,9 @@ auto llvmOf(const std::string& text, const std::string& stem) -> std::string {
         });
         part = renumbered(part, constantUse, [&](const auto& match, const auto&) {
             return "@constant(" + constants[match[1].str()] + ")";
+        });
+        part = renumbered(part, bytesUse, [&](const auto& match, const auto&) {
+            return "@bytes(" + texts[match[1].str()] + ")";
         });
         kept += part + "\n\n";
     }
