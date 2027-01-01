@@ -525,6 +525,14 @@ private:
         if (subject.bare && (lit.kind == LitKind::Float || lit.text.size() <= 15)) {
             return comparedBare("fcmp oeq", subject, bareFloat(lit.text));
         }
+        // One value, which nothing else is equal to. So is an Integer that is
+        // not too large to be kept bare.
+        const bool isInteger =
+            lit.kind == LitKind::Int && pattern.proven.type.kind == ir::Type::Kind::Integer;
+        if (lit.kind == LitKind::Bool || lit.kind == LitKind::None || lit.kind == LitKind::Atom ||
+            (isInteger && lit.text.size() <= 15)) {
+            return same(word(subject), word(literal(lit)));
+        }
         return test(
             number && pattern.proven.type.kind != ir::Type::Kind::Integer ? "kex_same_number"
                                                                           : "kex_equal",
