@@ -2427,8 +2427,26 @@ end
                 "io.stderr/0",
                 "io.stdin/0",
                 "io.stdout/0",
+                "process.alive?/1",
+                "process.await/2",
+                "process.exit/2",
+                "process.expect/1",
+                "process.hasMessage/0",
+                "process.message/0",
+                "process.register/2",
+                "process.self/0",
+                "process.send/2",
+                "process.sendFrom/2",
+                "process.skip/0",
+                "process.take/0",
+                "process.whereIs/1",
                 "system.bitWidth/0",
                 "system.os/0",
+                "task.awaitAll/1",
+                "task.sleep/1",
+                "task.start/1",
+                "time.timeout_ms/1",
+                "value.spawn/1",
             };
             defines(kex::backend::Kind::JavaScript, both, onlyJavaScript);
             defines(kex::backend::Kind::Native, both, onlyNative);
@@ -2806,6 +2824,96 @@ end
                     "[Ok([\"B.txt\"]), Ok([\"a\"])]\nfalse\nfalse\nfalse\n:file 5\ntrue\n"
                     "()\nfalse\n"),
                 "native");
+        });
+
+        it("run processes that wait, end, fail and are killed on native", []() {
+            if (!has("clang")) {
+                return;
+            }
+            const Folder out;
+            const auto prints = [&](const std::string& source, const std::string& expected,
+                                    int status) {
+                const auto ran = run(kKex + "-P native " + out.write("processes.kex", source));
+                assertEqual(ran.output, expected, "native");
+                assertEqual(ran.status, status, ran.output);
+            };
+            prints(
+                R"KEX(foul pass(onward: Process<Integer>) -> Void do
+  receive do
+    n => onward.send(n + 1)
+  end
+end
+
+let sum(n: Integer) -> Integer = n == 0 then 0 else n + sum(n - 1)
+
+main do
+  let me = Process.self
+  var nearest = me
+  5000.times do
+    let onward = nearest
+    nearest = spawn do
+      pass(onward)
+    end
+  end
+  nearest.send(0)
+  receive do
+    n => IO.printLine(n)
+  end
+
+  let deep = Task.start { sum(100_000) }
+  IO.printLine(deep.await.or(0))
+
+  let stuck = spawn do
+    receive do
+      :never => IO.printLine("not reached")
+    end
+  end
+  Process.register(stuck, :stuck)
+  IO.printLine([stuck.alive?, Process.whereIs(:stuck).set?])
+  stuck.kill(:enough)
+  stuck.send(:never)
+  Task.sleep(5)
+  IO.printLine([stuck.alive?, Process.whereIs(:stuck).set?])
+
+  me.send(:b)
+  me.send(:a)
+  me.send(:b)
+  receive do
+    :a => IO.printLine("a")
+  end
+  receive do
+    :b => IO.printLine("b")
+  end
+  receive do
+    left => IO.printLine(left)
+  after timeout: 0
+    IO.printLine("nothing")
+  end
+  receive do
+    left => IO.printLine(left)
+  after timeout: 1
+    IO.printLine("nothing")
+  end
+end
+)KEX",
+                "5000\n5000050000\n[true, true]\n[false, false]\na\nb\n:b\nnothing\n", 0);
+            prints(
+                R"KEX(main do
+  let zero = [0].first.or(1)
+  let failing = Task.start { 10 / zero }
+  IO.printLine(failing.await.ok?)
+  IO.printLine("went on")
+  receive do
+    n => IO.printLine(n)
+  end
+end
+)KEX",
+                "Error: " + (out.path / "processes.kex").string() +
+                    ":3:35: runtime error: division by zero\nfalse\nwent on\n",
+                1);
+            prints(
+                "main do\n  receive do\n    n => IO.printLine(n)\n  end\nend\n",
+                "Error: deadlock: no process is runnable\n", 1);
         });
 
         it("say what is wrong with a --platform", []() {

@@ -827,9 +827,8 @@ private:
                 return Value{runtime(
                     "kex_is_tagged", {asked, atom(shape.tag), std::to_string(shape.fields)})};
             }
-            // No program has such a value yet.
-            case Op::IsProcess:
-            case Op::IsReference: (void)value(n.args[0]); return Value{atom("false")};
+            case Op::IsProcess: return call("kex_is_process");
+            case Op::IsReference: return call("kex_is_reference");
         }
         return std::nullopt;
     }

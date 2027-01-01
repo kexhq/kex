@@ -17,6 +17,6 @@ main do
     IO.printLine(r.or("spilled"))
   end
 
-  let took = (DateTime.epochNanos() - started) / 1_000_000
-  IO.printLine("all three in ${took} ms, not 600")
+  let took = (DateTime.epochNanos() - started) / 100_000_000 * 100
+  IO.printLine("all three in about ${took} ms, not 600")
 end

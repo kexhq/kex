@@ -660,7 +660,9 @@ struct ValueShape {
     std::string tag;
     int arity = 0;
     // The type it is of and what it is written with, as they are shown:
-    // `Light` and `On`, whatever module declares them.
+    // `Light` and `On`, whatever module declares them. Of a type that says nothing
+    // of its values (`type Process<A>`), which only the runtime makes, `shown` is
+    // empty.
     std::string type;
     std::string shown;
     // The type's name with its module's, as the names of its functions have it.
