@@ -1,5 +1,7 @@
 #include "native_build.hxx"
 
+#include "../cache/cache.hxx"
+#include "../common/digest.hxx"
 #include "../common/process.hxx"
 
 #include <array>
@@ -8,6 +10,7 @@
 #include <filesystem>
 #include <fstream>
 #include <iostream>
+#include <optional>
 #include <string>
 #include <system_error>
 // mkdtemp: macOS has it here, not in <cstdlib>.
@@ -49,36 +52,35 @@ auto clang() -> std::string {
     return configured && *configured ? configured : "clang";
 }
 
-auto starts(const std::string& program) -> bool {
-    bool found = false;
-    process::runCommandsTogether({{program, "--version"}}, true, [&](std::size_t, int status) {
-        found = process::exitStatusOf(status) == 0;
-    });
-    return found;
+// What `command` prints, or nothing when it does not run.
+auto printedBy(const std::string& command) -> std::string {
+    std::string out;
+    auto* pipe = popen((command + " 2>/dev/null").c_str(), "r");
+    if (!pipe) {
+        return out;
+    }
+    std::array<char, 1024> part{};
+    while (fgets(part.data(), part.size(), pipe)) {
+        out += part.data();
+    }
+    return process::exitStatusOf(pclose(pipe)) == 0 ? out : "";
 }
 
 // What pkg-config says `variable` of GMP is, or nothing.
 auto gmpVariable(const std::string& variable) -> std::string {
-    std::string out;
-    auto* pipe = popen(("pkg-config --variable=" + variable + " gmp 2>/dev/null").c_str(), "r");
-    if (!pipe) {
-        return out;
-    }
-    std::array<char, 1024> line{};
-    if (fgets(line.data(), line.size(), pipe)) {
-        out = line.data();
-        while (out.ends_with('\n')) {
-            out.pop_back();
-        }
-    }
-    pclose(pipe);
-    return out;
+    const auto printed = printedBy("pkg-config --variable=" + variable + " gmp");
+    return printed.substr(0, printed.find('\n'));
 }
+
+struct GmpArguments {
+    std::vector<std::string> compile;
+    std::vector<std::string> link;
+};
 
 // Where GMP is, when clang does not look there by itself: Homebrew's, mostly.
 // A folder clang knows is left out, since naming it changes the order the
 // system's headers are found in.
-auto gmpArguments() -> std::vector<std::string> {
+auto gmpArguments() -> GmpArguments {
     auto headers = gmpVariable("includedir");
     auto library = gmpVariable("libdir");
     if (headers.empty() || library.empty()) {
@@ -94,18 +96,54 @@ auto gmpArguments() -> std::vector<std::string> {
             }
         }
     }
-    std::vector<std::string> arguments;
+    GmpArguments arguments;
     if (!headers.empty() && !headers.starts_with("/usr/include")) {
-        arguments.push_back("-I" + headers);
+        arguments.compile.push_back("-I" + headers);
     }
     if (!library.empty() && !library.starts_with("/usr/lib")) {
-        arguments.push_back("-L" + library);
+        arguments.link.push_back("-L" + library);
         // Found there again when the program runs.
-        arguments.push_back("-Wl,-rpath," + library);
+        arguments.link.push_back("-Wl,-rpath," + library);
     }
-    arguments.emplace_back("-lgmp");
-    arguments.emplace_back("-lm");
+    arguments.link.emplace_back("-lgmp");
+    arguments.link.emplace_back("-lm");
     return arguments;
+}
+
+auto runs(const process::Command& command) -> bool {
+    return process::exitStatusOf(process::runCommand(command)) == 0;
+}
+
+// The runtime compiled, which is most of the work of a build and the same for
+// every program: kept in the cache for the next one. `version` is what the
+// compiler says it is, its target included.
+auto compiledRuntime(
+    const fs::path& source,
+    const std::string& text,
+    process::Command compile,
+    const std::string& version) -> std::optional<fs::path> {
+    auto key = text + '\0' + version;
+    for (const auto& argument : compile) {
+        key += '\0' + argument;
+    }
+    std::optional<fs::path> kept;
+    if (const auto dir = cache::directory("native-runtime")) {
+        kept = *dir / (sha256Hex(key) + ".o");
+        std::error_code ec;
+        if (fs::exists(*kept, ec)) {
+            return kept;
+        }
+    }
+    auto object = source;
+    object.replace_extension(".o");
+    compile.insert(compile.end(), {"-c", source.string(), "-o", object.string()});
+    if (!runs(compile)) {
+        return std::nullopt;
+    }
+    if (kept) {
+        cache::atomicCopy(object, *kept);
+    }
+    return object;
 }
 
 } // namespace
@@ -119,7 +157,8 @@ auto buildExecutable(const std::vector<ir::EmitResult>& files, const std::string
         return false;
     }
     const auto compiler = clang();
-    if (!starts(compiler)) {
+    const auto version = printedBy(process::shellSingleQuote(compiler) + " --version");
+    if (version.empty()) {
         std::cerr << "error: a native program is compiled with clang, and `" << compiler
                   << "` does not run\n"
                      "  Install it (`apt install clang`, `brew install llvm`, or on macOS\n"
@@ -131,7 +170,11 @@ auto buildExecutable(const std::vector<ir::EmitResult>& files, const std::string
         std::cerr << "error: cannot make a temporary folder\n";
         return false;
     }
-    process::Command command{compiler, "-O2", "-std=c++20", "-Wno-override-module"};
+    const auto gmp = gmpArguments();
+    process::Command compile{compiler, "-O2", "-std=c++20"};
+    compile.insert(compile.end(), gmp.compile.begin(), gmp.compile.end());
+    process::Command link{compiler, "-O2", "-Wno-override-module"};
+    bool built = true;
     for (const auto& file : files) {
         const auto path = folder.path() / file.moduleName;
         std::ofstream out(path);
@@ -140,13 +183,17 @@ auto buildExecutable(const std::vector<ir::EmitResult>& files, const std::string
             std::cerr << "error: cannot write " << path.string() << "\n";
             return false;
         }
-        command.push_back(path.string());
+        if (path.extension() != ".cxx") {
+            link.push_back(path.string());
+        } else if (const auto runtime = compiledRuntime(path, file.source, compile, version)) {
+            link.push_back(runtime->string());
+        } else {
+            built = false;
+        }
     }
-    for (auto& argument : gmpArguments()) {
-        command.push_back(std::move(argument));
-    }
-    command.insert(command.end(), {"-o", executable});
-    if (process::exitStatusOf(process::runCommand(command)) != 0) {
+    link.insert(link.end(), gmp.link.begin(), gmp.link.end());
+    link.insert(link.end(), {"-o", executable});
+    if (!built || !runs(link)) {
         std::cerr << "error: clang could not build " << executable
                   << "\n"
                      "  It needs GMP, the library for large Integers, with its headers\n"
