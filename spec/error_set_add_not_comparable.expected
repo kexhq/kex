@@ -1,0 +1,5 @@
+spec/error_set_add_not_comparable.kex:11:29: [KEXET-0511]: Error, `add` only works on Data.Set.Set<A> when Point is Comparable, and Point isn't
+   |
+11 |   IO.printLine(Set.empty.add(Point { x: 2 }).count)
+   |                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+Aborted: 1 type error. Fix them before running, or skip the check with --no-check.

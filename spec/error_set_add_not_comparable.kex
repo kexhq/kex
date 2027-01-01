@@ -1,0 +1,12 @@
+# A `Set` keeps its elements sorted, so `add` takes only a Comparable one, as
+# `Set.from` does. This compiled and failed at run time.
+using Data.Set
+
+record Point do
+  x : Integer
+end
+
+main do
+  IO.printLine(Set.from([1, 3]).add(2))
+  IO.printLine(Set.empty.add(Point { x: 2 }).count)
+end

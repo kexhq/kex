@@ -309,6 +309,14 @@ auto TypeChecker::checkClauseBody(DefinitionCheck& definition, ClauseCheck& body
             }
         }
     }
+    // And so do the letters of a generic `make Box<T>`, whose functions are for every `T`.
+    if (m_inMakeBlock && !m_currentTrait) {
+        for (const auto& [written, variable] : m_currentMakeTargetVars) {
+            if (const auto id = typeVariableId(resolve(variable))) {
+                m_rigidVars.emplace(*id, written);
+            }
+        }
+    }
     // The declared result is what a `match` or `if` ending the body must produce, as a `let`
     // annotation is for its value: each arm fits it, not the first arm's type. Not a result with a
     // letter any type fills, which every arm would fit; one of this clause's own letters fits only

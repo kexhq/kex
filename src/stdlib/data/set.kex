@@ -161,28 +161,6 @@ make Set<A>, implement: Enumerable<A>, Monoid, Showable do
   == :> Set<A> -> Bool
   let ==(other) = @sorted == other.items
 
-  # Returns a new set with +value+ added. Adding an existing member changes
-  # nothing.
-  #
-  # +add!+ rebinds the variable instead.
-  #
-  # @param value [A] the element to add
-  # @return [Set<A>] a set including +value+
-  #
-  # @example
-  #   Set.from([1, 2]).add(3)   # => Set(1, 2, 3)
-  #   Set.from([1, 2]).add(2)   # => Set(1, 2)
-  #
-  # @example Accumulating as you go
-  #   var seen = Set.empty
-  #   ids.each { |id| seen.add!(id) }
-  add :> A -> Set<A>
-  let add(value) do
-    return this if @members.has?(value)
-    let (lower, upper) = @sorted.partition { |x| x < value }
-    return Set { sorted: lower + [value] + upper, members: @members.put(value, true) }
-  end
-
   # Returns a new set without +value+. Removing a non-member changes nothing.
   #
   # +delete!+ rebinds the variable instead.
@@ -384,9 +362,31 @@ make Set<A>, implement: Blankable do
   let blank? = @sorted.empty?
 end
 
-# Ordering a +Set+: its elements are kept sorted, so these read the stored
-# list rather than sorting it.
-make Set<A> do
+# Ordering a +Set+: its elements are kept sorted, so +add+ puts a new one in its
+# place, and the others read the stored list rather than sorting it.
+make A is Comparable => Set<A> do
+  # Returns a new set with +value+ added. Adding an existing member changes
+  # nothing.
+  #
+  # +add!+ rebinds the variable instead.
+  #
+  # @param value [A] the element to add
+  # @return [Set<A>] a set including +value+
+  #
+  # @example
+  #   Set.from([1, 2]).add(3)   # => Set(1, 2, 3)
+  #   Set.from([1, 2]).add(2)   # => Set(1, 2)
+  #
+  # @example Accumulating as you go
+  #   var seen = Set.empty
+  #   ids.each { |id| seen.add!(id) }
+  add :> A -> Set<A>
+  let add(value) do
+    return this if @members.has?(value)
+    let (lower, upper) = @sorted.partition { |x| x < value }
+    return Set { sorted: lower + [value] + upper, members: @members.put(value, true) }
+  end
+
   # Returns the elements in ascending order, as a list: the same as +items+.
   #
   # @return [[A]] the elements, sorted

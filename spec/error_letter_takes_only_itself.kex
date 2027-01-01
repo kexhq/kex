@@ -1,0 +1,24 @@
+# Inside a generic function a letter is one type its caller chose, so no String
+# is an `A` (kexhq/kex#1746). The default went into the text as if the item were
+# a String too, and an Integer there failed on BEAM with badarg.
+let result(r: Result<A?, String>) = r.or("(nothing)")
+
+# Known in part, and still no `Integer?`.
+let partly(r: Result<Integer?, String>) = r.or(Ok(1))
+
+let same?(a: A, b: A) -> Bool = a == b
+let mixed?(a: A) -> Bool = same?(a, "x")
+
+record Box<A> do
+  item : A
+  more : A? = None
+end
+
+make Box<A> do
+  let shown -> String = "-> ${@more.or("(nothing)")}"
+  let above?(value: A) -> Bool = @item > value
+end
+
+main do
+  IO.printLine(Box { item: 1, more: Just(90) }.shown)
+end

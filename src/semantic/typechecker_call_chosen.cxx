@@ -862,9 +862,11 @@ auto TypeChecker::checkChosen(
         }
     }
     // A function of a bounded `make` applies where its bounds hold (#651): `(0.0..1.0).sum` is not,
-    // since a Float is not Discrete.
+    // since a Float is not Discrete. Judged as the whole call makes the receiver: what an empty set
+    // holds is what is added to it.
     if (!site.argTypes.empty() && !matched.params.empty()) {
-        if (const auto unmet = unmetReceiverBound(matched, site.argTypes.front())) {
+        if (const auto unmet =
+                unmetReceiverBound(matched, applyGenerics(resolve(matched.params.front())))) {
             error(
                 diag::Code::ReceiverBoundUnmet, site.loc,
                 {{"name", site.name},

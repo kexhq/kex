@@ -94,17 +94,7 @@ auto TypeChecker::typeOfOpenReceiver(CallSite& site) -> std::optional<TypePtr> {
     if (site.isDotCall && !site.argTypes.empty()) {
         const auto receiver = resolve(site.argTypes.front());
         const auto* var = std::get_if<TypeVar>(&receiver->kind);
-        // The letters of a generic `make Box<T>` too: its bodies are written for every `T`, and
-        // `@item.pretty` failed at run time for a `Box<String>` (kexhq/kex#646).
-        std::string makeLetter;
-        if (var && m_inMakeBlock && !m_currentTrait) {
-            for (const auto& [written, variable] : m_currentMakeTargetVars) {
-                if (const auto id = typeVariableId(resolve(variable)); id && *id == var->id) {
-                    makeLetter = written;
-                }
-            }
-        }
-        const bool rigid = var && (m_rigidVars.contains(var->id) || !makeLetter.empty());
+        const bool rigid = isRigidLetter(receiver);
         const bool writtenAny = isAny(receiver);
         if (rigid || writtenAny) {
             const auto takesAny = [&](const Signature& signature) {
@@ -132,8 +122,7 @@ auto TypeChecker::typeOfOpenReceiver(CallSite& site) -> std::optional<TypePtr> {
                 if (rigid) {
                     error(
                         diag::Code::NotDefinedForEveryType, site.loc,
-                        {{"name", sourceName(site.name)},
-                         {"type", makeLetter.empty() ? m_rigidVars.at(var->id) : makeLetter}});
+                        {{"name", sourceName(site.name)}, {"type", m_rigidVars.at(var->id)}});
                 } else {
                     error(diag::Code::AnyNotNarrowed, site.loc, {{"name", sourceName(site.name)}});
                 }
@@ -221,7 +210,7 @@ auto TypeChecker::argumentFit(CallSite& site, std::size_t i, const TypePtr& writ
     auto param = writtenParam;
     if (i > 0 && !site.argTypes.empty() && isThisPlaceholder(resolve(param))) {
         const auto receiver = resolve(site.argTypes[0]);
-        if (!isUndetermined(receiver)) {
+        if (!isUndetermined(receiver) || isRigidLetter(receiver)) {
             // Numbers order across the tower: `max(1, 2.5)` compares an Integer with a Float, and
             // answers their join.
             if (i < site.argTypes.size() && isNumericType(receiver) &&
