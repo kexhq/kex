@@ -60,14 +60,17 @@ auto intrinsicsIn(std::string_view runtimeSource) -> std::set<std::string>;
 // `range.supported?` as part of an identifier of the runtime's language.
 auto intrinsicIdentifier(const std::string& name) -> std::string;
 
-// A library function's IR, or null where there is none.
-using LibraryFunctions =
-    std::function<const ir::FunDef*(const std::string& module, const std::string& name, int arity)>;
+// What a program is compiled with.
+struct Library {
+    // A function's IR, or null where there is none.
+    std::function<const ir::FunDef*(const std::string& module, const std::string& name, int arity)>
+        function;
+    const std::vector<ir::ValueShape>& shapes;
+};
 
 // Gathers what `modules`' main reaches; the first of them is the entry's.
 // Throws ir::LowerError for what `backend` lacks.
-auto gather(
-    const std::vector<ir::Module>& modules, const LibraryFunctions& library, const Backend& backend)
+auto gather(const std::vector<ir::Module>& modules, const Library& library, const Backend& backend)
     -> WholeProgram;
 
 // The record or variant an Op::IsTagged asks for: its tag, and how many fields.

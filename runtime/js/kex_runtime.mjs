@@ -195,6 +195,29 @@ export function apply(callee, ...args) {
   return takes === 0 && typeof result !== "function" ? result : apply(result, ...args.slice(takes));
 }
 
+// intrinsic fun.threadStates/3
+/**
+ * Runs a statement whose blocks reassign variables around it: each takes the
+ * variables' values after its arguments, and gives its result with the new ones.
+ */
+export function fun_threadStates(blocks, initial, statement) {
+  let state = initial;
+  const steps = elementsOf(blocks).map((block) => {
+    const step = (...args) => {
+      const [value, next] = block(...args, state);
+      state = next;
+      return value;
+    };
+    return Object.defineProperty(step, "length", { value: block.length - 1 });
+  });
+  const value = statement(...steps);
+  return [value, state];
+}
+
+// intrinsic fun.threadState/3
+export const fun_threadState = (block, initial, statement) =>
+  fun_threadStates(listOf([block]), initial, statement);
+
 // ── Integers ────────────────────────────────────────────────────────────────
 
 /** A BigInt as a number again where that is exact: equal Integers look alike. */
@@ -330,13 +353,20 @@ export function number_pow(a, b, site) {
   return failAt(site, `exponentiation: result overflowed (${infinity(negative)})`);
 }
 
-/** `operation` of a number as a Float, which has a value for all but `what` says. */
-function math(what, operation, value) {
-  const number = nearestFloat(value);
-  if (!Number.isFinite(number)) return fail(`Math.${what}: the Integer is too large for a Float`);
-  const result = operation(number);
-  return Number.isNaN(result) ? fail(`Math.${what}: undefined result (NaN)`) : new Float(result);
+/** The Float `number` that `Math.what` gives, unless there is none. */
+function mathResult(what, number) {
+  if (Number.isNaN(number)) return fail(`Math.${what}: undefined result (NaN)`);
+  if (!Number.isFinite(number)) return fail(`Math.${what}: result overflowed (${infinity(number < 0)})`);
+  return new Float(number);
 }
+
+/** A number `Math.what` is given, as a bare Float. */
+function mathNumber(what, value) {
+  const number = nearestFloat(value);
+  return Number.isFinite(number) ? number : fail(`Math.${what}: the Integer is too large for a Float`);
+}
+
+const math = (what, operation, value) => mathResult(what, operation(mathNumber(what, value)));
 
 // intrinsic math.sqrt/1
 export const math_sqrt = (value) => math("sqrt", Math.sqrt, value);
@@ -346,6 +376,91 @@ export const math_sin = (value) => math("sin", Math.sin, value);
 
 // intrinsic math.cos/1
 export const math_cos = (value) => math("cos", Math.cos, value);
+
+// intrinsic math.tan/1
+export const math_tan = (value) => math("tan", Math.tan, value);
+
+// intrinsic math.asin/1
+export const math_asin = (value) => math("asin", Math.asin, value);
+
+// intrinsic math.acos/1
+export const math_acos = (value) => math("acos", Math.acos, value);
+
+// intrinsic math.atan/1
+export const math_atan = (value) => math("atan", Math.atan, value);
+
+// intrinsic math.sinh/1
+export const math_sinh = (value) => math("sinh", Math.sinh, value);
+
+// intrinsic math.cosh/1
+export const math_cosh = (value) => math("cosh", Math.cosh, value);
+
+// intrinsic math.tanh/1
+export const math_tanh = (value) => math("tanh", Math.tanh, value);
+
+// intrinsic math.exp/1
+export const math_exp = (value) => math("exp", Math.exp, value);
+
+/** A logarithm, which an Integer past the Floats has too. `base` is the natural one of its base. */
+function logarithm(what, operation, base, value) {
+  if (typeof value !== "bigint" || value < 0n || Number.isFinite(Number(value))) {
+    return operation(mathNumber(what, value));
+  }
+  const shift = value.toString(2).length - 53;
+  return (Math.log(Number(value >> BigInt(shift))) + shift * Math.LN2) / base;
+}
+
+// intrinsic math.log/1
+export const math_log_1 = (value) => mathResult("log", logarithm("log", Math.log, 1, value));
+
+// intrinsic math.log/2
+export const math_log_2 = (value, base) =>
+  mathResult("log", logarithm("log", Math.log, 1, value) / logarithm("log", Math.log, 1, base));
+
+// intrinsic math.log2/1
+export const math_log2 = (value) => mathResult("log2", logarithm("log2", Math.log2, Math.LN2, value));
+
+// intrinsic math.log10/1
+export const math_log10 = (value) => mathResult("log10", logarithm("log10", Math.log10, Math.LN10, value));
+
+// intrinsic math.pow/2
+export const math_pow = (a, b) => mathResult("pow", mathNumber("pow", a) ** mathNumber("pow", b));
+
+// intrinsic math.atan2/2
+export const math_atan2 = (y, x) => mathResult("atan2", Math.atan2(mathNumber("atan2", y), mathNumber("atan2", x)));
+
+// intrinsic math.hypot/2
+/** Scaled where the squares would leave the Floats and the result does not. */
+export function math_hypot(x, y) {
+  const a = Math.abs(mathNumber("hypot", x));
+  const b = Math.abs(mathNumber("hypot", y));
+  const large = Math.max(a, b);
+  const small = Math.min(a, b);
+  if (large === 0) return new Float(0);
+  if (large < 1e150 && small > 1e-150) return new Float(Math.sqrt(a * a + b * b));
+  return mathResult("hypot", large * Math.sqrt(1 + (small / large) ** 2));
+}
+
+// intrinsic math.cbrt/1
+/** The whole root of a whole cube. */
+export function math_cbrt(value) {
+  const number = mathNumber("cbrt", value);
+  const root = Math.abs(number) ** (1 / 3);
+  const whole = Math.round(root);
+  return new Float((number < 0 ? -1 : 1) * (whole ** 3 === Math.abs(number) ? whole : root));
+}
+
+// intrinsic float.formatFixed/2
+/** A Float with so many decimals, a tie going away from zero. */
+export function float_formatFixed(value, places) {
+  if (!(value instanceof Float) || !isInteger(places) || places < 0 || places > 15) {
+    return fail("decimal places must be between 0 and 15");
+  }
+  const size = Math.abs(value.value);
+  const count = Number(places);
+  const digits = size < 1e21 ? size.toFixed(count) : `${BigInt(size)}${count > 0 ? "." : ""}${"0".repeat(count)}`;
+  return value.value < 0 && /[1-9]/.test(digits) ? `-${digits}` : digits;
+}
 
 // intrinsic number.floor/1
 export const number_floor = (value) =>
@@ -549,8 +664,8 @@ const shapes = new Map();
 
 /** Says how the values the program makes are written. */
 export function setShapes(described) {
-  for (const [tag, count, type, name, fields, show, compare] of described) {
-    shapes.set(`${tag}/${count}`, { type, name, fields, show, compare });
+  for (const [tag, count, type, owner, name, fields, show, compare] of described) {
+    shapes.set(`${tag}/${count}`, { type, owner, name, fields, show, compare });
   }
 }
 
@@ -1388,56 +1503,100 @@ export const number_lte = (a, b, _site) => atMost(a, b);
 // intrinsic number.gte/3
 export const number_gte = (a, b, _site) => atLeast(a, b);
 
-// intrinsic prelude.contains?/2
-export function prelude_contains_(value, part) {
-  if (typeof value === "string") return string_contains_(value, part);
-  if (!isTagged(value, "Range", 2)) {
-    return value instanceof Tagged && value.tag === "Range" ? range_member(value, part) : list_member(part, value);
-  }
-  const [first, last] = range_bounds(value);
-  return atLeast(part, first) && atMost(part, last);
+// ── Conversions ─────────────────────────────────────────────────────────────
+
+/** The digit a character stands for, 99 for one that is none. */
+const digitOf = (character) => {
+  const digit = /^[0-9a-z]$/i.test(character) ? parseInt(character, 36) : NaN;
+  return Number.isNaN(digit) ? 99 : digit;
+};
+
+const isRadix = (radix) => isInteger(radix) && radix >= 2 && radix <= 36;
+
+/** The Integer that `text` writes with digits alone, or `None`. */
+function integerOf(text, radix) {
+  const digits = text.replace(/^-/, "");
+  if (digits === "" || ![...digits].every((each) => digitOf(each) < radix)) return atom("None");
+  let number = 0n;
+  if (radix === 10) number = BigInt(digits);
+  else for (const each of digits) number = number * BigInt(radix) + BigInt(digitOf(each));
+  return just(normal(text.startsWith("-") ? -number : number));
 }
 
-// intrinsic prelude.contains?/Range/2
-export const prelude_contains__Range = prelude_contains_;
+/** Without a plus sign before a number. */
+const unsigned = (text) => (/^\+[^+-]/.test(text) ? text.slice(1) : text);
 
-// intrinsic prelude.size/2
-export const prelude_size = () => fail("the size of a value of this type cannot be asked yet");
+// intrinsic integer.fromDigits/2
+export const integer_fromDigits = (text, radix) =>
+  typeof text === "string" && isRadix(radix) ? integerOf(text, radix) : atom("None");
 
-// intrinsic prelude.drop/2
-export const prelude_drop = (value, count) =>
-  typeof value === "string" ? string_drop(value, count) : list_drop(value, count);
-
-// intrinsic prelude.take/2
-export const prelude_take = (value, count) =>
-  typeof value === "string" ? string_take(value, count) : list_take(value, count);
-
-// intrinsic prelude.items/1
-export function prelude_items(value) {
-  if (isMap(value)) return map_entries(value);
-  if (isTagged(value, "Range", 2) || isTagged(value, "Range", 3)) return range_items(value);
-  return fail("the items of a value of this type cannot be listed yet");
+// intrinsic float.fromDigits/1
+export function float_fromDigits(text) {
+  if (typeof text !== "string" || !/^-?[0-9]+(\.[0-9]+)?([eE][+-]?[0-9]+)?$/.test(text)) return atom("None");
+  const number = Number(text);
+  return Number.isFinite(number) ? just(new Float(number)) : atom("None");
 }
 
-// intrinsic prelude.to/2
-export function prelude_to(value, type) {
-  if (isTagged(type, "Type", 3) && type.fields[0] === "String") {
-    // An atom's is its name, where printing one shows it as it is written.
-    return just(typeName(value) === "Atom" ? value.name : prelude_showValue(value));
-  }
-  if (isChar(value) && isTagged(type, "Type", 3) && type.fields[0] === "Integer") return just(value.fields[0]);
-  if (isNumber(value) && type instanceof Tagged) {
-    if (type.fields[0] === "Integer") return just(number_toInteger(value));
-    if (type.fields[0] === "Float") {
-      const number = nearestFloat(value);
-      return Number.isFinite(number) ? just(new Float(number)) : atom("None");
-    }
-  }
-  return fail("a value of this type cannot be converted yet");
+function toFloat(value) {
+  if (typeof value === "string") return float_fromDigits(unsigned(value));
+  if (!isNumber(value)) return atom("None");
+  const number = nearestFloat(value);
+  return Number.isFinite(number) ? just(new Float(number)) : atom("None");
 }
 
-// intrinsic prelude.to/Showable/3
-export const prelude_to_Showable = (value, type, _shows) => prelude_to(value, type);
+function toInteger(value) {
+  if (isChar(value)) return just(value.fields[0]);
+  if (typeof value === "string") return integerOf(unsigned(value), 10);
+  return isNumber(value) ? just(number_toInteger(value)) : atom("None");
+}
+
+/** The bits of the Integers of a size, and whether they have a sign. */
+const sized = new Map([
+  ["Byte", [8, false]], ["UInt8", [8, false]], ["UInt16", [16, false]], ["UInt32", [32, false]],
+  ["UInt64", [64, false]], ["Int8", [8, true]], ["Int16", [16, true]], ["Int32", [32, true]],
+  ["Int64", [64, true]],
+]);
+
+/** The name of a type: of a value of `Type`, or an atom, as a type is written. */
+const typeNamed = (type) => (isTagged(type, "Type", 3) ? type.fields[0] : type instanceof Atom ? type.name : "");
+
+// intrinsic fun.convertTo/2
+/** A value as one of the type, which `type` is a value of, or `None`. */
+export function fun_convertTo_2(value, type) {
+  const name = typeNamed(type);
+  if (sized.has(name)) {
+    const [bits, signed] = sized.get(name);
+    if (!isInteger(value)) return atom("None");
+    const number = BigInt(value);
+    return (signed ? BigInt.asIntN(bits, number) : BigInt.asUintN(bits, number)) === number ? just(value) : atom("None");
+  }
+  switch (name) {
+    case "String": return just(value instanceof Atom && typeName(value) === "Atom" ? value.name : show(value));
+    case "Integer": return toInteger(value);
+    case "Float": return toFloat(value);
+    case "Bool": return typeof value === "boolean" ? just(value) : atom("None");
+    case "List":
+      if (isList(value)) return just(value);
+      if (isTagged(value, "Range", 2) || isTagged(value, "Range", 3)) return just(range_items(value));
+      return Array.isArray(value) ? just(listOf(value)) : atom("None");
+    case "Atom":
+      if (typeof value === "string") return fail("an atom cannot be found by its name yet");
+      return typeName(value) === "Atom" ? just(value) : atom("None");
+    case "Map": case "Tuple": case "Char": case "Function": case "Range": case "Optional": case "Result":
+      return atom("None");
+    default: return fail(`a value cannot be converted to the type ${name} yet`);
+  }
+}
+
+// intrinsic fun.convertTo/3
+/** Between an Integer and a String of its digits in a base. */
+export function fun_convertTo_3(value, type, radix) {
+  const name = typeNamed(type);
+  if (!isRadix(radix)) return atom("None");
+  if (name === "String" && isInteger(value)) return just(value.toString(Number(radix)));
+  if (name === "Integer" && typeof value === "string") return integerOf(unsigned(value), radix);
+  return atom("None");
+}
 
 // intrinsic io.inspect_plain/1
 export const io_inspect_plain = inspect;
@@ -1476,7 +1635,7 @@ function typeName(value) {
   if (value === voidValue) return "Void";
   if (isMap(value)) return "Map";
   if (value === atom("None")) return "Optional";
-  const shape = shapeOf(value);
+  const shape = results.has(value.tag) || isChar(value) ? undefined : shapeOf(value);
   if (shape) return shape.type;
   if (value instanceof Atom) return orderings.has(value.name) ? "Ordering" : "Atom";
   switch (value.tag) {
@@ -1489,8 +1648,38 @@ function typeName(value) {
   }
 }
 
+// intrinsic atom.name/1
+export const atom_name = (value) => value.name;
+
 // intrinsic io.value_type_name/1
 export const io_value_type_name = typeName;
+
+const typeWith = (name, ...args) => new Tagged("Type", [name, listOf(args), true]);
+
+/** The type all of them are of. */
+function commonType(values) {
+  const [first, ...rest] = values.map(type_ofValue);
+  if (!first) return typeWith("?");
+  return rest.every((each) => same(each, first)) ? first : typeWith("Any");
+}
+
+// intrinsic type.ofValue/1
+/** A value's type, as a value of `Type`. */
+export function type_ofValue(value) {
+  if (isTagged(value, "Type", 3)) return value;
+  if (isList(value)) return typeWith("List", commonType(elementsOf(value)));
+  if (isMap(value)) {
+    return value === emptyMap ? typeWith("Map")
+      : typeWith("Map", commonType(elementsOf(map_keys(value))), commonType(elementsOf(map_values(value))));
+  }
+  if (Array.isArray(value)) return typeWith("Tuple", ...value.map(type_ofValue));
+  if (typeof value === "function") return typeWith("Function");
+  if (value === atom("None")) return typeWith("Optional", typeWith("?"));
+  if (isTagged(value, "Just", 1)) return typeWith("Optional", type_ofValue(value.fields[0]));
+  if (isTagged(value, "Ok", 1)) return typeWith("Result", type_ofValue(value.fields[0]), typeWith("?"));
+  if (isTagged(value, "Error", 1)) return typeWith("Result", typeWith("?"), type_ofValue(value.fields[0]));
+  return typeWith(shapeOf(value)?.owner ?? typeName(value));
+}
 
 // intrinsic io.inspectRendered/2
 export function io_inspectRendered(value, rendered) {

@@ -53,10 +53,11 @@ auto addUnitLayouts(
 // (ir/passes/specialize), read from the prebuilt runtime when first needed.
 // `forBeam` lets a program inline the Erlang runtime's functions as well.
 auto useStandardLibrarySpecializations(bool forBeam = true) -> void;
-// A library function's IR, among those recorded for the two above; null for one
-// that is not.
+// A library function's IR as lowered, or null where the library has none.
 auto libraryFunction(const std::string& module, const std::string& name, int arity)
     -> const kex::ir::FunDef*;
+// How the values of the library's types are written, and their functions.
+auto libraryShapes() -> const std::vector<kex::ir::ValueShape>&;
 // The prelude's names, read once from its sources, for completion.
 auto preludeCompletionSymbols() -> const std::vector<kex::semantic::SymbolInfo>&;
 

@@ -101,6 +101,9 @@ struct PreludeBuildModule {
     std::vector<uint8_t> specializableIr;
     // The entry only: its functions a caller may inline (ir::inlinableFunctions).
     std::vector<uint8_t> inlinableIr;
+    // Every function (ir::everyFunction), and the types' shapes.
+    std::vector<uint8_t> functions;
+    std::vector<kex::ir::ValueShape> shapes;
 };
 
 // Build the stdlib entry plus ordinary Kex module companions. The entry keeps
@@ -257,11 +260,13 @@ auto compilePreludeCore(
         // Every module's, as lowered: a companion calls the prelude's and the
         // others', and each ships its own in its .beam for programs to use.
         std::vector<std::vector<uint8_t>> inlinableIr;
+        std::vector<std::vector<uint8_t>> functions;
         std::map<std::string, std::vector<uint8_t>> inlinableTables;
         for (const auto& module : modules) {
             inlinableIr.push_back(
                 kex::ir::encodeFunctionTable(kex::ir::inlinableFunctions(module)));
             inlinableTables.emplace(module.name, inlinableIr.back());
+            functions.push_back(kex::ir::encodeFunctionTable(kex::ir::everyFunction(module)));
         }
         kex::ir::setInlinableFunctions(inlinableFrom(std::move(inlinableTables)));
         auto pipeline = kex::ir::buildModulePipeline();
@@ -281,6 +286,8 @@ auto compilePreludeCore(
             }
             built.emitted = kex::ir::emitCore(modules[i]);
             built.inlinableIr = inlinableIr[i];
+            built.functions = std::move(functions[i]);
+            built.shapes = modules[i].shapes;
             std::ofstream out(dir + "/" + built.emitted.moduleName + ".core");
             if (!out) {
                 return false;
@@ -369,6 +376,9 @@ constexpr const char* kSpecializableChunkId = "KxIR";
 // The chunk of the prelude's .beam files holding the functions a caller may
 // inline.
 constexpr const char* kInlinableChunkId = "KxIn";
+// The file beside them with every function and type of theirs. Erlang reads a .beam whole
+// at each start, and needs none of it.
+constexpr const char* kFunctionsFile = "kex_stdlib_functions.bin";
 
 // The functions the runtime's `module`.beam records in `chunkId`, if it is
 // there: the prelude and each of its companions (`Kex.Math`).
@@ -389,19 +399,40 @@ auto recorded(const std::string& module, const char* chunkId) -> std::optional<F
 }
 } // namespace
 
+namespace {
+// Read when it is first needed.
+auto library() -> const kex::ir::LibraryIr& {
+    static const auto read = [] {
+        std::ifstream file(prebuiltRuntimeBeamDir() + "/" + kFunctionsFile, std::ios::binary);
+        const std::vector<uint8_t> bytes{std::istreambuf_iterator<char>(file), {}};
+        if (bytes.empty()) {
+            throw std::runtime_error(
+                std::string(kFunctionsFile) +
+                " is missing beside the standard library; rebuild or reinstall the Kex toolchain");
+        }
+        return kex::ir::decodeLibrary(bytes);
+    }();
+    return read;
+}
+} // namespace
+
 auto libraryFunction(const std::string& module, const std::string& name, int arity)
     -> const kex::ir::FunDef* {
-    static kex::ir::ForeignFunctionSource inlinable;
-    static kex::ir::ForeignFunctionSource specializable;
+    static kex::ir::ForeignFunctionSource functions;
     static const bool ready = [] {
-        inlinable.set([](const std::string& name) { return recorded(name, kInlinableChunkId); });
-        specializable.set(
-            [](const std::string& name) { return recorded(name, kSpecializableChunkId); });
+        functions.set([](const std::string& name) -> std::optional<FunctionTable> {
+            const auto table = library().tables.find(name);
+            return table == library().tables.end() ? std::nullopt
+                                                   : std::optional<FunctionTable>(table->second);
+        });
         return true;
     }();
     (void)ready;
-    const auto* function = inlinable.find(module, name, arity);
-    return function ? function : specializable.find(module, name, arity);
+    return functions.find(module, name, arity);
+}
+
+auto libraryShapes() -> const std::vector<kex::ir::ValueShape>& {
+    return library().shapes;
 }
 
 auto useStandardLibrarySpecializations(bool forBeam) -> void {
@@ -553,6 +584,20 @@ auto buildPrelude(const std::string& dir, bool verifyHir) -> int {
             module.interface.artifactHash = kex::beam::computeArtifactHash(beam);
             beam.setChunk(kex::beam::KEXI_CHUNK_ID, kex::beam::serializeKexi(module.interface));
             kex::beam::writeBeamFile(beam, beamPath);
+        }
+
+        kex::ir::LibraryIr library;
+        for (auto& module : modules) {
+            library.tables.emplace(module.emitted.moduleName, std::move(module.functions));
+            std::ranges::move(module.shapes, std::back_inserter(library.shapes));
+        }
+        const auto bytes = kex::ir::encodeLibrary(library);
+        std::ofstream file(dir + "/" + kFunctionsFile, std::ios::binary);
+        file.write(
+            reinterpret_cast<const char*>(bytes.data()),
+            static_cast<std::streamsize>(bytes.size()));
+        if (!file.flush()) {
+            throw std::runtime_error(std::string("could not write ") + kFunctionsFile);
         }
     } catch (const std::exception& e) {
         std::cerr << "error: could not attach stdlib interface: " << e.what() << "\n";

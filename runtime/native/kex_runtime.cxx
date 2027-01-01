@@ -85,6 +85,7 @@ struct Shape {
     Text tag;
     int64_t arity;
     Text type;
+    Text owner;
     Text name;
     const Text* fields;
     Value (*show)(Value);
@@ -401,6 +402,16 @@ static auto withMore(Parts args, Parts more) -> Value {
     return all;
 }
 
+// Calls a block that reassigns variables around it, which kex_fun_threadStates
+// made `closure` of: their values are the head of the cell it holds. The block
+// takes them after its arguments, and gives its result with the new ones.
+static auto threadedStep(Value closure, Parts args) -> Value {
+    const auto state = partsOf(partsOf(closure)[3]);
+    const auto result = applyAll(partsOf(closure)[2], partsOf(withMore(args, {state.first, 1})));
+    state[0] = partsOf(result)[1];
+    return partsOf(result)[0];
+}
+
 // Calls a function value that does not take as many arguments as the tuple
 // `given` has. One of several parameters takes a tuple of as many apart, or
 // waits for the rest; one of none ignores them; and what it gives takes those
@@ -411,6 +422,9 @@ static auto withMore(Parts args, Parts more) -> Value {
 extern "C" auto kex_call(Value closure, Value given) -> Value {
     const auto args = partsOf(given);
     const auto taken = bitsOf(partsOf(closure)[1]);
+    if (args.count == taken && isKind(partsOf(closure)[3], Kind::Cell)) {
+        return threadedStep(closure, args);
+    }
     if (args.count == taken) {
         return applyAll(partsOf(closure)[2], partsOf(withMore(partsOf(partsOf(closure)[3]), args)));
     }
@@ -435,6 +449,41 @@ extern "C" auto kex_call(Value closure, Value given) -> Value {
         return result;
     }
     return applyAll(result, {args.first + taken, args.count - taken});
+}
+
+// intrinsic fun.threadStates/3
+// Runs a statement whose blocks reassign variables around it.
+extern "C" auto kex_fun_threadStates(Value blocks, Value initial, Value statement) -> Value {
+    const auto state = kex_cons(initial, initial);
+    int64_t count = 0;
+    for (auto rest = blocks; isKind(rest, Kind::Cell); rest = partsOf(rest)[1]) {
+        count++;
+    }
+    const auto steps = kex_tuple(count);
+    int64_t at = 0;
+    for (auto rest = blocks; isKind(rest, Kind::Cell); rest = partsOf(rest)[1]) {
+        const auto block = partsOf(rest)[0];
+        const auto left = bitsOf(partsOf(block)[1]) - 1;
+        if (left > kMostArguments) {
+            fail("a block of so many parameters cannot reassign variables yet");
+        }
+        const auto step = kex_closure(4);
+        const auto parts = partsOf(step);
+        parts[0] = valueOfCode(kex_calls[left]);
+        parts[1] = static_cast<Value>(left);
+        parts[2] = block;
+        parts[3] = state;
+        partsOf(steps)[at++] = step;
+    }
+    const auto both = kex_tuple(2);
+    partsOf(both)[0] = applyAll(statement, partsOf(steps));
+    partsOf(both)[1] = partsOf(state)[0];
+    return both;
+}
+
+// intrinsic fun.threadState/3
+extern "C" auto kex_fun_threadState(Value block, Value initial, Value statement) -> Value {
+    return kex_fun_threadStates(kex_cons(block, initial), initial, statement);
 }
 
 // ── Atoms ───────────────────────────────────────────────────────────────────
@@ -778,17 +827,31 @@ extern "C" auto kex_number_pow(Value a, Value b, Value site) -> Value {
     return power(a, b, textOf(site));
 }
 
-// `operation` of a number as a Float, which has a value for all but `what` says.
-static auto math(Text what, double (*operation)(double), Value value) -> Value {
+// The Float `number` that `what` gives, unless there is none.
+static auto mathResult(Text what, double number) -> Value {
+    if (__builtin_isnan(number)) {
+        failAbout(what, text(": undefined result (NaN)"));
+    }
+    if (!__builtin_isfinite(number)) {
+        failAbout(
+            what,
+            text(
+                number < 0 ? ": result overflowed (-Infinity)" : ": result overflowed (Infinity)"));
+    }
+    return kex_float(number);
+}
+
+// A number `what` is given, as a machine's.
+static auto mathNumber(Text what, Value value) -> double {
     const auto number = nearestFloat(value);
     if (!__builtin_isfinite(number)) {
         failAbout(what, text(": the Integer is too large for a Float"));
     }
-    const auto result = operation(number);
-    if (__builtin_isnan(result)) {
-        failAbout(what, text(": undefined result (NaN)"));
-    }
-    return kex_float(result);
+    return number;
+}
+
+static auto math(Text what, double (*operation)(double), Value value) -> Value {
+    return mathResult(what, operation(mathNumber(what, value)));
 }
 
 // intrinsic math.sqrt/1
@@ -804,6 +867,159 @@ extern "C" auto kex_math_sin(Value value) -> Value {
 // intrinsic math.cos/1
 extern "C" auto kex_math_cos(Value value) -> Value {
     return math(text("Math.cos"), cos, value);
+}
+
+// intrinsic math.tan/1
+extern "C" auto kex_math_tan(Value value) -> Value {
+    return math(text("Math.tan"), tan, value);
+}
+
+// intrinsic math.asin/1
+extern "C" auto kex_math_asin(Value value) -> Value {
+    return math(text("Math.asin"), asin, value);
+}
+
+// intrinsic math.acos/1
+extern "C" auto kex_math_acos(Value value) -> Value {
+    return math(text("Math.acos"), acos, value);
+}
+
+// intrinsic math.atan/1
+extern "C" auto kex_math_atan(Value value) -> Value {
+    return math(text("Math.atan"), atan, value);
+}
+
+// intrinsic math.sinh/1
+extern "C" auto kex_math_sinh(Value value) -> Value {
+    return math(text("Math.sinh"), sinh, value);
+}
+
+// intrinsic math.cosh/1
+extern "C" auto kex_math_cosh(Value value) -> Value {
+    return math(text("Math.cosh"), cosh, value);
+}
+
+// intrinsic math.tanh/1
+extern "C" auto kex_math_tanh(Value value) -> Value {
+    return math(text("Math.tanh"), tanh, value);
+}
+
+// intrinsic math.exp/1
+extern "C" auto kex_math_exp(Value value) -> Value {
+    return math(text("Math.exp"), exp, value);
+}
+
+// A logarithm, which an Integer past the Floats has too. `base` is the natural
+// one of its base.
+static auto logarithm(Text what, double (*operation)(double), double base, Value value) -> double {
+    if (isFloat(value) || __builtin_isfinite(nearestFloat(value)) || mpz_sgn(bigOf(value)) < 0) {
+        return operation(mathNumber(what, value));
+    }
+    const auto shift = mpz_sizeinbase(bigOf(value), 2) - 53;
+    mpz_t first;
+    mpz_init(first);
+    mpz_tdiv_q_2exp(first, bigOf(value), shift);
+    const auto natural = log(mpz_get_d(first)) + static_cast<double>(shift) * log(2.0);
+    mpz_clear(first);
+    return natural / base;
+}
+
+// intrinsic math.log/1
+extern "C" auto kex_math_log_1(Value value) -> Value {
+    const auto what = text("Math.log");
+    return mathResult(what, logarithm(what, log, 1, value));
+}
+
+// intrinsic math.log/2
+extern "C" auto kex_math_log_2(Value value, Value base) -> Value {
+    const auto what = text("Math.log");
+    return mathResult(what, logarithm(what, log, 1, value) / logarithm(what, log, 1, base));
+}
+
+// intrinsic math.log2/1
+extern "C" auto kex_math_log2(Value value) -> Value {
+    const auto what = text("Math.log2");
+    return mathResult(what, logarithm(what, log2, log(2.0), value));
+}
+
+// intrinsic math.log10/1
+extern "C" auto kex_math_log10(Value value) -> Value {
+    const auto what = text("Math.log10");
+    return mathResult(what, logarithm(what, log10, log(10.0), value));
+}
+
+// intrinsic math.pow/2
+extern "C" auto kex_math_pow(Value a, Value b) -> Value {
+    const auto what = text("Math.pow");
+    return mathResult(what, pow(mathNumber(what, a), mathNumber(what, b)));
+}
+
+// intrinsic math.atan2/2
+extern "C" auto kex_math_atan2(Value y, Value x) -> Value {
+    const auto what = text("Math.atan2");
+    return mathResult(what, atan2(mathNumber(what, y), mathNumber(what, x)));
+}
+
+// intrinsic math.hypot/2
+// Scaled where the squares would leave the Floats and the result does not.
+extern "C" auto kex_math_hypot(Value x, Value y) -> Value {
+    const auto what = text("Math.hypot");
+    const auto a = __builtin_fabs(mathNumber(what, x));
+    const auto b = __builtin_fabs(mathNumber(what, y));
+    const auto large = a > b ? a : b;
+    const auto small = a > b ? b : a;
+    if (large == 0) {
+        return kex_float(0);
+    }
+    if (large < 1e150 && small > 1e-150) {
+        return kex_float(sqrt(a * a + b * b));
+    }
+    const auto ratio = small / large;
+    return mathResult(what, large * sqrt(1 + ratio * ratio));
+}
+
+// intrinsic math.cbrt/1
+// The whole root of a whole cube.
+extern "C" auto kex_math_cbrt(Value value) -> Value {
+    const auto number = mathNumber(text("Math.cbrt"), value);
+    const auto size = __builtin_fabs(number);
+    const auto root = pow(size, 1.0 / 3.0);
+    const auto whole = round(root);
+    const auto nearest = whole * whole * whole == size ? whole : root;
+    return kex_float(number < 0 ? -nearest : nearest);
+}
+
+// intrinsic float.formatFixed/2
+// A Float with so many decimals, a tie going away from zero where C takes the
+// even digit. A Float has at most 1074 decimals, so all of them are asked for.
+extern "C" auto kex_float_formatFixed(Value value, Value places) -> Value {
+    if (!isFloat(value) || !isSmall(places) || numberOf(places) < 0 || numberOf(places) > 15) {
+        fail("decimal places must be between 0 and 15");
+    }
+    // A zero before them, for what is carried.
+    char digits[1500] = "0";
+    const auto number = kex_float_value(value);
+    snprintf(digits + 1, sizeof digits - 1, "%.1074f", __builtin_fabs(number));
+    const auto point = strchr(digits, '.') - digits;
+    const auto end = numberOf(places) == 0 ? point : point + 1 + numberOf(places);
+    if (digits[numberOf(places) == 0 ? point + 1 : end] >= '5') {
+        auto at = end - 1;
+        while (digits[at] == '9' || digits[at] == '.') {
+            digits[at] = digits[at] == '.' ? '.' : '0';
+            at--;
+        }
+        digits[at]++;
+    }
+    const auto start = digits[0] == '0' ? 1 : 0;
+    const Text written = {digits + start, end - start};
+    bool isZero = true;
+    for (int64_t i = 0; i < written.count; i++) {
+        isZero = isZero && (written.bytes[i] == '0' || written.bytes[i] == '.');
+    }
+    Writer out(Kind::String, written.count + 1);
+    out.add(text(number < 0 && !isZero ? "-" : ""));
+    out.add(written);
+    return out.value();
 }
 
 // A Float that is a whole number, as an Integer.
@@ -1710,9 +1926,89 @@ static auto addTypeName(Writer& out, Value value) -> void {
                                                   : text("Any"));
 }
 
+// intrinsic atom.name/1
+extern "C" auto kex_atom_name(Value value) -> Value {
+    return stringOf(textOf(value));
+}
+
 // intrinsic io.value_type_name/1
 extern "C" auto kex_io_value_type_name(Value value) -> Value {
     return stringOf(typeNameOf(value));
+}
+
+static auto typeWith(Text name, Value args) -> Value {
+    const auto type = kex_tagged(4);
+    const auto parts = partsOf(type);
+    parts[0] = atomNamed("Type");
+    parts[1] = stringOf(name);
+    parts[2] = args;
+    parts[3] = known.yes;
+    return type;
+}
+
+static auto typeWith(const char* name) -> Value {
+    return typeWith(text(name), known.nil);
+}
+
+static auto listOf(Value only) -> Value {
+    return kex_cons(only, known.nil);
+}
+
+extern "C" auto kex_type_ofValue(Value value) -> Value;
+
+// The type all of a list's elements are of.
+static auto commonType(Value list) -> Value {
+    if (!isKind(list, Kind::Cell)) {
+        return typeWith("?");
+    }
+    const auto first = kex_type_ofValue(partsOf(list)[0]);
+    for (auto rest = partsOf(list)[1]; isKind(rest, Kind::Cell); rest = partsOf(rest)[1]) {
+        if (!same(first, kex_type_ofValue(partsOf(rest)[0]))) {
+            return typeWith("Any");
+        }
+    }
+    return first;
+}
+
+// intrinsic type.ofValue/1
+// A value's type, as a value of `Type`.
+extern "C" auto kex_type_ofValue(Value value) -> Value {
+    if (kex_is_tagged(value, atomNamed("Type"), 3) == known.yes) {
+        return value;
+    }
+    if (isList(value)) {
+        return typeWith(text("List"), listOf(commonType(value)));
+    }
+    if (value == known.emptyMap) {
+        return typeWith("Map");
+    }
+    if (isMap(value)) {
+        return typeWith(
+            text("Map"),
+            kex_cons(commonType(kex_map_keys(value)), listOf(commonType(kex_map_values(value)))));
+    }
+    if (isKind(value, Kind::Tuple)) {
+        auto types = known.nil;
+        for (int64_t i = partsOf(value).count - 1; i >= 0; i--) {
+            types = kex_cons(kex_type_ofValue(partsOf(value)[i]), types);
+        }
+        return typeWith(text("Tuple"), types);
+    }
+    if (isKind(value, Kind::Closure)) {
+        return typeWith("Function");
+    }
+    if (value == known.none) {
+        return typeWith(text("Optional"), listOf(typeWith("?")));
+    }
+    if (isKind(value, Kind::Tagged) && isResult(partsOf(value)[0])) {
+        const auto tag = partsOf(value)[0];
+        const auto held = kex_type_ofValue(partsOf(value)[1]);
+        return tag == known.just ? typeWith(text("Optional"), listOf(held))
+               : tag == known.ok ? typeWith(text("Result"), kex_cons(held, listOf(typeWith("?"))))
+                                 : typeWith(text("Result"), kex_cons(typeWith("?"), listOf(held)));
+    }
+    const auto* shape = shapeOf(value);
+    return typeWith(shape ? shape->owner : typeNameOf(value), known.nil);
 }
 
 // intrinsic io.inspectRendered/2
@@ -3169,52 +3465,6 @@ extern "C" auto kex_number_gte(Value a, Value b, Value) -> Value {
     return kex_at_least(a, b);
 }
 
-// intrinsic prelude.contains?/2
-extern "C" auto kex_prelude_contains_(Value value, Value part) -> Value {
-    if (isKind(value, Kind::String)) {
-        return kex_string_contains_(value, part);
-    }
-    if (!isRange(value)) {
-        return kex_list_member(part, value);
-    }
-    const auto parts = partsOf(value);
-    return parts.count == 4 ? kex_range_member(value, part)
-                            : truth(compare(part, parts[1]) >= 0 && compare(part, parts[2]) <= 0);
-}
-
-// intrinsic prelude.contains?/Range/2
-extern "C" auto kex_prelude_contains__Range(Value value, Value part) -> Value {
-    return kex_prelude_contains_(value, part);
-}
-
-// intrinsic prelude.size/2
-extern "C" [[noreturn]] auto kex_prelude_size(Value, Value) -> Value {
-    fail("the size of a value of this type cannot be asked yet");
-}
-
-// intrinsic prelude.drop/2
-extern "C" auto kex_prelude_drop(Value value, Value count) -> Value {
-    return isKind(value, Kind::String) ? kex_string_drop(value, count)
-                                       : kex_list_drop(value, count);
-}
-
-// intrinsic prelude.take/2
-extern "C" auto kex_prelude_take(Value value, Value count) -> Value {
-    return isKind(value, Kind::String) ? kex_string_take(value, count)
-                                       : kex_list_take(value, count);
-}
-
-// intrinsic prelude.items/1
-extern "C" auto kex_prelude_items(Value value) -> Value {
-    if (isMap(value)) {
-        return kex_map_entries(value);
-    }
-    if (!isRange(value)) {
-        fail("the items of a value of this type cannot be listed yet");
-    }
-    return kex_range_items(value);
-}
-
 // Whether it is an atom a program writes as one, and no value of a type.
 static auto isPlainAtom(Value value) -> bool {
     return sameText(typeNameOf(value), text("Atom"));
@@ -3224,31 +3474,218 @@ static auto isStringNamed(Value value, const char* name) -> bool {
     return isKind(value, Kind::String) && sameText(textOf(value), text(name));
 }
 
-// intrinsic prelude.to/2
-extern "C" auto kex_prelude_to(Value value, Value type) -> Value {
-    if (isKind(type, Kind::Tagged) && isStringNamed(partsOf(type)[1], "String")) {
-        // An atom's is its name, where printing one shows it as it is written.
-        return justOf(isPlainAtom(value) ? stringOf(textOf(value)) : kex_prelude_showValue(value));
+// The digit a byte stands for, 99 for one that is none.
+static auto digitOf(char byte) -> int64_t {
+    if (byte >= '0' && byte <= '9') {
+        return byte - '0';
     }
-    if (isChar(value) && isKind(type, Kind::Tagged) && isStringNamed(partsOf(type)[1], "Integer")) {
-        return justOf(partsOf(value)[1]);
+    if (byte >= 'a' && byte <= 'z') {
+        return byte - 'a' + 10;
     }
-    if (isNumber(value) && isKind(type, Kind::Tagged)) {
-        const auto name = partsOf(type)[1];
-        if (isStringNamed(name, "Integer")) {
-            return justOf(kex_number_toInteger(value));
-        }
-        if (isStringNamed(name, "Float")) {
-            const auto number = nearestFloat(value);
-            return __builtin_isfinite(number) ? justOf(kex_float(number)) : known.none;
-        }
-    }
-    fail("a value of this type cannot be converted yet");
+    return byte >= 'A' && byte <= 'Z' ? byte - 'A' + 10 : 99;
 }
 
-// intrinsic prelude.to/Showable/3
-extern "C" auto kex_prelude_to_Showable(Value value, Value type, Value) -> Value {
-    return kex_prelude_to(value, type);
+static auto digitsFrom(Text digits, int64_t at, int64_t radix) -> int64_t {
+    int64_t count = 0;
+    while (at + count < digits.count && digitOf(digits.bytes[at + count]) < radix) {
+        count++;
+    }
+    return count;
+}
+
+// `written` with a zero after it, as C reads text.
+static auto terminated(Text written) -> const char* {
+    Writer copy(Kind::String, written.count + 1);
+    copy.add(written);
+    copy.add({"", 1});
+    return textOf(copy.value()).bytes;
+}
+
+// The base a conversion names, or 0 for a value that is none.
+static auto radixOf(Value value) -> int64_t {
+    const auto radix = isSmall(value) ? numberOf(value) : 0;
+    return radix >= 2 && radix <= 36 ? radix : 0;
+}
+
+// The Integer that `written` writes with digits alone, or `None`.
+static auto integerIn(Text written, int64_t radix) -> Value {
+    const int64_t start = written.count > 0 && written.bytes[0] == '-' ? 1 : 0;
+    const auto digits = digitsFrom(written, start, radix);
+    if (digits == 0 || start + digits != written.count) {
+        return known.none;
+    }
+    mpz_t number;
+    mpz_init_set_str(number, terminated(written), static_cast<int>(radix));
+    return justOf(integerOf(number));
+}
+
+// Without a plus sign before a number.
+static auto withoutPlus(Text written) -> Text {
+    const bool plus = written.count > 1 && written.bytes[0] == '+' && written.bytes[1] != '+' &&
+                      written.bytes[1] != '-';
+    return plus ? after(written, 1) : written;
+}
+
+// The Float that `written` writes as Kex does, or `None`.
+static auto floatIn(Text written) -> Value {
+    int64_t at = written.count > 0 && written.bytes[0] == '-' ? 1 : 0;
+    const auto whole = digitsFrom(written, at, 10);
+    at += whole;
+    if (whole == 0) {
+        return known.none;
+    }
+    if (at < written.count && written.bytes[at] == '.') {
+        const auto fraction = digitsFrom(written, at + 1, 10);
+        if (fraction == 0) {
+            return known.none;
+        }
+        at += 1 + fraction;
+    }
+    if (at < written.count && (written.bytes[at] == 'e' || written.bytes[at] == 'E')) {
+        at++;
+        if (at < written.count && (written.bytes[at] == '+' || written.bytes[at] == '-')) {
+            at++;
+        }
+        const auto exponent = digitsFrom(written, at, 10);
+        if (exponent == 0) {
+            return known.none;
+        }
+        at += exponent;
+    }
+    if (at != written.count) {
+        return known.none;
+    }
+    const auto number = strtod(terminated(written), nullptr);
+    return __builtin_isfinite(number) ? justOf(kex_float(number)) : known.none;
+}
+
+// intrinsic integer.fromDigits/2
+extern "C" auto kex_integer_fromDigits(Value written, Value radix) -> Value {
+    return isKind(written, Kind::String) && radixOf(radix) != 0
+               ? integerIn(textOf(written), radixOf(radix))
+               : known.none;
+}
+
+// intrinsic float.fromDigits/1
+extern "C" auto kex_float_fromDigits(Value written) -> Value {
+    return isKind(written, Kind::String) ? floatIn(textOf(written)) : known.none;
+}
+
+// Whether an Integer has a place among those of `bits` bits.
+static auto fitsIn(Value value, size_t bits, bool hasSign) -> bool {
+    const Operand integer(value);
+    if (mpz_sgn(integer.number()) >= 0) {
+        return mpz_sizeinbase(integer.number(), 2) <= bits - (hasSign ? 1 : 0);
+    }
+    mpz_t rest;
+    mpz_init(rest);
+    mpz_com(rest, integer.number());
+    const bool fitting = hasSign && mpz_sizeinbase(rest, 2) <= bits - 1;
+    mpz_clear(rest);
+    return fitting;
+}
+
+struct Sized {
+    const char* name;
+    size_t bits;
+    bool hasSign;
+};
+static constexpr Sized kSized[] = {
+    {"Byte", 8, false},    {"UInt8", 8, false},   {"UInt16", 16, false},
+    {"UInt32", 32, false}, {"UInt64", 64, false}, {"Int8", 8, true},
+    {"Int16", 16, true},   {"Int32", 32, true},   {"Int64", 64, true}};
+// The types nothing of another one is converted to.
+static constexpr const char* kUnconverted[] = {"Map",      "Tuple",  "Char", "Function",
+                                               "Optional", "Result", "Range"};
+
+// The name of a type: of a value of `Type`, or an atom, as a type is written.
+static auto typeNamed(Value type) -> Value {
+    if (isKind(type, Kind::Atom)) {
+        return stringOf(textOf(type));
+    }
+    return kex_is_tagged(type, atomNamed("Type"), 3) == known.yes ? partsOf(type)[1]
+                                                                  : stringOf(text(""));
+}
+
+// intrinsic fun.convertTo/2
+// A value as one of the type, which `type` is a value of, or `None`.
+extern "C" auto kex_fun_convertTo_2(Value value, Value type) -> Value {
+    const auto name = typeNamed(type);
+    if (isStringNamed(name, "String")) {
+        return justOf(isPlainAtom(value) ? stringOf(textOf(value)) : kex_kex_show(value));
+    }
+    if (isStringNamed(name, "Integer")) {
+        if (isKind(value, Kind::String)) {
+            return integerIn(withoutPlus(textOf(value)), 10);
+        }
+        return isChar(value)     ? justOf(partsOf(value)[1])
+               : isNumber(value) ? justOf(kex_number_toInteger(value))
+                                 : known.none;
+    }
+    if (isStringNamed(name, "Float")) {
+        if (isKind(value, Kind::String)) {
+            return floatIn(withoutPlus(textOf(value)));
+        }
+        if (!isNumber(value)) {
+            return known.none;
+        }
+        const auto number = nearestFloat(value);
+        return __builtin_isfinite(number) ? justOf(kex_float(number)) : known.none;
+    }
+    if (isStringNamed(name, "Bool")) {
+        return value == known.yes || value == known.no ? justOf(value) : known.none;
+    }
+    for (const auto& each : kSized) {
+        if (isStringNamed(name, each.name)) {
+            return isInteger(value) && fitsIn(value, each.bits, each.hasSign) ? justOf(value)
+                                                                              : known.none;
+        }
+    }
+    if (isStringNamed(name, "List")) {
+        if (isList(value) || isRange(value)) {
+            return justOf(elementsOf(value));
+        }
+        if (!isKind(value, Kind::Tuple)) {
+            return known.none;
+        }
+        const auto parts = partsOf(value);
+        ListWriter list;
+        for (int64_t i = 0; i < parts.count; i++) {
+            list.add(parts[i]);
+        }
+        return justOf(list.before(known.nil));
+    }
+    if (isStringNamed(name, "Atom")) {
+        if (isKind(value, Kind::String)) {
+            fail("an atom cannot be found by its name yet");
+        }
+        return isPlainAtom(value) ? justOf(value) : known.none;
+    }
+    for (const auto* each : kUnconverted) {
+        if (isStringNamed(name, each)) {
+            return known.none;
+        }
+    }
+    fail("a value cannot be converted to this type yet");
+}
+
+// intrinsic fun.convertTo/3
+// Between an Integer and a String of its digits in a base.
+extern "C" auto kex_fun_convertTo_3(Value value, Value type, Value radix) -> Value {
+    const auto name = typeNamed(type);
+    const auto base = radixOf(radix);
+    if (base == 0) {
+        return known.none;
+    }
+    if (isStringNamed(name, "String") && isInteger(value)) {
+        const Operand integer(value);
+        // GMP makes the room, for a sign and the zero at its end too.
+        auto* digits = mpz_get_str(nullptr, static_cast<int>(base), integer.number());
+        return justOf(stringOf(text(digits)));
+    }
+    return isStringNamed(name, "Integer") && isKind(value, Kind::String)
+               ? integerIn(withoutPlus(textOf(value)), base)
+               : known.none;
 }
 
 // intrinsic fun.patternMismatch/2

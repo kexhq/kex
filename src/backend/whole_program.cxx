@@ -14,6 +14,7 @@
 #include <deque>
 #include <map>
 #include <optional>
+#include <ranges>
 #include <sstream>
 #include <stdexcept>
 #include <type_traits>
@@ -36,6 +37,14 @@ auto expr(auto node) -> ExprPtr {
 
 // Where BEAM looks functions up by their names.
 constexpr std::string_view kRuntimeIo = "kex_io";
+
+// The tags of the values the runtimes make on their own, with how many fields.
+const std::set<std::pair<std::string, int>> kMadeAnyway = {
+    {"true", 0},  {"false", 0},   {ir::litUnitName, 0}, {"None", 0}, {"Less", 0},
+    {"Equal", 0}, {"Greater", 0}, {"Just", 1},          {"Ok", 1},   {"Error", 1},
+    {"Char", 1},  {"Range", 2},   {"Range", 3},         {"atom", 0}, {"bool", 0},
+    {"char", 0},  {"float", 0},   {"integer", 0},       {"list", 0}, {"map", 0},
+    {"none", 0},  {"other", 0},   {"string", 0},        {"tuple", 0}};
 
 auto cloneFunction(const ir::FunDef& function) -> ir::FunDef {
     ir::FunDef copy;
@@ -80,18 +89,18 @@ auto intrinsicName(const std::string& module, const std::string& name) -> std::s
 
 class Gatherer {
 public:
-    Gatherer(
-        const std::vector<ir::Module>& modules,
-        const LibraryFunctions& library,
-        const Backend& backend)
+    Gatherer(const std::vector<ir::Module>& modules, const Library& library, const Backend& backend)
         : m_library(library), m_target(backend.name()), m_intrinsics(backend.intrinsics()) {
         for (const auto& module : modules) {
             for (const auto& function : module.functions) {
                 m_own[{module.name, function.name, function.arity}] = &function;
             }
             for (const auto& shape : module.shapes) {
-                m_shapes.try_emplace({shape.tag, shape.arity}, &shape);
+                m_shapes.try_emplace({shape.tag, shape.arity}, Declared{&shape, true});
             }
+        }
+        for (const auto& shape : library.shapes) {
+            m_shapes.try_emplace({shape.tag, shape.arity}, Declared{&shape, false});
         }
     }
 
@@ -99,23 +108,12 @@ public:
         WholeProgram program;
         program.main = reach(entry, "main", mainArity);
         program.mainArity = mainArity;
-        while (const auto next = nextFunction()) {
-            const auto& [module, function] = *next;
-            auto copy = cloneFunction(*function);
-            copy.name = module + ":" + function->name;
-            m_module = module;
-            m_picksByType = function->isCollisionDispatcher &&
-                            !m_own.contains({module, function->name, function->arity});
-            for (auto& clause : copy.clauses) {
-                if (clause.test) {
-                    unsupported("a clause's test", m_target);
-                }
-                if (clause.guard && *clause.guard) {
-                    neutralize(*clause.guard);
-                }
-                neutralize(clause.body);
-            }
-            program.functions.push_back(std::move(copy));
+        do {
+            gatherReached(program);
+        } while (choose() || release());
+        dropHeld();
+        for (auto& [_, choice] : m_choices) {
+            program.functions.push_back(std::move(choice.function));
         }
         if (!m_missing.empty()) {
             std::string all;
@@ -133,6 +131,28 @@ public:
     }
 
 private:
+    // The functions reached so far, and what they reach.
+    auto gatherReached(WholeProgram& program) -> void {
+        while (const auto next = nextFunction()) {
+            const auto& [module, function] = *next;
+            auto copy = cloneFunction(*function);
+            copy.name = module + ":" + function->name;
+            m_module = module;
+            m_fromLibrary = !m_own.contains({module, function->name, function->arity});
+            m_picksByType = function->isCollisionDispatcher && m_fromLibrary;
+            for (auto& clause : copy.clauses) {
+                if (clause.test) {
+                    unsupported("a clause's test", m_target);
+                }
+                if (clause.guard && *clause.guard) {
+                    neutralize(*clause.guard);
+                }
+                neutralize(clause.body);
+            }
+            program.functions.push_back(std::move(copy));
+        }
+    }
+
     struct Key {
         std::string module;
         std::string name;
@@ -179,7 +199,7 @@ private:
         const ir::FunDef* function = nullptr;
         if (const auto own = m_own.find(key); own != m_own.end()) {
             function = own->second;
-        } else if (const auto* found = m_library(module, name, arity)) {
+        } else if (const auto* found = m_library.function(module, name, arity)) {
             auto& alone = m_libraryPrepared[key];
             function = alone ? alone : alone = prepared(module, *found);
         }
@@ -198,11 +218,12 @@ private:
     // A value the program makes: how it shows is part of the program, and so is
     // what its type's own `showValue` and `compare` reach.
     auto made(const std::string& tag, int arity) -> void {
+        m_seen.emplace(tag, arity);
         const auto found = m_shapes.find({tag, arity});
         if (found == m_shapes.end() || m_made.contains(found->first)) {
             return;
         }
-        const auto& shape = *found->second;
+        const auto& shape = *found->second.shape;
         auto& kept = m_made[found->first];
         kept.shape = &shape;
         // Whatever makes it, it is there to be shown and compared.
@@ -227,75 +248,161 @@ private:
         return {};
     }
 
-    // A call of the function called `args[1]` of whatever type the value
-    // `args[0]` is of, with the list `args[2]` of the other arguments. BEAM looks
-    // it up by its name when the program runs. Here every type is known, so it is
-    // a choice between those that have such a function, and `otherwise` for a
-    // value of any other. `overload` spells the types of the parameters where the
-    // type has several of the name, and `context` is what a foul one may take
-    // after the arguments.
-    auto
-    picked(const Call& call, const std::string& overload, const ExprPtr& context, ExprPtr otherwise)
-        -> ExprPtr {
-        const auto& value = call.args[0];
+    // A shape a type of the program's declares, or one of the library's.
+    struct Declared {
+        const ir::ValueShape* shape;
+        bool isOwn;
+    };
+
+    // What a call names that BEAM finds a function for when the program runs.
+    struct Lookup {
+        std::string name;
+        // The types of its parameters, where a type has several of the name.
+        std::string overload;
+        // How many arguments it is given, the value it is a function of first.
+        int arity = 0;
+        // Whether a field of the value may hold it. A foul one then may take a
+        // context after its arguments, and the last parameters of the choice are
+        // the call's place and that context.
+        bool orField = false;
+        auto operator<=>(const Lookup&) const = default;
+    };
+
+    // A function that makes such a call: every type is known here, so it chooses
+    // between those that have the function.
+    struct Choice {
+        ir::FunDef function;
+        std::set<std::pair<std::string, int>> considered;
+    };
+
+    // The call for `args`: the value, the function's name, a list of the other
+    // arguments and, of `orField`, the place and the context.
+    auto chosen(Call call, const std::string& overload, bool orField) -> ExprPtr {
+        auto* list = std::get_if<ir::MakeList>(&call.args[2]->node);
         const auto* name = std::get_if<ir::Lit>(&call.args[1]->node);
-        const auto* list = std::get_if<ir::MakeList>(&call.args[2]->node);
         if (!name || !list || list->rest) {
-            return otherwise;
+            return failure("a function whose name is worked out");
         }
-        const auto arity = static_cast<int>(list->elements.size()) + 1;
-        // What the program's own types need is refused as any other of its code.
-        const bool picksByType = std::exchange(m_picksByType, false);
-        ir::Match match;
-        match.subjects.push_back(ir::cloneExpr(*value));
-        for (const auto& [_, shape] : m_shapes) {
-            const auto function = shape->functions.find(name->text);
-            if (function == shape->functions.end()) {
-                continue;
-            }
-            std::string full;
-            if (!overload.empty()) {
-                full = reachOwn(
-                    {ir::detail::mangleReceiverSignature(name->text, {shape->owner, overload}),
-                     function->second.modules},
-                    arity);
-            }
-            if (full.empty()) {
-                full = reachOwn(function->second, arity);
-            }
-            const bool takesContext = full.empty() && context;
-            if (takesContext) {
-                full = reachOwn(function->second, arity + 1);
-            }
-            if (full.empty()) {
-                continue;
+        Lookup lookup{name->text, overload, static_cast<int>(list->elements.size()) + 1, orField};
+        std::vector<ExprPtr> args;
+        args.push_back(std::move(call.args[0]));
+        std::ranges::move(list->elements, std::back_inserter(args));
+        if (orField) {
+            args.push_back(std::move(call.args[3]));
+            args.push_back(std::move(call.args[4]));
+        }
+        const auto count = static_cast<int>(args.size());
+        const auto [found, added] = m_choices.try_emplace(std::move(lookup));
+        auto& function = found->second.function;
+        if (added) {
+            function = choiceFor(found->first, count);
+        }
+        return expr(Call{"", function.name, count, std::move(args), call.tail});
+    }
+
+    // One that has no type to choose yet.
+    auto choiceFor(const Lookup& lookup, int count) -> ir::FunDef {
+        ir::FunDef function;
+        function.name = "choose:" + lookup.name + (lookup.orField ? ":field" : "") +
+                        (lookup.overload.empty() ? "" : ":" + lookup.overload);
+        function.arity = count;
+        ir::FunClause clause;
+        for (int i = 0; i < count; i++) {
+            auto param = std::make_unique<ir::Pattern>();
+            param->kind = ir::PatKind::Var;
+            param->name = argument(i);
+            clause.params.push_back(std::move(param));
+        }
+        ir::MatchClause otherwise;
+        otherwise.patterns.push_back(std::make_unique<ir::Pattern>(ir::Pattern{ir::PatKind::Wild}));
+        if (lookup.orField) {
+            std::vector<ExprPtr> rest;
+            for (int i = 1; i < lookup.arity; i++) {
+                rest.push_back(ir::var(argument(i)));
             }
             std::vector<ExprPtr> args;
-            args.push_back(ir::cloneExpr(*value));
-            for (const auto& each : list->elements) {
-                args.push_back(ir::cloneExpr(*each));
-            }
-            if (takesContext) {
-                args.push_back(ir::cloneExpr(*context));
-            }
-            const auto count = static_cast<int>(args.size());
-            ir::MatchClause clause;
-            // A value without fields is an atom.
-            clause.patterns.push_back(
-                shape->arity == 0 ? ir::atomPattern(shape->tag)
-                                  : ir::constructorPattern(shape->tag, shape->arity));
-            clause.body = expr(Call{"", std::move(full), count, std::move(args), call.tail});
-            match.clauses.push_back(std::move(clause));
+            args.push_back(ir::var(argument(0)));
+            args.push_back(ir::lit(ir::LitKind::String, lookup.name));
+            args.push_back(expr(ir::MakeList{std::move(rest), std::nullopt}));
+            args.push_back(ir::var(argument(lookup.arity)));
+            args.push_back(ir::var(argument(lookup.arity + 1)));
+            otherwise.body = intrinsic("io.call_field_or_fail", std::move(args), {});
+        } else {
+            otherwise.body = failure("this stand-in for a capability");
         }
-        m_picksByType = picksByType;
-        if (match.clauses.empty()) {
-            return otherwise;
+        ir::Match match;
+        match.subjects.push_back(ir::var(argument(0)));
+        match.clauses.push_back(std::move(otherwise));
+        clause.body = expr(std::move(match));
+        function.clauses.push_back(std::move(clause));
+        return function;
+    }
+
+    static auto argument(int index) -> std::string {
+        return "arg" + std::to_string(index);
+    }
+
+    // Has each choice consider the types of the values made so far. Whether
+    // that may have reached another function.
+    auto choose() -> bool {
+        bool more = false;
+        m_onlyPerType = false;
+        for (auto& [lookup, choice] : m_choices) {
+            for (const auto& [key, _] : m_made) {
+                if (!choice.considered.insert(key).second) {
+                    continue;
+                }
+                const auto& declared = m_shapes.at(key);
+                // One of the library's may be made where the program never looks.
+                m_picksByType = !declared.isOwn;
+                if (auto body = implementation(lookup, *declared.shape)) {
+                    ir::MatchClause clause;
+                    clause.patterns.push_back(
+                        key.second == 0 ? ir::atomPattern(key.first)
+                                        : ir::constructorPattern(key.first, key.second));
+                    clause.body = std::move(body);
+                    auto& match = std::get<ir::Match>(choice.function.clauses.front().body->node);
+                    match.clauses.insert(match.clauses.end() - 1, std::move(clause));
+                    more = true;
+                }
+            }
         }
-        ir::MatchClause rest;
-        rest.patterns.push_back(std::make_unique<ir::Pattern>(ir::Pattern{ir::PatKind::Wild}));
-        rest.body = std::move(otherwise);
-        match.clauses.push_back(std::move(rest));
-        return expr(std::move(match));
+        m_picksByType = false;
+        return more;
+    }
+
+    // The call of the shape's own function, or null for a type without one.
+    auto implementation(const Lookup& lookup, const ir::ValueShape& shape) -> ExprPtr {
+        const auto function = shape.functions.find(lookup.name);
+        if (function == shape.functions.end()) {
+            return nullptr;
+        }
+        std::string full;
+        if (!lookup.overload.empty()) {
+            full = reachOwn(
+                {ir::detail::mangleReceiverSignature(lookup.name, {shape.owner, lookup.overload}),
+                 function->second.modules},
+                lookup.arity);
+        }
+        if (full.empty()) {
+            full = reachOwn(function->second, lookup.arity);
+        }
+        const bool takesContext = full.empty() && lookup.orField;
+        if (takesContext) {
+            full = reachOwn(function->second, lookup.arity + 1);
+        }
+        if (full.empty()) {
+            return nullptr;
+        }
+        std::vector<ExprPtr> args;
+        for (int i = 0; i < lookup.arity; i++) {
+            args.push_back(ir::var(argument(i)));
+        }
+        if (takesContext) {
+            args.push_back(ir::var(argument(lookup.arity + 1)));
+        }
+        const auto count = static_cast<int>(args.size());
+        return expr(Call{"", std::move(full), count, std::move(args), true});
     }
 
     // A library function as recorded has had no pass run over it.
@@ -333,6 +440,10 @@ private:
             // Reported together, by `run`.
             m_missing.insert(spelled + (site.empty() ? "" : " (" + site + ")"));
         }
+        // The runtime makes a record of the library's itself.
+        if (name == "type.ofValue") {
+            made("Type", 3);
+        }
         Call call;
         call.module = kIntrinsic;
         // `list.join/1` and `list.join/2`: neither language has both by one name.
@@ -363,6 +474,17 @@ private:
                 return expr(Call{"", std::move(full), arity, std::move(args), tail});
             }
         }
+        // A module written in Kex has all its functions here, so this one is
+        // nowhere: lowering calls it for a value of a type it does not expect.
+        // BEAM fails too, where such a call is run.
+        const bool isKex =
+            module == names::kPreludeModule || module.starts_with(names::kStdlibModulePrefix);
+        if (isKex && !has(shown, arity)) {
+            std::vector<ExprPtr> message;
+            message.push_back(
+                ir::lit(ir::LitKind::String, site + "runtime error: undefined function: " + name));
+            return intrinsic("value.error", std::move(message), {});
+        }
         return intrinsic(shown, std::move(args), site);
     }
 
@@ -384,6 +506,25 @@ private:
                 e = failure(lacking);
                 return;
             }
+        }
+        if (auto* test = std::get_if<ir::Intrinsic>(&e->node);
+            test && test->op == ir::Op::IsTagged) {
+            // The tag it asks for is not a value.
+            neutralize(test->args[0]);
+            return;
+        }
+        if (auto* match = std::get_if<ir::Match>(&e->node); match && m_fromLibrary) {
+            for (auto& subject : match->subjects) {
+                neutralize(subject);
+            }
+            for (std::size_t i = 0; i < match->clauses.size(); i++) {
+                if (possible(match->clauses[i])) {
+                    neutralize(match->clauses[i]);
+                } else {
+                    m_held.push_back({match, i, m_module, m_picksByType, m_onlyPerType, m_locals});
+                }
+            }
+            return;
         }
         // A local function's name is called where it is bound.
         const auto* local = std::get_if<ir::LetRec>(&e->node);
@@ -415,24 +556,157 @@ private:
         if (call->module == kRuntimeIo && call->name == "dispatch_function") {
             const auto* overload =
                 call->args.size() == 4 ? std::get_if<ir::Lit>(&call->args[3]->node) : nullptr;
-            e = picked(
-                *call, overload ? overload->text : "", nullptr,
-                failure("this stand-in for a capability"));
+            e = chosen(std::move(*call), overload ? overload->text : "", false);
             return;
         }
         if (call->module == kRuntimeIo && call->name == "call_field_or_fail" &&
             call->args.size() == 5) {
-            std::vector<ExprPtr> args;
-            for (const auto& each : call->args) {
-                args.push_back(ir::cloneExpr(*each));
-            }
-            e = picked(
-                *call, "", call->args[4],
-                resolved(call->module, call->name, std::move(args), call->tail, call->faultSite));
+            e = chosen(std::move(*call), "", true);
             return;
         }
         const auto module = call->module.empty() ? m_module : call->module;
         e = resolved(module, call->name, std::move(call->args), call->tail, call->faultSite);
+    }
+
+    auto neutralize(ir::MatchClause& clause) -> void {
+        if (clause.guard) {
+            neutralize(*clause.guard);
+        }
+        neutralize(clause.body);
+    }
+
+    // A clause of the library's for a value the program has not been seen to
+    // make: `+` has one for each type there is, with all that it reaches. It is
+    // gathered once such a value is made, and else left out.
+    struct Held {
+        ir::Match* match;
+        std::size_t clause;
+        // Where it is.
+        std::string module;
+        bool picksByType;
+        bool onlyPerType;
+        std::multiset<std::pair<std::string, std::size_t>> locals;
+    };
+
+    // Gathers the clauses held back that can match by now. Whether there were any.
+    auto release() -> bool {
+        auto held = std::exchange(m_held, {});
+        bool any = false;
+        for (auto& each : held) {
+            auto& clause = each.match->clauses[each.clause];
+            if (!possible(clause)) {
+                m_held.push_back(std::move(each));
+                continue;
+            }
+            m_fromLibrary = true;
+            m_module = each.module;
+            m_picksByType = each.picksByType;
+            m_onlyPerType = each.onlyPerType;
+            m_locals = std::move(each.locals);
+            neutralize(clause);
+            any = true;
+        }
+        m_locals.clear();
+        m_picksByType = false;
+        m_onlyPerType = false;
+        return any;
+    }
+
+    auto dropHeld() -> void {
+        std::map<ir::Match*, std::set<std::size_t>> dropped;
+        for (const auto& held : m_held) {
+            dropped[held.match].insert(held.clause);
+        }
+        for (const auto& [match, clauses] : dropped) {
+            for (const auto clause : clauses | std::views::reverse) {
+                match->clauses.erase(match->clauses.begin() + static_cast<std::ptrdiff_t>(clause));
+            }
+            if (match->clauses.empty()) {
+                ir::MatchClause none;
+                for (std::size_t i = 0; i < match->subjects.size(); i++) {
+                    none.patterns.push_back(
+                        std::make_unique<ir::Pattern>(ir::Pattern{ir::PatKind::Wild}));
+                }
+                none.body = failure("this value here");
+                match->clauses.push_back(std::move(none));
+            }
+        }
+    }
+
+    // Whether the program may make a value with this tag and so many fields.
+    auto makes(const std::string& tag, int fields) const -> bool {
+        return kMadeAnyway.contains({tag, fields}) || m_seen.contains({tag, fields});
+    }
+
+    // The same for any number of them, but not none.
+    auto makesWithFields(const std::string& tag) const -> bool {
+        const auto hasFields = [&](const auto& made) {
+            return made.first == tag && made.second > 0;
+        };
+        return std::ranges::any_of(kMadeAnyway, hasFields) ||
+               std::ranges::any_of(m_seen, hasFields);
+    }
+
+    auto possible(const ir::MatchClause& clause) const -> bool {
+        return std::ranges::all_of(
+                   clause.patterns, [&](const auto& pattern) { return possible(*pattern); }) &&
+               (!clause.guard || possible(*clause.guard));
+    }
+
+    auto possible(const ir::Pattern& pattern) const -> bool {
+        if (pattern.kind == ir::PatKind::Lit && pattern.litKind == ir::LitKind::Atom &&
+            !makes(pattern.litText, 0)) {
+            return false;
+        }
+        if (pattern.kind == ir::PatKind::Construct &&
+            !makes(pattern.tag, static_cast<int>(pattern.args.size()))) {
+            return false;
+        }
+        return std::ranges::all_of(pattern.args, [&](const auto& part) { return possible(*part); });
+    }
+
+    // Whether a guard may hold: false only where it asks for a value that is
+    // not made.
+    auto possible(const ExprPtr& guard) const -> bool {
+        if (const auto* match = std::get_if<ir::Match>(&guard->node)) {
+            const bool holds = possible(match->subjects.front());
+            return std::ranges::any_of(match->clauses, [&](const ir::MatchClause& clause) {
+                const auto& asked = *clause.patterns.front();
+                const bool ifHolds = asked.kind == ir::PatKind::Lit &&
+                                     asked.litKind == ir::LitKind::Bool && asked.litBool;
+                return (holds || !ifHolds) && possible(clause) && possible(clause.body);
+            });
+        }
+        if (const auto* literal = std::get_if<ir::Lit>(&guard->node)) {
+            return literal->kind != ir::LitKind::Bool || literal->boolValue;
+        }
+        const auto* test = std::get_if<ir::Intrinsic>(&guard->node);
+        if (!test) {
+            return true;
+        }
+        switch (test->op) {
+            case ir::Op::And:
+            case ir::Op::Both: return possible(test->args[0]) && possible(test->args[1]);
+            case ir::Op::Or:
+            case ir::Op::Either: return possible(test->args[0]) || possible(test->args[1]);
+            case ir::Op::IsTagged: {
+                const auto [tag, fields] = shapeOf(*test, m_target);
+                return makes(tag, fields);
+            }
+            case ir::Op::Eq: {
+                const auto* tag = atomText(test->args[1]);
+                if (!tag) {
+                    return true;
+                }
+                // The first part of a value with fields is its tag.
+                const auto* field = std::get_if<ir::FieldGet>(&test->args[0]->node);
+                if (field && field->position == 1) {
+                    return makesWithFields(*tag);
+                }
+                return field || makes(*tag, 0);
+            }
+            default: return true;
+        }
     }
 
     // What an Erlang function lowering chose means, for those that are not yet
@@ -475,15 +749,21 @@ private:
         return expr(std::move(lambda));
     }
 
-    const LibraryFunctions& m_library;
+    const Library& m_library;
     std::string m_target;
     const std::set<std::string>& m_intrinsics;
     std::map<Key, const ir::FunDef*> m_own;
     std::set<Key> m_reached;
-    // The shapes of the types the program declares, and those of its values.
-    std::map<std::pair<std::string, int>, const ir::ValueShape*> m_shapes;
+    // The shapes of the types there are, and those of the program's values.
+    std::map<std::pair<std::string, int>, Declared> m_shapes;
+    std::map<Lookup, Choice> m_choices;
     std::map<std::pair<std::string, int>, ProgramShape> m_made;
     std::set<std::string> m_missing;
+    // The tags of the values made, with how many fields.
+    std::set<std::pair<std::string, int>> m_seen;
+    std::vector<Held> m_held;
+    // Whether what is being gathered is the library's.
+    bool m_fromLibrary = false;
     std::deque<Function> m_pending;
     // Those that only a value of some type reaches.
     std::deque<std::pair<Key, const ir::FunDef*>> m_perType;
@@ -533,8 +813,7 @@ auto unsupported(const std::string& what, const std::string& target) -> void {
     throw ir::LowerError(diag::Code::UnsupportedByBackend, {{"what", what}, {"backend", target}});
 }
 
-auto gather(
-    const std::vector<ir::Module>& modules, const LibraryFunctions& library, const Backend& backend)
+auto gather(const std::vector<ir::Module>& modules, const Library& library, const Backend& backend)
     -> WholeProgram {
     if (modules.empty() || !modules.front().hasMain) {
         unsupported("a program without `main`", backend.name());

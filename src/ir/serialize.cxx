@@ -418,6 +418,71 @@ auto encodeFunctionTable(const std::vector<FunDef>& functions) -> std::vector<ui
         Term::tuple({Term::atom("kex_ir_table"), integer(kFormat), Term::list(std::move(out))}));
 }
 
+namespace {
+
+auto encodeShape(const ValueShape& shape) -> TermPtr {
+    auto fields = absent();
+    if (shape.fields) {
+        fields = strings(*shape.fields);
+    }
+    std::vector<TermPtr> functions;
+    for (const auto& [name, function] : shape.functions) {
+        functions.push_back(
+            Term::tuple({str(name), str(function.name), strings(function.modules)}));
+    }
+    return Term::tuple(
+        {str(shape.tag), integer(shape.arity), str(shape.type), str(shape.shown), str(shape.owner),
+         fields, Term::list(std::move(functions))});
+}
+
+auto decodeShape(const TermPtr& term) -> ValueShape {
+    const auto& s = term->asTuple();
+    ValueShape shape;
+    shape.tag = text(at(s, 0));
+    shape.arity = static_cast<int>(at(s, 1)->asInt());
+    shape.type = text(at(s, 2));
+    shape.shown = text(at(s, 3));
+    shape.owner = text(at(s, 4));
+    if (!isAbsent(at(s, 5))) {
+        shape.fields = decodeStrings(at(s, 5));
+    }
+    for (const auto& entry : at(s, 6)->asList()) {
+        const auto& f = entry->asTuple();
+        shape.functions.emplace(
+            text(at(f, 0)), ValueShape::Function{text(at(f, 1)), decodeStrings(at(f, 2))});
+    }
+    return shape;
+}
+
+} // namespace
+
+auto encodeLibrary(const LibraryIr& library) -> std::vector<uint8_t> {
+    std::vector<TermPtr> tables;
+    for (const auto& [module, table] : library.tables) {
+        tables.push_back(Term::tuple({str(module), Term::binary(table)}));
+    }
+    std::vector<TermPtr> shapes;
+    for (const auto& shape : library.shapes) {
+        shapes.push_back(encodeShape(shape));
+    }
+    return beam::encodeEtf(
+        Term::tuple({Term::list(std::move(tables)), Term::list(std::move(shapes))}));
+}
+
+auto decodeLibrary(const std::vector<uint8_t>& bytes) -> LibraryIr {
+    LibraryIr library;
+    const auto term = beam::decodeEtf(bytes);
+    const auto& top = term->asTuple();
+    for (const auto& entry : at(top, 0)->asList()) {
+        const auto& e = entry->asTuple();
+        library.tables.emplace(text(at(e, 0)), at(e, 1)->asBinary());
+    }
+    for (const auto& shape : at(top, 1)->asList()) {
+        library.shapes.push_back(decodeShape(shape));
+    }
+    return library;
+}
+
 FunctionTable::FunctionTable(const std::vector<uint8_t>& bytes) {
     const auto term = beam::decodeEtf(bytes);
     const auto& top = term->asTuple();
