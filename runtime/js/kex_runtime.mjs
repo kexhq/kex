@@ -98,9 +98,55 @@ export function char(codePoint) {
 /** What ends a program: `die`, or a failure of its own. */
 export class KexError extends Error {}
 
-/** @param {string} message @returns {never} */
+/** What `.try` leaves a body with, where a `rescue` or its function takes it. */
+export class TryFailure extends Error {
+  /** @param {Value} value */
+  constructor(value) {
+    super();
+    this.value = value;
+  }
+}
+
+/** What a `rescue` is given, or a function that `.try` leaves (`tryOnly`); the rest goes on. */
+export function rescued(caught, tryOnly, outer) {
+  if (caught instanceof RangeError && /call stack/.test(caught.message)) {
+    caught = new KexError("runtime error: stack overflow: recursion too deep");
+  }
+  if (!(caught instanceof TryFailure) && (tryOnly || !(caught instanceof KexError))) throw caught;
+  place = outer;
+  return caught instanceof TryFailure ? caught.value : caught.message;
+}
+
+/** Where the program called the library function it is in, or "". */
+let place = "";
+
+export const placeNow = () => place;
+
+// intrinsic value.enter/1
+/** Before a call of a library function at `site`: where the one around it was called. */
+export function value_enter(site) {
+  const outer = place;
+  place = site;
+  return outer;
+}
+
+// intrinsic value.leave/2
+/** After it, with what it gave. */
+export function value_leave(outer, result) {
+  place = outer;
+  return result;
+}
+
+/**
+ * Ends the program with a message, which names the place the program called the
+ * library at unless it names one.
+ * @param {string} message @returns {never}
+ */
 export function fail(message) {
-  throw new KexError(message);
+  if (place === "" || message.startsWith("assertion failed") || /^.*?:\d+:\d+: runtime error: /.test(message)) {
+    throw new KexError(message);
+  }
+  throw new KexError(`${place}: runtime error: ${message.replace(/^runtime error: /, "")}`);
 }
 
 /**
@@ -531,14 +577,13 @@ export const sameNumber = (a, b) => equal(a, b, true);
 export const otherNumber = (a, b) => !equal(a, b, true);
 
 /**
- * Of numbers, Strings or Chars, below zero where `a` comes first, zero where they are
- * the same, exactly:
- * JavaScript rounds no BigInt to compare it with a number.
+ * Below zero where `a` comes first, zero where they are
+ * the same. Numbers are compared exactly: JavaScript rounds no BigInt for it.
  */
 function compare(a, b) {
   if (typeof a === "string" && typeof b === "string") return compareText(a, b);
   if (isChar(a) && isChar(b)) return a.fields[0] - b.fields[0];
-  if (!isNumber(a) || !isNumber(b)) return fail("only numbers, Strings and Chars can be ordered with `<` yet");
+  if (!isNumber(a) || !isNumber(b)) return order(a, b);
   const left = a instanceof Float ? a.value : a;
   const right = b instanceof Float ? b.value : b;
   return left < right ? -1 : left > right ? 1 : 0;
@@ -563,11 +608,18 @@ function ownOrder(a, b) {
   return order === atom("Greater") ? 1 : undefined;
 }
 
+/** `number` as a value of the type of `like`, where that is a `Numeric` one: `1` as `1/1`. */
+function lifted(number, like) {
+  const convert = isNumber(number) ? shapeOf(like)?.fromNumber : undefined;
+  return convert ? convert(like, number) : number;
+}
+
 const noOrder = () => fail("values of these types cannot be compared yet");
 
 /** Whether only the runtime of the library knows how to compare it. */
 const isForeign = (value) =>
-  value instanceof Tagged && value.tag !== "Range" && !isChar(value) && !results.has(value.tag) && !shapeOf(value);
+  value instanceof Tagged && value.tag !== "Range" && !isChar(value) && !isTagged(value, "Binary", 1) &&
+  !results.has(value.tag) && !shapeOf(value);
 
 /** An atom is before a value with fields, as Empty is before Node(1). */
 const kindOrder = (value) => (isAtom(value) ? 1 : isAnyTuple(value) ? 2 : fail("values of these types have no order"));
@@ -583,6 +635,7 @@ function order(a, b) {
     if ((isNumber(a) && isNumber(b)) || (typeof a === "string" && typeof b === "string") || (isChar(a) && isChar(b))) {
       return compare(a, b);
     }
+    [a, b] = isNumber(a) ? [lifted(a, b), b] : [a, lifted(b, a)];
     const own = ownOrder(a, b);
     if (own !== undefined) return own;
     if (isForeign(a) || isForeign(b)) return noOrder();
@@ -618,6 +671,7 @@ function same(a, b) {
   for (;;) {
     if (a === b) return true;
     if (isNumber(a) && isNumber(b)) return compare(a, b) === 0;
+    [a, b] = isNumber(a) ? [lifted(a, b), b] : [a, lifted(b, a)];
     const own = ownOrder(a, b);
     if (own !== undefined) return own === 0;
     if (isForeign(a) || isForeign(b)) return noOrder();
@@ -653,10 +707,11 @@ export const integer_text = (value) => String(value);
 
 /**
  * What the runtime knows of a record or a constructor: its type, its name, a
- * record's fields, and its type's own `showValue` and `compare`.
+ * record's fields, and its type's own `showValue`, `compare` and `fromNumber`.
  * @typedef {{type: string, name: string, fields: string[] | null,
  *   show: ((value: Value) => string) | null,
- *   compare: ((a: Value, b: Value) => Value) | null}} Shape
+ *   compare: ((a: Value, b: Value) => Value) | null,
+ *   fromNumber: ((like: Value, number: Value) => Value) | null}} Shape
  */
 
 /** By tag and number of fields. @type {Map<string, Shape>} */
@@ -664,8 +719,8 @@ const shapes = new Map();
 
 /** Says how the values the program makes are written. */
 export function setShapes(described) {
-  for (const [tag, count, type, owner, name, fields, show, compare] of described) {
-    shapes.set(`${tag}/${count}`, { type, owner, name, fields, show, compare });
+  for (const [tag, count, type, owner, name, fields, show, compare, fromNumber] of described) {
+    shapes.set(`${tag}/${count}`, { type, owner, name, fields, show, compare, fromNumber });
   }
 }
 
@@ -748,7 +803,11 @@ export function inspect(value) {
     return value.fields.length === 3 ? `(${range}).by(${show(value.fields[2])})` : range;
   }
   if (results.has(value.tag)) return `${value.tag}(${inspectAll(value.fields)})`;
-  if (!shape) return unknown();
+  if (isTagged(value, "Rational.Rational", 2)) return `(${value.fields.map(show).join("/")})`;
+  if (isTagged(value, "Complex.Complex", 2)) {
+    const [real, imaginary] = value.fields.map(show);
+    return `(${real}${imaginary.startsWith("-") ? "" : "+"}${imaginary}i)`;
+  }  if (!shape) return isTagged(value, "Binary", 1) ? binary_render(value) : unknown();
   if (shape.fields === null) return `${shape.name}(${inspectAll(value.fields)})`;
   const fields = shape.fields.map((name, i) => `${name}: ${inspect(value.fields[i])}`);
   return `${shape.name} { ${fields.join(", ")} }`;
@@ -1042,6 +1101,13 @@ export function list_get_3(list, index, otherwise) {
 // intrinsic list.sort/1
 export const list_sort = (list) => listOf(elementsOf(list).sort(order));
 
+// intrinsic list.sortKeyed/1
+/** Pairs of a key and an element, in the order of the keys. */
+export const list_sortKeyed = (pairs) => listOf(elementsOf(pairs).sort((a, b) => order(a[0], b[0])));
+
+// intrinsic tuple.items/1
+export const tuple_items = (value) => (Array.isArray(value) ? listOf(value) : isList(value) ? value : nil);
+
 // intrinsic list.uniq/1
 export function list_uniq(list) {
   const elements = elementsOf(list);
@@ -1072,6 +1138,13 @@ export function list_zip(list, other) {
 
 // intrinsic fun.applyItem/2
 export const fun_applyItem = apply;
+
+// intrinsic fun.applyIndexed/3
+/** With an item and its index, which comes last: after the parts of a tuple where it takes them. */
+export function fun_applyIndexed(block, item, index) {
+  if (block.length === 1) return block(item);
+  return block.length > 2 && isTuple(item, block.length - 1) ? block(...item, index) : apply(block, item, index);
+}
 
 // ── Maps ────────────────────────────────────────────────────────────────────
 //
@@ -1503,6 +1576,130 @@ export const number_lte = (a, b, _site) => atMost(a, b);
 // intrinsic number.gte/3
 export const number_gte = (a, b, _site) => atLeast(a, b);
 
+// ── Bytes ───────────────────────────────────────────────────────────────────
+
+/** A text's UTF-8, kept for the last one: a parser asks for one text again and again. */
+let encoded = { text: "", bytes: new Uint8Array() };
+
+function bytesOf(text) {
+  if (encoded.text !== text) encoded = { text, bytes: new TextEncoder().encode(text) };
+  return encoded.bytes;
+}
+
+/** Whether each character of the text is one byte. */
+const isOneByteEach = (text) => bytesOf(text).length === text.length;
+
+// intrinsic string.byteSize/1
+export const string_byteSize = (string) => (typeof string === "string" ? bytesOf(string).length : 0);
+
+// intrinsic string.bytes/1
+export const string_bytes = (string) => (typeof string === "string" ? listOf([...bytesOf(string)]) : nil);
+
+/** The text of `count` bytes from the one at `from`. */
+function textAt(string, from, count) {
+  return isOneByteEach(string)
+    ? string.slice(from, from + count)
+    : new TextDecoder("utf-8", { ignoreBOM: true }).decode(bytesOf(string).subarray(from, from + count));
+}
+
+// intrinsic string.byteSlice/3
+export function string_byteSlice(string, from, count) {
+  if (typeof string !== "string" || !isInteger(from) || !isInteger(count)) return "";
+  const start = Math.min(Math.max(Number(from), 0), bytesOf(string).length);
+  return textAt(string, start, Math.max(Number(count), 0));
+}
+
+// intrinsic string.charAtByte/2
+export function string_charAtByte(string, at) {
+  if (typeof string !== "string" || typeof at !== "number") return atom("None");
+  const first = bytesOf(string)[at];
+  // None past the end, and none in the middle of a character.
+  if (first === undefined || (first & 0xc0) === 0x80) return atom("None");
+  return just(charOf(textAt(string, at, first < 0x80 ? 1 : first < 0xe0 ? 2 : first < 0xf0 ? 3 : 4)));
+}
+
+/** A Binary: a Tagged of a string with one character, below 256, for each byte. */
+const binary = (bytes) => new Tagged("Binary", [bytes]);
+const contentOf = (value) => value.fields[0];
+
+/** `Just` the text these bytes are in UTF-8, or None where they are none. */
+function decoded(bytes) {
+  try {
+    return just(new TextDecoder("utf-8", { ignoreBOM: true, fatal: true })
+      .decode(Uint8Array.from(bytes, (byte) => byte.charCodeAt(0))));
+  } catch {
+    return atom("None");
+  }
+}
+
+// intrinsic binary.fromBytes/1
+export const binary_fromBytes = (values) =>
+  binary(elementsOf(values).map((byte) => {
+    if (!(typeof byte === "number" && byte >= 0 && byte < 256)) return fail(`${show(byte)} is not a byte`);
+    return String.fromCharCode(byte);
+  }).join(""));
+
+// intrinsic binary.bytes/1
+export const binary_bytes = (value) => listOf(Array.from(contentOf(value), (each) => each.charCodeAt(0)));
+
+// intrinsic binary.length/1
+export const binary_length = (value) => contentOf(value).length;
+
+// intrinsic binary.at/2
+export function binary_at(value, index) {
+  const byte = contentOf(value).charCodeAt(Number(index));
+  return index < 0 || Number.isNaN(byte) ? atom("None") : just(byte);
+}
+
+// intrinsic binary.take/2
+export const binary_take = (value, count) => binary(contentOf(value).slice(0, Math.max(Number(count), 0)));
+
+// intrinsic binary.drop/2
+export const binary_drop = (value, count) => binary(contentOf(value).slice(Math.max(Number(count), 0)));
+
+// intrinsic binary.concat/2
+export const binary_concat = (a, b) => binary(contentOf(a) + contentOf(b));
+
+// intrinsic binary.hex/1
+export const binary_hex = (value) =>
+  Array.from(contentOf(value), (each) => each.charCodeAt(0).toString(16).padStart(2, "0")).join("");
+
+// intrinsic binary.fromHex/1
+export function binary_fromHex(text) {
+  if (typeof text !== "string" || !/^([0-9a-f]{2})*$/.test(text)) return atom("None");
+  return just(binary(text.replace(/../g, (pair) => String.fromCharCode(parseInt(pair, 16)))));
+}
+
+// intrinsic binary.base64/1
+export const binary_base64 = (value) => btoa(contentOf(value));
+
+// intrinsic binary.fromBase64/1
+export function binary_fromBase64(text) {
+  if (typeof text !== "string" || !/^[A-Za-z0-9+/]*={0,2}$/.test(text) || text.length % 4 !== 0) return atom("None");
+  const bytes = atob(text);
+  // Bits left over at its end are to be zero.
+  return btoa(bytes) === text ? just(binary(bytes)) : atom("None");
+}
+
+// intrinsic binary.render/1
+export const binary_render = (value) => `#Binary<${contentOf(value).length} bytes>`;
+
+// ── Time ────────────────────────────────────────────────────────────────────
+
+// intrinsic time.nowNanos/0
+export const time_nowNanos = () => normal(BigInt(Date.now()) * 1000000n);
+
+// intrinsic time.monotonicNanos/0
+export const time_monotonicNanos = () => normal(BigInt(Math.round(performance.now() * 1000)) * 1000n);
+
+// intrinsic time.localOffset/1
+/** Seconds east of UTC at that second; UTC before 1902, as on BEAM. */
+export function time_localOffset(seconds) {
+  if (seconds < -2145916800) return 0;
+  const minutes = new Date(Number(seconds) * 1000).getTimezoneOffset();
+  return Number.isNaN(minutes) ? 0 : Math.round(minutes * -60) + 0;
+}
+
 // ── Conversions ─────────────────────────────────────────────────────────────
 
 /** The digit a character stands for, 99 for one that is none. */
@@ -1571,7 +1768,9 @@ export function fun_convertTo_2(value, type) {
     return (signed ? BigInt.asIntN(bits, number) : BigInt.asUintN(bits, number)) === number ? just(value) : atom("None");
   }
   switch (name) {
-    case "String": return just(value instanceof Atom && typeName(value) === "Atom" ? value.name : show(value));
+    case "String":
+      if (isTagged(value, "Binary", 1)) return decoded(contentOf(value));
+      return just(value instanceof Atom && typeName(value) === "Atom" ? value.name : show(value));
     case "Integer": return toInteger(value);
     case "Float": return toFloat(value);
     case "Bool": return typeof value === "boolean" ? just(value) : atom("None");
@@ -1580,11 +1779,16 @@ export function fun_convertTo_2(value, type) {
       if (isTagged(value, "Range", 2) || isTagged(value, "Range", 3)) return just(range_items(value));
       return Array.isArray(value) ? just(listOf(value)) : atom("None");
     case "Atom":
-      if (typeof value === "string") return fail("an atom cannot be found by its name yet");
+      if (typeof value === "string") return atoms.has(value) ? just(atoms.get(value)) : atom("None");
       return typeName(value) === "Atom" ? just(value) : atom("None");
     case "Map": case "Tuple": case "Char": case "Function": case "Range": case "Optional": case "Result":
       return atom("None");
-    default: return fail(`a value cannot be converted to the type ${name} yet`);
+    case "Binary":
+      if (typeof value === "string") return just(binary(Array.from(bytesOf(value), (byte) => String.fromCharCode(byte)).join("")));
+      return isTagged(value, "Binary", 1) ? just(value) : atom("None");
+    default:
+      if ([...shapes.values()].some((shape) => shape.owner === name)) return atom("None");
+      return fail(`a value cannot be converted to the type ${name} yet`);
   }
 }
 
@@ -1608,8 +1812,81 @@ export const kex_inspect = (value, _colors) => inspect(value);
 export const prelude_inspectValue = kex_inspect;
 
 // intrinsic console.enabled?/0
-/** No colors are written yet. */
-export const console_enabled_ = () => false;
+/** Whether styles are written: as the environment says, else to a terminal. A page has neither. */
+export function console_enabled_() {
+  const env = globalThis.process?.env ?? {};
+  if (env.NO_COLOR) return false;
+  if (env.KEX_COLORS === "0" || env.KEX_COLORS === "1") return env.KEX_COLORS === "1";
+  return (env.FORCE_COLOR && env.FORCE_COLOR !== "0") || globalThis.process?.stdout?.isTTY === true;
+}
+
+const styled = (code) => (console_enabled_() ? code : "");
+
+// intrinsic console.Reset/0
+export const console_Reset = () => styled("\x1b[0m");
+
+// intrinsic console.Bold/0
+export const console_Bold = () => styled("\x1b[1m");
+
+// intrinsic console.Dim/0
+export const console_Dim = () => styled("\x1b[2m");
+
+// intrinsic console.Italic/0
+export const console_Italic = () => styled("\x1b[3m");
+
+// intrinsic console.Underline/0
+export const console_Underline = () => styled("\x1b[4m");
+
+// intrinsic console.Blink/0
+export const console_Blink = () => styled("\x1b[5m");
+
+// intrinsic console.Reverse/0
+export const console_Reverse = () => styled("\x1b[7m");
+
+// intrinsic console.Hidden/0
+export const console_Hidden = () => styled("\x1b[8m");
+
+// intrinsic console.Strikethrough/0
+export const console_Strikethrough = () => styled("\x1b[9m");
+
+// intrinsic console.Red/0
+export const console_Red = () => styled("\x1b[31m");
+
+// intrinsic console.Green/0
+export const console_Green = () => styled("\x1b[32m");
+
+// intrinsic console.Yellow/0
+export const console_Yellow = () => styled("\x1b[33m");
+
+// intrinsic console.Blue/0
+export const console_Blue = () => styled("\x1b[34m");
+
+// intrinsic console.Magenta/0
+export const console_Magenta = () => styled("\x1b[35m");
+
+// intrinsic console.Cyan/0
+export const console_Cyan = () => styled("\x1b[36m");
+
+// intrinsic console.White/0
+export const console_White = () => styled("\x1b[37m");
+
+// intrinsic console.Gray/0
+export const console_Gray = () => styled("\x1b[90m");
+
+// intrinsic console.Purple/0
+export const console_Purple = () => styled("\x1b[95m");
+
+// intrinsic console.Clear/0
+export const console_Clear = () => styled("\x1b[2J\x1b[H");
+
+// intrinsic console.Home/0
+export const console_Home = () => styled("\x1b[H");
+
+// intrinsic console.ClearLine/0
+export const console_ClearLine = () => styled("\x1b[2K\r");
+
+// intrinsic console.colorize/2
+export const console_colorize = (text, color) => (console_enabled_() ? color + text + console_Reset() : text);
 
 /** The types of a list's elements, each once: `String | Integer`. */
 function elementTypes(list) {
@@ -1641,6 +1918,7 @@ function typeName(value) {
   switch (value.tag) {
     case "Range": return "Range";
     case "Char": return "Char";
+    case "Binary": return "Binary";
     case "Just": return `Optional<${typeName(value.fields[0])}>`;
     case "Ok": return `Result<${typeName(value.fields[0])}, ?>`;
     case "Error": return `Result<?, ${typeName(value.fields[0])}>`;
@@ -1754,17 +2032,134 @@ export function io_printError(text) {
   return voidValue;
 }
 
-/** What `System.exit` ends a program with: the host is told by `start`. */
+/** What `System.exit` and `die` end a program with: the host is told by `start`. */
 class Exit {
-  /** @param {number} status */
-  constructor(status) {
+  /** @param {number} status @param {string} message */
+  constructor(status, message) {
     this.status = status;
+    this.message = message;
   }
 }
 
 // intrinsic system.exit/1
 export function system_exit(status) {
-  throw new Exit(Number(status));
+  throw new Exit(Number(status), `the program ended with the status ${status}`);
+}
+
+// intrinsic system.die/1
+export function system_die(message) {
+  throw new Exit(1, `fatal: ${show(message)}`);
+}
+
+// ── Tests ───────────────────────────────────────────────────────────────────
+
+const tests = { depth: 0, passed: 0, failed: 0, skipped: 0 };
+
+/** What each `describe` it is in runs around its cases, the innermost last. */
+const testHooks = [];
+
+/** What a block of a test failed with, or undefined. */
+function attempt(block) {
+  try {
+    const result = apply(block);
+    return isTagged(result, "Error", 1)
+      ? `.try propagated out of the test body: ${show(result.fields[0])}` : undefined;
+  } catch (caught) {
+    const failure = rescued(caught, false, "");
+    return typeof failure === "string" ? failure : inspect(failure);
+  }
+}
+
+/** Runs all of the blocks, whichever fail: the first failure. */
+const attemptAll = (blocks) =>
+  blocks.reduce((failure, block) => { const next = attempt(block); return failure ?? next; }, undefined);
+
+const testLine = (text) => write(`${"  ".repeat(tests.depth)}${text}\n`);
+
+// intrinsic test.describe/3
+export function test_describe(name, block, _where) {
+  testLine(show(name));
+  tests.depth++;
+  const hooks = { before: [], after: [], afterAll: [] };
+  testHooks.push(hooks);
+  const failure = attemptGroup(block, "describe body");
+  const after = attemptAll(hooks.afterAll.reverse());
+  testHooks.pop();
+  tests.depth--;
+  if (failure) throw failure;
+  if (after !== undefined) fail(after);
+  return atom("None");
+}
+
+/** What a block of a group failed with, to go on after what is to run last. */
+function attemptGroup(block, what) {
+  try {
+    const result = apply(block);
+    return isTagged(result, "Error", 1)
+      ? new KexError(`.try propagated out of the ${what}: ${show(result.fields[0])}`) : undefined;
+  } catch (caught) {
+    return caught;
+  }
+}
+
+// intrinsic test.it/3
+export function test_it(name, block, _where) {
+  const before = testHooks.flatMap((hooks) => hooks.before);
+  const after = [...testHooks].reverse().flatMap((hooks) => [...hooks.after].reverse());
+  let failure;
+  for (const each of [...before, block]) failure ??= attempt(each);
+  failure = [failure, attemptAll(after)].find((each) => each !== undefined);
+  tests[failure === undefined ? "passed" : "failed"]++;
+  const mark = failure === undefined ? `${console_Green()}✓` : `${console_Red()}✗`;
+  testLine(`${mark}${console_Reset()} ${show(name)}${failure === undefined ? "" : `: ${failure}`}`);
+  return atom("None");
+}
+
+// intrinsic test.skip/3
+export function test_skip(name, reason, _where) {
+  tests.skipped++;
+  testLine(`? ${show(name)} (${show(reason)})`);
+  return atom("None");
+}
+
+/** Adds `block` to the hooks `which` of the `describe` it is in. */
+function addHook(which, scope, block) {
+  const hooks = testHooks[testHooks.length - 1];
+  if (!hooks) return fail(`${which} must be declared inside describe`);
+  if (scope !== atom("each") && scope !== atom("all")) return fail("test hook scope must be :each or :all");
+  if (scope === atom("each")) hooks[which].push(block);
+  else if (which === "after") hooks.afterAll.push(block);
+  else {
+    const failure = attemptGroup(block, "before(:all) hook");
+    if (failure) throw failure;
+  }
+  return voidValue;
+}
+
+// intrinsic test.before/1
+export const test_before_1 = (block) => addHook("before", atom("each"), block);
+// intrinsic test.before/2
+export const test_before_2 = (scope, block) => addHook("before", scope, block);
+// intrinsic test.after/1
+export const test_after_1 = (block) => addHook("after", atom("each"), block);
+// intrinsic test.after/2
+export const test_after_2 = (scope, block) => addHook("after", scope, block);
+
+// intrinsic test.assert_at/2
+export const test_assert_at_2 = (holds, _where) => isTruthy(holds) || fail("assertion failed");
+
+// intrinsic test.assert_at/3
+export const test_assert_at_3 = (holds, message, _where) =>
+  isTruthy(holds) || fail(`assertion failed: ${show(message)}`);
+
+// intrinsic test.maybe_print_summary/0
+/** What the cases came to, if there were any; a failed one fails the program. */
+export function test_maybe_print_summary() {
+  const { passed, failed, skipped } = tests;
+  if (passed + failed + skipped === 0) return voidValue;
+  write(`\n${passed} passed, ${failed} failed${skipped > 0 ? `, ${skipped} skipped` : ""}\n`);
+  if (failed > 0) throw new Exit(1, `${failed} failed`);
+  return voidValue;
 }
 
 /** Runs a program's `main`, with its arguments if it takes them; a page gives none. */
@@ -1772,9 +2167,18 @@ export function start(main) {
   try {
     main(...(main.length === 1 ? [listOf(globalThis.process?.argv.slice(2) ?? [])] : []));
   } catch (ended) {
-    if (!(ended instanceof Exit)) throw ended;
-    if (globalThis.process) process.exitCode = ended.status;
-    else if (ended.status !== 0) fail(`the program ended with the status ${ended.status}`);
+    if (ended instanceof TryFailure) {
+      ended = new KexError(`.try failed with no rescue handler: ${show(ended.value)}`);
+    }
+    if (!(ended instanceof Exit)) {
+      const message = rescued(ended, false, "");
+      if (!globalThis.process) throw new KexError(message);
+      ended = new Exit(1, `Error: ${message}`);
+    }
+    if (globalThis.process) {
+      if (/^(fatal|Error): /.test(ended.message)) console.error(ended.message);
+      process.exitCode = ended.status;
+    } else if (ended.status !== 0) fail(ended.message);
   } finally {
     if (pending !== "") {
       writeLine(pending);

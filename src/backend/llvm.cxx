@@ -2,7 +2,7 @@
 // it is compiled and linked with (runtime/native/kex_runtime.cxx, which says how
 // each value is kept):
 //
-//   clang -O2 -std=c++20 -Wno-override-module fact.ll kex_runtime.cxx $(pkg-config --cflags --libs gmp) -lm -o fact
+//   clang -O2 -std=c++20 -fno-exceptions -Wno-override-module fact.ll kex_runtime.cxx $(pkg-config --cflags --libs gmp) -lm -o fact
 //
 // Every value is an `i64`, but a Float where the IR says that it is one: that is
 // a bare `double`. Functions have the `tailcc` convention, so a call in
@@ -106,7 +106,7 @@ public:
         m_functions +=
             "\ndefine i32 @main(i32 %argc, ptr %argv) {\n"
             "  call void @kex_start()\n" +
-            atomSetup() +
+            constantSetup() +
             (takesArguments ? "  %args = call i64 @kex_arguments(i32 %argc, ptr %argv)\n" : "") +
             "  %result = call tailcc " + Value{"", m_bareResults.at(main)}.type() + " " + main +
             (takesArguments ? "(i64 %args)\n" : "()\n") +
@@ -115,7 +115,8 @@ public:
     }
 
     auto text() const -> std::string {
-        std::string out = "; Compile with: clang -O2 -std=c++20 -Wno-override-module <this file> " +
+        std::string out = "; Compile with: clang -O2 -std=c++20 -fno-exceptions "
+                          "-Wno-override-module <this file> " +
                           std::string(kFile) + " $(pkg-config --cflags --libs gmp) -lm\n\n" +
                           m_globals + "\n";
         for (const auto& declaration : m_declarations) {
@@ -151,11 +152,11 @@ private:
                    std::to_string(arity) + ", " + text(made.shape->type) + ", " +
                    text(made.shape->owner) + ", " + text(made.shape->shown) + ", ptr " +
                    (made.shape->fields ? fields : "null") + ", ptr " + own(made.show, 1) +
-                   ", ptr " + own(made.compare, 2) + " }";
+                   ", ptr " + own(made.compare, 2) + ", ptr " + own(made.fromNumber, 2) + " }";
         }
         const auto count = std::to_string(program.shapes.size());
         m_globals = "%Text = type { ptr, i64 }\n"
-                    "%Shape = type { %Text, i64, %Text, %Text, %Text, ptr, ptr, ptr }\n" +
+                    "%Shape = type { %Text, i64, %Text, %Text, %Text, ptr, ptr, ptr, ptr }\n" +
                     m_globals + "@kex_shapes = constant [" + count + " x %Shape] " +
                     (all.empty() ? "zeroinitializer" : "[" + all + "]") +
                     "\n@kex_shape_count = constant i64 " + count + "\n";
@@ -314,25 +315,32 @@ private:
 
     // An atom is one object in the whole program, found when it starts.
     auto atom(const std::string& name) -> std::string {
-        const auto [found, added] =
-            m_atoms.emplace(name, "@atom." + std::to_string(m_atoms.size()));
+        return constant("kex_atom", name);
+    }
+
+    // What the runtime's `constructor` makes of `text`: made once, when the
+    // program starts, and used wherever it is written.
+    auto constant(const std::string& constructor, const std::string& text) -> std::string {
+        const auto [found, added] = m_constants.emplace(
+            std::pair{constructor, text}, "@constant." + std::to_string(m_constants.size()));
         if (added) {
-            m_globals += found->second + " = internal global i64 0 ; " + escaped(name) + "\n";
+            m_globals += found->second + " = internal global i64 0 ; " + escaped(text) + "\n";
         }
         const auto result = fresh();
         line(result + " = load i64, ptr " + found->second);
         return result;
     }
 
-    auto atomSetup() -> std::string {
+    auto constantSetup() -> std::string {
         std::string out;
-        for (const auto& [name, global] : m_atoms) {
+        for (const auto& [made, global] : m_constants) {
+            const auto& [constructor, text] = made;
             const auto value = fresh();
-            out += "  " + value + " = call i64 @kex_atom(ptr " + bytes(name) + ", i64 " +
-                   std::to_string(name.size()) + ")\n";
+            m_declarations.insert("i64 @" + constructor + "(ptr, i64)");
+            out += "  " + value + " = call i64 @" + constructor + "(ptr " + bytes(text) + ", i64 " +
+                   std::to_string(text.size()) + ")\n";
             out += "  store i64 " + value + ", ptr " + global + "\n";
         }
-        m_declarations.insert("i64 @kex_atom(ptr, i64)");
         m_declarations.insert("void @kex_start()");
         m_declarations.insert("void @kex_finish()");
         return out;
@@ -352,9 +360,9 @@ private:
                 if (l.text.size() <= 18) {
                     return {small(std::stoll(l.text))};
                 }
-                return {ofBytes("kex_integer", l.text)};
+                return {constant("kex_integer", l.text)};
             }
-            case LitKind::String: return {ofBytes("kex_string", l.text)};
+            case LitKind::String: return {constant("kex_string", l.text)};
             case LitKind::Bool: return {atom(l.boolValue ? "true" : "false")};
             case LitKind::None: return {atom("None")};
             case LitKind::Atom: return {atom(l.text)};
@@ -364,15 +372,6 @@ private:
             case LitKind::EmptyMap: return {atom("#{}")};
         }
         return {"0"};
-    }
-
-    auto ofBytes(const std::string& constructor, const std::string& text) -> std::string {
-        m_declarations.insert("i64 @" + constructor + "(ptr, i64)");
-        const auto result = fresh();
-        line(
-            result + " = call i64 @" + constructor + "(ptr " + bytes(text) + ", i64 " +
-            std::to_string(text.size()) + ")");
-        return result;
     }
 
     // ── Functions ───────────────────────────────────────────────────────────
@@ -385,20 +384,24 @@ private:
         const std::function<void()>& body) -> void {
         std::string outer;
         std::swap(outer, m_out);
-        const auto outerBlock = m_block;
-        const bool outerEnded = m_ended;
+        const auto outerBlock = std::exchange(m_block, "entry");
+        const bool outerEnded = std::exchange(m_ended, false);
         const bool outerBare = std::exchange(m_bareResult, bareResult);
         // None outside is entered from here.
         const auto outerLocals = std::exchange(m_locals, {});
-        open("entry");
+        const auto outerTries = std::exchange(m_tries, {});
+        const auto outerAllocations = std::exchange(m_allocations, {});
         body();
         m_functions += std::string("\ndefine internal tailcc ") + Value{"", bareResult}.type() +
-                       " " + name + "(" + given(params) + ") {\n" + m_out + "}\n";
+                       " " + name + "(" + given(params) + ") {\nentry:\n" + m_allocations + m_out +
+                       "}\n";
         std::swap(outer, m_out);
         m_block = outerBlock;
         m_ended = outerEnded;
         m_bareResult = outerBare;
         m_locals = outerLocals;
+        m_tries = outerTries;
+        m_allocations = outerAllocations;
     }
 
     auto emitFunction(const ir::FunDef& function) -> void {
@@ -418,6 +421,8 @@ private:
     struct Join {
         std::string label;
         std::vector<std::pair<std::string, Value>> values;
+        // How many `trying` it is in.
+        std::size_t tries = 0;
     };
 
     // A local function in scope (`calls` in emitting.hxx).
@@ -430,12 +435,19 @@ private:
         std::vector<Value> params;
         std::string start;
         Join* join = nullptr;
+        // How many `trying` it is in.
+        std::size_t tries = 0;
         // The blocks that go to the start, with what each gives the parameters.
         std::vector<std::pair<std::string, std::vector<std::string>>> given;
     };
 
-    auto choose(const std::vector<Value>& subjects, const std::vector<Clause>& clauses, Join* join)
-        -> void {
+    // The first clause that takes `subjects`; where none does, `otherwise` says
+    // what is called with the first of them.
+    auto choose(
+        const std::vector<Value>& subjects,
+        const std::vector<Clause>& clauses,
+        Join* join,
+        const std::string& otherwise = "") -> void {
         for (const auto& clause : clauses) {
             const Names<Value>::Scope scope(m_names);
             const auto next = label();
@@ -448,8 +460,19 @@ private:
             emit(*clause.body, join);
             open(next);
         }
-        m_declarations.insert("void @kex_no_clause() noreturn");
-        line("call void @kex_no_clause()");
+        if (otherwise.empty()) {
+            m_declarations.insert("void @kex_no_clause() noreturn");
+            line("call void @kex_no_clause()");
+            end("unreachable");
+        } else {
+            raise(otherwise, subjects.front());
+        }
+    }
+
+    // Ends the block with a call of the runtime's that does not return.
+    auto raise(const std::string& name, const Value& value) -> void {
+        m_declarations.insert("void @" + name + "(i64) noreturn");
+        line("call void @" + name + "(i64 " + word(value) + ")");
         end("unreachable");
     }
 
@@ -609,7 +632,7 @@ private:
         if (auto simple = simpleValue(*e)) {
             return *simple;
         }
-        Join join{label(), {}};
+        Join join{label(), {}, m_tries.size()};
         emit(e, &join);
         open(join.label);
         if (join.values.empty()) {
@@ -637,10 +660,21 @@ private:
             return;
         }
         if (join) {
+            leaveTries(join->tries);
             join->values.emplace_back(m_block, value);
             end("br label %" + join->label);
         } else {
-            end("ret " + kept(value, m_bareResult).typed());
+            const auto result = kept(value, m_bareResult).typed();
+            leaveTries(0);
+            end("ret " + result);
+        }
+    }
+
+    // Goes out of every `trying` but the first `kept` of those it is in.
+    auto leaveTries(std::size_t kept) -> void {
+        if (m_tries.size() > kept) {
+            m_declarations.insert("void @kex_try_end(ptr)");
+            line("call void @kex_try_end(ptr " + m_tries[kept] + ")");
         }
     }
 
@@ -704,7 +738,8 @@ private:
         return isBare(n.from) == isBare(n.to) ? simpleValue(*n.value)
                                               : kept(value(n.value), isBare(n.to));
     }
-    template <OneOf<ir::Let, ir::Seq, ir::Match, ir::Return, ir::LetRec> Node>
+    template <
+        OneOf<ir::Let, ir::Seq, ir::Match, ir::Return, ir::LetRec, ir::TryThrow, ir::TryCatch> Node>
     auto simple(const Node&) -> std::nullopt_t {
         return std::nullopt;
     }
@@ -975,6 +1010,34 @@ private:
         }
         emit(n.value, nullptr);
     }
+    auto write(const ir::TryThrow& n, Join*) -> void {
+        raise("kex_try_failed", value(n.error));
+    }
+    // C's `setjmp`: what fails in the body goes on right after it.
+    auto write(const ir::TryCatch& n, Join* join) -> void {
+        const auto handler = fresh();
+        // As large as the runtime's `Handler` is anywhere.
+        m_allocations += "  " + handler + " = alloca [512 x i8], align 16\n";
+        m_declarations.insert("void @kex_try_begin(ptr, i64)");
+        m_declarations.insert("i32 @_setjmp(ptr) returns_twice");
+        line("call void @kex_try_begin(ptr " + handler + ", i64 " + (n.tryOnly ? "1" : "0") + ")");
+        const auto again = fresh();
+        line(again + " = call i32 @_setjmp(ptr " + handler + ") returns_twice");
+        const auto first = fresh();
+        line(first + " = icmp eq i32 " + again + ", 0");
+        const auto body = label();
+        const auto failed = label();
+        end("br i1 " + first + ", label %" + body + ", label %" + failed);
+        open(body);
+        {
+            const Names<Value>::Scope scope(m_names);
+            m_tries.push_back(handler);
+            emit(n.body, join);
+            m_tries.pop_back();
+        }
+        open(failed);
+        choose({{runtime("kex_failure", {})}}, clausesOf(n), join, "kex_try_failed");
+    }
     auto write(const ir::Intrinsic& n, Join* join) -> void {
         const auto both = connective(n.op);
         if (!both) {
@@ -996,7 +1059,8 @@ private:
             write(n, *local, join);
             return;
         }
-        if (join || !n.module.empty()) {
+        // A call in a `trying` is over before that is.
+        if (join || !n.module.empty() || !m_tries.empty()) {
             deliver(*simple(n), join);
             return;
         }
@@ -1016,7 +1080,7 @@ private:
     }
 
     auto write(const ir::LetRec& n, Join* join) -> void {
-        Local local{&n, m_names, {}, {}, nullptr, {}};
+        Local local{&n, m_names, {}, {}, nullptr, 0, {}};
         m_locals.push_back(&local);
         if (entriesOf(n) <= 1) {
             emit(n.contBody, join);
@@ -1041,6 +1105,7 @@ private:
         for (std::size_t i = 0; i < args.size(); i++) {
             brought.push_back(kept(args[i], local.params[i].bare).name);
         }
+        leaveTries(local.tries);
         local.given.emplace_back(m_block, std::move(brought));
         end("br label %" + local.start);
         if (enters) {
@@ -1052,6 +1117,7 @@ private:
     auto start(Local& local, const std::vector<Value>& like, Join* join) -> void {
         local.start = label();
         local.join = join;
+        local.tries = m_tries.size();
         for (const auto& value : like) {
             local.params.push_back({fresh(), value.bare});
         }
@@ -1083,7 +1149,7 @@ private:
     }
 
     auto write(const ir::CallIndirect& n, Join* join) -> void {
-        if (join) {
+        if (join || !m_tries.empty()) {
             deliver(simple(n), join);
             return;
         }
@@ -1118,12 +1184,17 @@ private:
     std::string m_globals;
     std::set<std::string> m_declarations;
     std::string m_functions;
-    std::map<std::string, std::string> m_atoms;
+    // By what makes each, and of what.
+    std::map<std::pair<std::string, std::string>, std::string> m_constants;
     std::map<std::string, std::string> m_own;
     // Which parameters and results of the program's functions are bare Floats.
     std::map<std::string, std::vector<bool>> m_bareParams;
     std::map<std::string, bool> m_bareResults;
     std::vector<Local*> m_locals;
+    // The handlers of the `trying` bodies it is in, the outermost first, and the
+    // room for all handlers of the function.
+    std::vector<std::string> m_tries;
+    std::string m_allocations;
     // The function being written, the block in it, and whether that has ended.
     std::string m_out;
     std::string m_block;

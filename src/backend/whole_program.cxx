@@ -38,6 +38,35 @@ auto expr(auto node) -> ExprPtr {
 // Where BEAM looks functions up by their names.
 constexpr std::string_view kRuntimeIo = "kex_io";
 
+// Tags of the library's types, with how many fields.
+using Tags = std::vector<std::pair<std::string, int>>;
+
+const Tags kFileReasons = {{"FS.NotFound", 0}, {"FS.PermissionDenied", 0}, {"FS.IsDirectory", 0},
+                           {"FS.Exists", 0},   {"FS.NotEmpty", 0},         {"FS.Other", 1}};
+
+auto withReasons(Tags tags) -> Tags {
+    tags.insert(tags.end(), kFileReasons.begin(), kFileReasons.end());
+    return tags;
+}
+
+// What an intrinsic makes of the library's, which no code of the program does.
+const std::map<std::string, Tags> kMadeBy = {
+    {"type.ofValue", {{"Type", 3}}},
+    {"binary.fromBytes", {{"Binary", 1}}},
+    {"binary.fromHex", {{"Binary", 1}}},
+    {"binary.fromBase64", {{"Binary", 1}}},
+    {"file.read", withReasons({{"FS.ReadFailed", 2}, {"FS.InvalidUtf8", 2}})},
+    {"file.readBytes", withReasons({{"Binary", 1}, {"FS.ReadFailed", 2}})},
+    {"file.write", withReasons({{"FS.WriteFailed", 2}})},
+    {"file.writeBytes", withReasons({{"FS.WriteFailed", 2}})},
+    {"file.append", kFileReasons},
+    {"file.size", kFileReasons},
+    {"file.delete", kFileReasons},
+    {"file.copy", kFileReasons},
+    {"file.rename", kFileReasons},
+    {"file.changeMode", kFileReasons},
+};
+
 // The tags of the values the runtimes make on their own, with how many fields.
 const std::set<std::pair<std::string, int>> kMadeAnyway = {
     {"true", 0},  {"false", 0},   {ir::litUnitName, 0}, {"None", 0}, {"Less", 0},
@@ -216,7 +245,7 @@ private:
     }
 
     // A value the program makes: how it shows is part of the program, and so is
-    // what its type's own `showValue` and `compare` reach.
+    // what its type's own `showValue`, `compare` and `fromNumber` reach.
     auto made(const std::string& tag, int arity) -> void {
         m_seen.emplace(tag, arity);
         const auto found = m_shapes.find({tag, arity});
@@ -235,6 +264,7 @@ private:
         };
         kept.show = own(names::kShowValueFunction, 1);
         kept.compare = own(names::kCompareFunction, 2);
+        kept.fromNumber = own(names::kFromNumberFunction, 2);
         m_picksByType = picksByType;
     }
 
@@ -440,9 +470,10 @@ private:
             // Reported together, by `run`.
             m_missing.insert(spelled + (site.empty() ? "" : " (" + site + ")"));
         }
-        // The runtime makes a record of the library's itself.
-        if (name == "type.ofValue") {
-            made("Type", 3);
+        if (const auto makes = kMadeBy.find(name); makes != kMadeBy.end()) {
+            for (const auto& [tag, fields] : makes->second) {
+                made(tag, fields);
+            }
         }
         Call call;
         call.module = kIntrinsic;
@@ -543,12 +574,6 @@ private:
         if (!call || (call->module.empty() && m_locals.contains({call->name, call->args.size()}))) {
             return;
         }
-        // The summary of a spec's results: there are none, since every other
-        // part of a spec is refused.
-        if (call->module == "kex_test" && call->name == "maybe_print_summary") {
-            e = ir::litUnit();
-            return;
-        }
         if (call->module == names::kErlangBifModule) {
             e = operation(std::move(*call));
             return;
@@ -565,7 +590,35 @@ private:
             return;
         }
         const auto module = call->module.empty() ? m_module : call->module;
-        e = resolved(module, call->name, std::move(call->args), call->tail, call->faultSite);
+        const auto site = std::move(call->faultSite);
+        e = resolved(module, call->name, std::move(call->args), call->tail && site.empty(), site);
+        if (!site.empty()) {
+            e = placed(std::move(e), site);
+        }
+    }
+
+    // A call the program wrote at `site` that leads into the library: a failure
+    // from there that names no place is given this one, as on BEAM.
+    auto placed(ExprPtr call, const std::string& site) -> ExprPtr {
+        const auto number = std::to_string(m_sites++);
+        const auto outer = "outer site:" + number;
+        const auto result = "placed:" + number;
+        std::vector<ExprPtr> entered;
+        entered.push_back(ir::lit(ir::LitKind::String, site));
+        std::vector<ExprPtr> left;
+        left.push_back(ir::var(outer));
+        left.push_back(ir::var(result));
+        return expr(
+            ir::Let{
+                outer,
+                intrinsic("value.enter", std::move(entered), {}),
+                expr(
+                    ir::Let{
+                        result,
+                        std::move(call),
+                        intrinsic("value.leave", std::move(left), {}),
+                        {}}),
+                {}});
     }
 
     auto neutralize(ir::MatchClause& clause) -> void {
@@ -759,6 +812,8 @@ private:
     std::map<Lookup, Choice> m_choices;
     std::map<std::pair<std::string, int>, ProgramShape> m_made;
     std::set<std::string> m_missing;
+    // How many calls into the library have been given their place.
+    int m_sites = 0;
     // The tags of the values made, with how many fields.
     std::set<std::pair<std::string, int>> m_seen;
     std::vector<Held> m_held;
