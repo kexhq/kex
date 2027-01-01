@@ -1275,7 +1275,7 @@ auto defaultProgramPipeline() -> std::string {
 // cache of units, which keeps Core Erlang. The library's functions get
 // theirs as they are gathered (src/backend/whole_program.cxx).
 auto wholeProgramPipeline() -> std::string {
-    return "load-dependencies,"
+    return "spec-base,load-dependencies,"
            "unit(assemble,check,lower,companion-forwards,receiver-forwards,link-inlinable,module(" +
            std::string(ir::kSimplifyPipeline) + "),record-inlinable,module(" +
            std::string(ir::kNeutralPipeline) +
