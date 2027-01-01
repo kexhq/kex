@@ -30,7 +30,7 @@ main do
   IO.printLine(naturals.filter { |n| n.dividesBy?(1000) }.take(3))
   IO.printLine(naturals.drop(5).take(0))
   IO.printLine(naturals.drop(20000).take(2))
-  IO.printLine(naturals.map { |n| n * n }.filter(&.odd?).drop(2).take(3))
+  IO.printLine(naturals.filter(&.odd?).map { |n| n * n }.drop(2).take(3))
   let some = naturals.toFeed
   IO.printLine([some.take(2), some.take(2)])
   let back = Feed.Elements(["x", "y", "z"]).toStream
