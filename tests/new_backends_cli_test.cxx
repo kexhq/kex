@@ -100,7 +100,7 @@ auto usesPcre2(const std::string& source) -> bool {
 
 // The native runtime, compiled once with and once without regular expressions:
 // each program is given one of the two.
-auto compiledRuntime(const std::string& source) -> const Runtime& {
+auto compiledRuntime(const std::string& source) -> Runtime {
     static const Folder folder;
     static std::map<bool, Runtime> runtimes;
     const bool pcre2 = usesPcre2(source);
@@ -128,7 +128,7 @@ auto throughLlvm(const std::string& file) -> Ran {
         return emitted;
     }
     const auto folder = out.path.string();
-    const auto& runtime = compiledRuntime(folder + "/kex_runtime.cxx");
+    const auto runtime = compiledRuntime(folder + "/kex_runtime.cxx");
     if (runtime.ran.status != 0) {
         return runtime.ran;
     }
