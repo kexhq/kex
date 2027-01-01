@@ -222,9 +222,11 @@ make Binary, implement: Showable, Inspectable do
   # @example Skipping a 4-byte length header
   #   payload.slice(4, payload.length - 4)
   let slice(start: Integer, length: Integer) -> Binary do
-    let from = start < 0 then this.length + start else start
+    let from = start < 0 then Kex.Intrinsic.Binary.length(this) + start else start
     return Binary.empty if from < 0 || length < 0
-    return this.drop(from).take(length)
+    # The intrinsics, not +drop+ and +take+, which are many types' functions:
+    # compiled for BEAM, the two are one call.
+    return Kex.Intrinsic.Binary.take(Kex.Intrinsic.Binary.drop(this, from), length)
   end
 
   # Returns the +width+ bytes starting at +start+ as one unsigned integer, the
