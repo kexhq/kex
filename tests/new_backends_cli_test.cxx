@@ -2419,7 +2419,15 @@ end
                 "time.nowNanos/0",
                 "time.timeout_ms/1",
                 "tuple.items/1",
+                "type.construct/2",
+                "type.constructVariant/3",
+                "type.constructorLayoutsOf/1",
+                "type.constructorsOf/1",
+                "type.fieldLayoutsOf/1",
+                "type.fieldsOf/1",
                 "type.ofValue/1",
+                "type.recordField/2",
+                "type.recordValues/1",
                 "type.updateRecord/3",
                 "value.enter/1",
                 "value.error/1",
@@ -3301,6 +3309,84 @@ end
                 0);
         });
 
+        it("ask how types are declared, make values by name and use JSON", []() {
+            programPrints(
+                R"KEX(module Shapes do
+  type Shape = Circle(Float) | Box(Integer, Integer) | Dot
+end
+
+record Point do
+  x : Integer
+  y : Integer = 2 + 3
+  label : String? = None
+end
+
+record Path do
+  points : [Point]
+  named : {String: Integer}
+end
+
+let shown(result: Result<Any, String>) -> String do
+  match result do
+    Ok(value) => "made ${value.inspected}"
+    Error(message) => message
+  end
+end
+
+main do
+  let point = Point { x: 1 }
+  let pointType = Type.of(point)
+  IO.printLine(pointType.fieldNames)
+  pointType.fields.each do |field|
+    IO.printLine("${field.name} ${field.valueType} ${field.optional?} ${field.default?}")
+  end
+  IO.printLine(Type.fieldValues(point))
+  IO.printLine(shown(pointType.construct({ "x": 4 })))
+  IO.printLine(shown(pointType.construct({ "x": 4, "label": "a" })))
+  IO.printLine(shown(pointType.construct({ "x": "4" })))
+  IO.printLine(shown(pointType.construct({ "y": 4 })))
+  IO.printLine(shown(pointType.construct({ "x": 4, "z": 1 })))
+  let path = Type.of(Path { points: [point], named: { "a": 1 } })
+  IO.printLine(shown(path.construct({ "points": [point, 2], "named": {} })))
+  IO.printLine(shown(path.construct({ "points": [point], "named": { "b": 2 } })))
+
+  let shape = Type.of(Shapes.Dot)
+  IO.printLine(shape.constructorNames)
+  IO.printLine(shown(shape.variant("Circle", [1.5])))
+  IO.printLine(shown(shape.variant("Dot")))
+  IO.printLine(shown(shape.variant("Box", [1])))
+  IO.printLine(shown(shape.variant("Box", [1, "2"])))
+  IO.printLine(shown(shape.variant("Ring", [])))
+
+  let text = JSON.stringify({ "point": point, "list": [1, 2.5, None, true], "text": "a\"b\n" })
+  IO.printLine(text)
+  IO.printLine(JSON.parse(text))
+  IO.printLine(JSON.parse("[1, 2"))
+end
+)KEX",
+                R"OUT(["x", "y", "label"]
+x Integer false false
+y Integer false true
+label String? true true
+[1, 5, None]
+made Point { x: 4, y: 5, label: None }
+made Point { x: 4, y: 5, label: Just("a") }
+field "x" of Point expects Integer, got String
+missing field "x" for Point
+unknown field "z" for Point
+field "points" of Path expects List<Point>, got List<Any>
+made Path { points: [Point { x: 1, y: 5, label: None }], named: { "b": 2 } }
+["Circle", "Box", "Dot"]
+made Circle(1.5)
+made Dot
+Box takes 2 argument(s), got 1
+Box expects Integer, got String
+Shapes.Shape has no constructor Ring
+{"list":[1,2.5,null,true],"point":{"x":1,"y":5,"label":null},"text":"a\"b\n"}
+{ "list": [1, 2.5, Null, true], "point": { "label": Null, "x": 1, "y": 5 }, "text": "a\"b\n" }
+Error(UnexpectedEnd(5))
+)OUT");
+        });
         it("calculate with bits, sort by a block and find atoms", []() {
             programPrints(
                 R"KEX(foul tick(counter: Process.Shared<Integer>, a: Integer, b: Integer) -> Ordering do

@@ -420,6 +420,25 @@ auto encodeFunctionTable(const std::vector<FunDef>& functions) -> std::vector<ui
 
 namespace {
 
+auto encodeDeclared(const semantic::StructuredType& type) -> TermPtr {
+    std::vector<TermPtr> args;
+    for (const auto& arg : type.args) {
+        args.push_back(encodeDeclared(arg));
+    }
+    return Term::tuple({str(type.name), Term::list(std::move(args)), integer(type.pure)});
+}
+
+auto decodeDeclared(const TermPtr& term) -> semantic::StructuredType {
+    const auto& t = term->asTuple();
+    semantic::StructuredType type;
+    type.name = text(at(t, 0));
+    for (const auto& arg : at(t, 1)->asList()) {
+        type.args.push_back(decodeDeclared(arg));
+    }
+    type.pure = at(t, 2)->asInt() != 0;
+    return type;
+}
+
 auto encodeShape(const ValueShape& shape) -> TermPtr {
     auto fields = absent();
     if (shape.fields) {
@@ -430,9 +449,18 @@ auto encodeShape(const ValueShape& shape) -> TermPtr {
         functions.push_back(
             Term::tuple({str(name), str(function.name), strings(function.modules)}));
     }
+    std::vector<TermPtr> types;
+    for (const auto& type : shape.types) {
+        types.push_back(encodeDeclared(type));
+    }
+    std::vector<TermPtr> defaulted;
+    for (const bool has : shape.defaulted) {
+        defaulted.push_back(integer(has));
+    }
     return Term::tuple(
         {str(shape.tag), integer(shape.arity), str(shape.type), str(shape.shown), str(shape.owner),
-         fields, Term::list(std::move(functions))});
+         fields, Term::list(std::move(functions)), Term::list(std::move(types)),
+         Term::list(std::move(defaulted)), str(shape.defaultsModule)});
 }
 
 auto decodeShape(const TermPtr& term) -> ValueShape {
@@ -451,6 +479,13 @@ auto decodeShape(const TermPtr& term) -> ValueShape {
         shape.functions.emplace(
             text(at(f, 0)), ValueShape::Function{text(at(f, 1)), decodeStrings(at(f, 2))});
     }
+    for (const auto& type : at(s, 7)->asList()) {
+        shape.types.push_back(decodeDeclared(type));
+    }
+    for (const auto& has : at(s, 8)->asList()) {
+        shape.defaulted.push_back(has->asInt() != 0);
+    }
+    shape.defaultsModule = text(at(s, 9));
     return shape;
 }
 

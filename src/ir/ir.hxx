@@ -1,5 +1,6 @@
 #pragma once
 #include "../common/well_known.hxx"
+#include "../semantic/types.hxx"
 // Kex in-memory lowering IR.
 //
 // A small, normalized core calculus that sits between the (name-resolved, typed) AST
@@ -676,7 +677,16 @@ struct ValueShape {
     };
     // By the name they are written with.
     std::map<std::string, Function> functions;
+    // The declared types of its fields, a constructor's too.
+    std::vector<semantic::StructuredType> types;
+    // Which of a record's have a default. `defaultsModule` has the function that
+    // gives it (names::kRecordDefaultFunction).
+    std::vector<bool> defaulted;
+    std::string defaultsModule;
 };
+
+// A type as the `Type { name, args }` record it stands for.
+auto typeLiteral(const semantic::StructuredType& type) -> ExprPtr;
 
 struct Module {
     std::string name; // erlang module name, e.g. "kex_simple_fact"

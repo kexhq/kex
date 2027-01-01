@@ -5,6 +5,7 @@
 @constant.0 = internal global i64 0 ; Kex.Unit
 @kex_shapes = constant [0 x %Shape] zeroinitializer
 @kex_shape_count = constant i64 0
+@kex_layouts = constant ptr null
 @kex_calls = constant [7 x ptr] [ptr @call.0, ptr @call.1, ptr @call.2, ptr @call.3, ptr @call.4, ptr @call.5, ptr @call.6]
 @bytes.4 = private constant [8 x i8] c"Kex.Unit"
 

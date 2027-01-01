@@ -1,20 +1,16 @@
 # Programs the native backend cannot run yet, or that print something else there
 # (tools/spec-backend.sh), and for a refused one the first function it lacks.
-examples/json_stdlib.kex	refused: json.decode/1
-examples/json_stdlib.spec.kex	refused: json.decode/1
 examples/net_values.kex	refused: nethttp.addHeader/3
-examples/read_package.kex	refused: json.decode/1
 examples/socket_mocks.kex	refused: net.port/1
-spec/any_to_bool.kex	refused: json.decode/1
 spec/ast_located.kex	refused: ast.parse/1
 spec/ast_reference_text_all_types.kex	refused: ast.parseType/1
 spec/bare_defaulted_function_call.kex	refused: random.secureBytes/1
 spec/binary.spec.kex	refused: digest.sha256/1
 spec/call_form_supports.kex	refused: module.describe/2
 spec/digest_sha256_binary_hex.kex	refused: digest.sha256/1
-spec/display_other_module_types.kex	refused: json.decode/1
-spec/distinct_type_reflection.kex	refused: type.construct/2
-spec/distinct_type_reflection_beam.kex	refused: type.construct/2
+spec/display_other_module_types.kex	refused: net.port/1
+spec/distinct_type_reflection.kex	differs
+spec/distinct_type_reflection_beam.kex	differs
 spec/errorable_stdlib_errors.kex	refused: ast.parse/1
 spec/evaluator_both_backends.kex	refused: evaluator.run/1
 spec/evaluator_embed.kex	refused: evaluator.run/2
@@ -22,25 +18,17 @@ spec/evaluator_file_digest.kex	refused: evaluator.run/1
 spec/foul_capture_into_handler.kex	refused: nethttp.responseText/2
 spec/foul_kex_constants.kex	refused: kex.version/0
 spec/fs_directory_within.kex	refused: process.run/2
-spec/imported_constructor_type.kex	refused: type.constructorsOf/1
-spec/imported_constructor_type_beam.kex	refused: type.constructorsOf/1
 spec/io_process_parity.spec.kex	refused: node.self/0
-spec/json_error_parity.kex	refused: json.decode/1
-spec/json_null_value.kex	refused: json.decode/1
-spec/json_parsing_parity.kex	refused: json.decode/1
-spec/json_stringify_optional.kex	refused: json.encode/1
-spec/json_stringify_records.kex	refused: json.encode/1
+spec/json_parsing_parity.kex	differs
 spec/kex_hash.kex	refused: kex.hash/1
 spec/kex_version.kex	refused: kex.version/0
 spec/kex_version_order.kex	refused: kex.version/0
 spec/make_defaults_foreign_receiver_beam.kex	refused: uri.parse/1
-spec/make_type_functions_across_modules.kex	refused: code.ensure_loaded/1
 spec/mock_net_substitution.kex	refused: net.port/1
 spec/module_info.kex	refused: module.describe/2
 spec/module_info_availability_walker.kex	refused: module.describe/2
 spec/module_info_guard_walker.kex	refused: module.describe/2
 spec/module_info_runtime_error_walker.kex	refused: lists.reverse/1
-spec/module_shadows_stdlib_module.kex	refused: json.decode/1
 spec/nested_stdlib_modules.kex	refused: nethttp.addHeader/3
 spec/net_endpoint_ipv6.kex	refused: net.port/1
 spec/net_ip_strict_parse.kex	refused: netip.address/1
@@ -53,14 +41,14 @@ spec/process_run_timeout.kex	refused: process.run/3
 spec/process_stream_inherits.kex	refused: process.stream/2
 spec/process_streams.kex	refused: process.run/2
 spec/random_secure_bytes.kex	refused: random.secureBytes/1
-spec/record_name_value_collision.kex	refused: type.construct/2
+spec/record_name_value_collision.kex	refused: nethttp.redactedHeaders/1
 spec/retry_constructor_scope.kex	refused: retry.randomUnit/0
 spec/return_guard_end_of_branch.kex	refused
 spec/return_in_block_scope.kex	refused
 spec/return_in_block_through_rescue.kex	refused
 spec/return_in_nested_block.kex	refused
 spec/shared_constructor_name_display.kex	refused: digest.fileSha256/1
-spec/short_name_after_using.kex	refused: json.decode/1
+spec/short_name_after_using.kex	refused: nethttp.redactedHeaders/1
 spec/stdlib_block_specialization.kex	refused
 spec/string_bytes_tuple_items.kex	refused: string.fromBytes/1
 spec/string_codepoint_parity.kex	refused: string.graphemeCount/1
@@ -71,27 +59,9 @@ spec/string_utf8.kex	differs
 spec/tail_returns.kex	refused
 spec/timeout_duration_or_integer.kex	refused: process.run/3
 spec/to_known_and_unknown_types.kex	differs
-spec/type_construct.kex	refused: type.construct/2
-spec/type_construct_beam.kex	refused: type.construct/2
-spec/type_construct_optional_field.kex	refused: json.decode/1
-spec/type_declarations.kex	refused: code.ensure_loaded/1
-spec/type_field_values.kex	refused: type.fieldLayoutsOf/1
-spec/type_fields_constructors.kex	refused: code.ensure_loaded/1
-spec/type_fields_constructors_beam.kex	refused: code.ensure_loaded/1
-spec/type_narrowing_element_types.kex	refused: json.decode/1
-spec/type_of_optional_name.kex	refused: type.constructVariant/3
-spec/type_of_static.kex	refused: code.ensure_loaded/1
-spec/type_parse.kex	refused: type.construct/2
-spec/type_parse_alias.kex	refused: type.construct/2
-spec/type_parse_alias_beam.kex	refused: type.construct/2
-spec/type_parse_beam.kex	refused: type.construct/2
-spec/type_pattern_open_record.kex	refused: type.recordField/2
 spec/type_pattern_recursive_alias.kex	refused
-spec/type_token_select.kex	refused: type.construct/2
-spec/type_token_select_beam.kex	refused: type.construct/2
 spec/ufcs_free_function_vs_unimported_receiver.kex	refused: nethttp.getHeader/2
 spec/unicode_names.kex	differs
-spec/unit_is_no_atom.kex	refused: json.encode/1
 spec/uri_net_map_overloads.kex	refused: nethttp.headers/1
 spec/uri_normalize_resolve_parity.kex	refused: uri.formParse/1
 spec/uri_rejected_input_parity.kex	refused: uri.host/1

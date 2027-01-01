@@ -116,6 +116,7 @@ struct Lowering {
         int arity;
         // What its type is written with: `Light`, whatever module declares it.
         std::string typeName;
+        std::vector<semantic::StructuredType> argTypes;
     };
     std::vector<DeclaredConstructor> declaredConstructors;
     auto valueShapes(const std::string& moduleName, const std::vector<FunDef>& functions) const
@@ -435,7 +436,6 @@ struct Lowering {
                    ? kex::mangle::constructorTag(target.owner, name)
                    : name;
     }
-    auto structuredTypeLiteral(const semantic::StructuredType& type) -> ExprPtr;
 
     auto runtimeError(const std::string& msg) -> ExprPtr;
     // `file:line:col: ` for the expression being lowered, which a fault raised

@@ -113,6 +113,12 @@ struct Shape {
 extern "C" const Shape kex_shapes[];
 extern "C" const int64_t kex_shape_count;
 
+// Gives every type there is, as `("record", "Point", fields)` with a tuple of name,
+// type, whether it is optional, whether it has a default, and that as a function;
+// and `("sum", "Shape", constructors)` with a tuple of name, types and tag. Null in
+// a program that never asks.
+extern "C" Value (*const kex_layouts)();
+
 // Call a function value; the emitted code has them, whose calls C++ cannot make.
 extern "C" auto kex_apply0(Value function) -> Value;
 extern "C" auto kex_apply1(Value function, Value a) -> Value;
@@ -1352,6 +1358,17 @@ extern "C" auto kex_number_abs(Value value) -> Value {
 // intrinsic math.abs/1
 extern "C" auto kex_math_abs(Value value) -> Value {
     return kex_number_abs(value);
+}
+
+static auto isStringNamed(Value value, const char* name) -> bool {
+    return isKind(value, Kind::String) && sameText(textOf(value), text(name));
+}
+
+// Whether `name` ends in `.` and `last`: `Shapes.Circle` in `Circle`.
+static auto isInside(Text name, Text last) -> bool {
+    const auto before = name.count - last.count;
+    return before > 0 && name.bytes[before - 1] == '.' &&
+           sameText({name.bytes + before, last.count}, last);
 }
 
 // The Shape of a record, a constructor or an atom, or null for none.
@@ -2622,7 +2639,10 @@ extern "C" auto kex_kex_kind(Value value) -> Value {
         case Kind::Map: return atomNamed("map");
         case Kind::Tuple: return atomNamed("tuple");
         case Kind::Tagged:
-            return atomNamed(isChar(value) ? "char" : isRange(value) ? "other" : "tuple");
+            return atomNamed(
+                isChar(value)                       ? "char"
+                : isRange(value) || isBinary(value) ? "other"
+                                                    : "tuple");
         case Kind::Closure: return atomNamed("other");
     }
     return atomNamed("other");
@@ -4009,6 +4029,316 @@ extern "C" auto kex_type_updateRecord(Value record, Value name, Value value) -> 
     fail("only a field that a record has can be assigned");
 }
 
+// `(kind, name, parts)` of a type (kex_layouts), or `()` for none: that exact
+// one, the one its last part names, or the only one that ends in it.
+static auto layoutOf(const char* kind, Text name) -> Value {
+    static Value layouts{};
+    static bool isAsked = false;
+    if (!isAsked) {
+        layouts = kex_layouts();
+        isAsked = true;
+    }
+    auto last = name;
+    for (int64_t i = 0; i < name.count; i++) {
+        if (name.bytes[i] == '.') {
+            last = {name.bytes + i + 1, name.count - i - 1};
+        }
+    }
+    auto byLast = known.voidValue;
+    auto ending = known.voidValue;
+    int64_t endings = 0;
+    for (auto rest = layouts; isKind(rest, Kind::Cell); rest = partsOf(rest)[1]) {
+        const auto layout = partsOf(rest)[0];
+        if (!isStringNamed(partsOf(layout)[0], kind)) {
+            continue;
+        }
+        const auto each = textOf(partsOf(layout)[1]);
+        if (sameText(each, name)) {
+            return layout;
+        }
+        if (sameText(each, last)) {
+            byLast = layout;
+        }
+        if (isInside(each, name)) {
+            ending = layout;
+            endings++;
+        }
+    }
+    return byLast != known.voidValue ? byLast : endings == 1 ? ending : known.voidValue;
+}
+
+// The fields or the constructors of a type, none where there is no such type.
+static auto partsOfLayout(const char* kind, Value name) -> Value {
+    const auto layout = layoutOf(kind, textOf(name));
+    return layout == known.voidValue ? known.nil : partsOf(layout)[2];
+}
+
+// The first `count` parts of each, as tuples, or for one the part itself.
+static auto firstParts(Value tuples, int64_t count) -> Value {
+    ListWriter out;
+    for (auto rest = tuples; isKind(rest, Kind::Cell); rest = partsOf(rest)[1]) {
+        const auto parts = partsOf(partsOf(rest)[0]);
+        if (count == 1) {
+            out.add(parts[0]);
+            continue;
+        }
+        const auto tuple = kex_tuple(count);
+        for (int64_t i = 0; i < count; i++) {
+            partsOf(tuple)[i] = parts[i];
+        }
+        out.add(tuple);
+    }
+    return out.before(known.nil);
+}
+
+// intrinsic type.recordValues/1
+// A record's fields, in the order they are declared in.
+extern "C" auto kex_type_recordValues(Value value) -> Value {
+    const auto* shape = isKind(value, Kind::Tagged) ? shapeOf(value) : nullptr;
+    if (!shape || !shape->fields) {
+        return known.none;
+    }
+    auto values = known.nil;
+    for (int64_t i = partsOf(value).count - 1; i > 0; i--) {
+        values = kex_cons(partsOf(value)[i], values);
+    }
+    return justOf(values);
+}
+
+// intrinsic type.recordField/2
+extern "C" auto kex_type_recordField(Value value, Value name) -> Value {
+    const auto* shape = isKind(value, Kind::Tagged) ? shapeOf(value) : nullptr;
+    for (int64_t i = 0; shape && shape->fields && i < shape->arity; i++) {
+        if (sameText(shape->fields[i], textOf(name))) {
+            return justOf(partsOf(value)[i + 1]);
+        }
+    }
+    return known.none;
+}
+
+// intrinsic type.fieldLayoutsOf/1
+extern "C" auto kex_type_fieldLayoutsOf(Value name) -> Value {
+    return firstParts(partsOfLayout("record", name), 4);
+}
+
+// intrinsic type.fieldsOf/1
+extern "C" auto kex_type_fieldsOf(Value name) -> Value {
+    return firstParts(partsOfLayout("record", name), 1);
+}
+
+// intrinsic type.constructorLayoutsOf/1
+extern "C" auto kex_type_constructorLayoutsOf(Value name) -> Value {
+    return firstParts(partsOfLayout("sum", name), 2);
+}
+
+// intrinsic type.constructorsOf/1
+extern "C" auto kex_type_constructorsOf(Value name) -> Value {
+    return firstParts(partsOfLayout("sum", name), 1);
+}
+
+// `List<Integer>`, of a value of `Type`.
+static auto writeType(Writer& out, Value type) -> void {
+    out.add(textOf(partsOf(type)[1]));
+    auto before = text("<");
+    for (auto rest = partsOf(type)[2]; isKind(rest, Kind::Cell); rest = partsOf(rest)[1]) {
+        out.add(before);
+        writeType(out, partsOf(rest)[0]);
+        before = text(", ");
+    }
+    if (partsOf(type)[2] != known.nil) {
+        out.add(text(">"));
+    }
+}
+
+static constexpr const char* kCheckedTypes[] = {"String", "Integer", "Float",   "Bool",
+                                                "Char",   "List",    "Map",     "Range",
+                                                "Result", "Tuple",   "Function"};
+
+static auto isCheckedType(Text name) -> bool {
+    for (const auto* each : kCheckedTypes) {
+        if (sameText(name, text(each))) {
+            return true;
+        }
+    }
+    return layoutOf("record", name) != known.voidValue || layoutOf("sum", name) != known.voidValue;
+}
+
+// Whether `value` may be where a value of `type` is declared.
+static auto accepts(Value type, Value value) -> bool {
+    const auto name = textOf(partsOf(type)[1]);
+    const auto args = partsOf(type)[2];
+    const bool hasFirst = isKind(args, Kind::Cell);
+    const auto first = hasFirst ? partsOf(args)[0] : known.none;
+    if (sameText(name, text("Any"))) {
+        return true;
+    }
+    if (sameText(name, text("Optional"))) {
+        return value == known.none ||
+               (isKind(value, Kind::Tagged, 2) && partsOf(value)[0] == known.just &&
+                (!hasFirst || accepts(first, partsOf(value)[1])));
+    }
+    if (sameText(name, text("List")) && hasFirst && isList(value)) {
+        for (auto rest = value; isKind(rest, Kind::Cell); rest = partsOf(rest)[1]) {
+            if (!accepts(first, partsOf(rest)[0])) {
+                return false;
+            }
+        }
+        return true;
+    }
+    if (sameText(name, text("Map")) && hasFirst && isKind(partsOf(args)[1], Kind::Cell) &&
+        isMap(value)) {
+        const auto second = partsOf(partsOf(args)[1])[0];
+        bool all = true;
+        eachEntry(value, [&](const Entry& entry) {
+            all = all && accepts(first, entry.key) && accepts(second, entry.value);
+        });
+        return all;
+    }
+    const auto actual = textOf(partsOf(kex_type_ofValue(value))[1]);
+    return sameText(actual, name) || isInside(actual, name) || isInside(name, actual) ||
+           !isCheckedType(name);
+}
+
+static auto addPart(Writer& out, Text part) -> void {
+    out.add(part);
+}
+
+static auto addPart(Writer& out, const char* part) -> void {
+    out.add(text(part));
+}
+
+static auto addPart(Writer& out, Value type) -> void {
+    writeType(out, type);
+}
+
+// `Error` with the parts one after the other, a type written out.
+template <typename... Parts>
+static auto errorWith(const Parts&... parts) -> Value {
+    Writer out(Kind::String, kShownRoom);
+    (addPart(out, parts), ...);
+    const auto error = kex_tagged(2);
+    partsOf(error)[0] = known.error;
+    partsOf(error)[1] = out.value();
+    return error;
+}
+
+static auto okOf(Value value) -> Value {
+    const auto ok = kex_tagged(2);
+    partsOf(ok)[0] = known.ok;
+    partsOf(ok)[1] = value;
+    return ok;
+}
+
+// The value of the constructor or record `tag` with these fields; one without
+// any is the tag.
+static auto taggedWith(Value tag, Value fields) -> Value {
+    if (fields == known.nil) {
+        return tag;
+    }
+    const auto made = kex_tagged(numberOf(kex_list_length(fields)) + 1);
+    partsOf(made)[0] = tag;
+    int64_t at = 1;
+    for (auto rest = fields; isKind(rest, Kind::Cell); rest = partsOf(rest)[1]) {
+        partsOf(made)[at++] = partsOf(rest)[0];
+    }
+    return made;
+}
+
+// The first key that names no field, in `wrong`: whether there is one.
+static auto hasUnknownField(Value fields, Value values, Value& wrong) -> bool {
+    for (auto keys = kex_map_keys(values); isKind(keys, Kind::Cell); keys = partsOf(keys)[1]) {
+        wrong = partsOf(keys)[0];
+        bool isField = false;
+        for (auto rest = fields; isKind(rest, Kind::Cell); rest = partsOf(rest)[1]) {
+            isField = isField || same(partsOf(partsOf(rest)[0])[0], wrong);
+        }
+        if (!isField) {
+            return true;
+        }
+    }
+    return false;
+}
+
+// intrinsic type.construct/2
+// A record of the type `name` with these fields, by their names.
+extern "C" auto kex_type_construct(Value name, Value values) -> Value {
+    const auto layout = layoutOf("record", textOf(name));
+    if (layout == known.voidValue) {
+        return errorWith("not a record type: ", textOf(name));
+    }
+    if (!isMap(values)) {
+        return errorWith("expected a map of field values");
+    }
+    Value wrong{};
+    if (hasUnknownField(partsOf(layout)[2], values, wrong)) {
+        const auto quote = text(isKind(wrong, Kind::String) ? "\"" : "");
+        return errorWith(
+            "unknown field ", quote, textOf(kex_prelude_showValue(wrong)), quote, " for ",
+            textOf(name));
+    }
+    ListWriter fields;
+    for (auto rest = partsOf(layout)[2]; isKind(rest, Kind::Cell); rest = partsOf(rest)[1]) {
+        const auto field = partsOf(partsOf(rest)[0]);
+        const auto type = field[1];
+        const bool isOptional = field[2] == known.yes;
+        const bool hasDefault = field[3] == known.yes;
+        const auto found = kex_map_get(values, field[0]);
+        if (found == known.none || (isOptional && partsOf(found)[1] == atomNamed("JSON.Null"))) {
+            if (!hasDefault && !isOptional) {
+                return errorWith("missing field \"", textOf(field[0]), "\" for ", textOf(name));
+            }
+            fields.add(hasDefault ? applyAll(field[4], {nullptr, 0}) : known.none);
+            continue;
+        }
+        const auto value = partsOf(found)[1];
+        const auto args = partsOf(type)[2];
+        if (accepts(type, value)) {
+            fields.add(value);
+        } else if (isOptional && isKind(args, Kind::Cell) && accepts(partsOf(args)[0], value)) {
+            fields.add(justOf(value));
+        } else {
+            return errorWith(
+                "field \"", textOf(field[0]), "\" of ", textOf(name), " expects ", type, ", got ",
+                kex_type_ofValue(value));
+        }
+    }
+    const auto tag = textOf(partsOf(layout)[1]);
+    return okOf(taggedWith(kex_atom(tag.bytes, tag.count), fields.before(known.nil)));
+}
+
+// intrinsic type.constructVariant/3
+// A value of the sum type `name`, by its constructor's name.
+extern "C" auto kex_type_constructVariant(Value name, Value constructor, Value given) -> Value {
+    const auto layout = layoutOf("sum", textOf(name));
+    if (layout == known.voidValue) {
+        return errorWith("not a sum type: ", textOf(name));
+    }
+    for (auto rest = partsOf(layout)[2]; isKind(rest, Kind::Cell); rest = partsOf(rest)[1]) {
+        const auto found = partsOf(partsOf(rest)[0]);
+        if (!same(found[0], constructor)) {
+            continue;
+        }
+        const auto takes = kex_list_length(found[1]);
+        if (takes != kex_list_length(given)) {
+            return errorWith(
+                textOf(constructor), " takes ", textOf(kex_kex_show(takes)), " argument(s), got ",
+                textOf(kex_kex_show(kex_list_length(given))));
+        }
+        auto type = found[1];
+        for (auto args = given; isKind(args, Kind::Cell); args = partsOf(args)[1]) {
+            if (!accepts(partsOf(type)[0], partsOf(args)[0])) {
+                return errorWith(
+                    textOf(constructor), " expects ", partsOf(type)[0], ", got ",
+                    kex_type_ofValue(partsOf(args)[0]));
+            }
+            type = partsOf(type)[1];
+        }
+        const auto tag = textOf(found[2]);
+        return okOf(taggedWith(kex_atom(tag.bytes, tag.count), given));
+    }
+    return errorWith(textOf(name), " has no constructor ", textOf(constructor));
+}
+
 // intrinsic io.call_field_or_fail/5
 // A function that a field of a record holds, called as a function of it.
 extern "C" auto kex_io_call_field_or_fail(Value record, Value name, Value args, Value site, Value)
@@ -4119,10 +4449,6 @@ static auto isPlainAtom(Value value) -> bool {
 
 static auto binaryOf(Text bytes) -> Value;
 static auto notUtf8(Text bytes) -> int64_t;
-
-static auto isStringNamed(Value value, const char* name) -> bool {
-    return isKind(value, Kind::String) && sameText(textOf(value), text(name));
-}
 
 // The digit a byte stands for, 99 for one that is none.
 static auto digitOf(char byte) -> int64_t {

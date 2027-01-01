@@ -115,7 +115,7 @@ auto Lowering::lowerNode(const ast::ExprPtr& e) -> ExprPtr {
     // A type named as a value (`String`, `App.Models.User`) is its `Type`
     // record, as the checker typed it: what a type-name parameter matches.
     if (auto value = hir->typeValueOf(*e)) {
-        return structuredTypeLiteral(*value);
+        return typeLiteral(*value);
     }
     auto prevLoc = currentLoc;
     currentLoc = &e->location;
