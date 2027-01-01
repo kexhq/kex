@@ -4,6 +4,7 @@
 
 #include "../common/well_known.hxx"
 #include "../ir/clone.hxx"
+#include "../ir/lower_internal.hxx"
 #include "../ir/lower.hxx"
 #include "../ir/module_passes.hxx"
 #include "../ir/walk.hxx"
@@ -32,6 +33,9 @@ auto expr(auto node) -> ExprPtr {
     out->node = std::move(node);
     return out;
 }
+
+// Where BEAM looks functions up by their names.
+constexpr std::string_view kRuntimeIo = "kex_io";
 
 auto cloneFunction(const ir::FunDef& function) -> ir::FunDef {
     ir::FunDef copy;
@@ -91,9 +95,10 @@ public:
         }
     }
 
-    auto run(const std::string& entry) -> WholeProgram {
+    auto run(const std::string& entry, int mainArity) -> WholeProgram {
         WholeProgram program;
-        program.main = reach(entry, "main", 0);
+        program.main = reach(entry, "main", mainArity);
+        program.mainArity = mainArity;
         while (const auto next = nextFunction()) {
             const auto& [module, function] = *next;
             auto copy = cloneFunction(*function);
@@ -202,21 +207,95 @@ private:
         kept.shape = &shape;
         // Whatever makes it, it is there to be shown and compared.
         const bool picksByType = std::exchange(m_picksByType, false);
-        const auto own = [&](const std::optional<ir::ValueShape::Function>& function,
-                             int arity) -> std::string {
-            if (!function) {
-                return {};
-            }
-            for (const auto& module : function->modules) {
-                if (auto name = reach(module, function->name, arity); !name.empty()) {
-                    return name;
-                }
-            }
-            unsupported("the `" + function->name + "` of `" + shape.type + "`", m_target);
+        const auto own = [&](const std::string& name, int arity) -> std::string {
+            const auto function = shape.functions.find(name);
+            return function == shape.functions.end() ? std::string{}
+                                                     : reachOwn(function->second, arity);
         };
-        kept.show = own(shape.showValue, 1);
-        kept.compare = own(shape.compare, 2);
+        kept.show = own(names::kShowValueFunction, 1);
+        kept.compare = own(names::kCompareFunction, 2);
         m_picksByType = picksByType;
+    }
+
+    // `reach`, for a function of a type's own, in the first module that has it.
+    auto reachOwn(const ir::ValueShape::Function& function, int arity) -> std::string {
+        for (const auto& module : function.modules) {
+            if (auto full = reach(module, function.name, arity); !full.empty()) {
+                return full;
+            }
+        }
+        return {};
+    }
+
+    // A call of the function called `args[1]` of whatever type the value
+    // `args[0]` is of, with the list `args[2]` of the other arguments. BEAM looks
+    // it up by its name when the program runs. Here every type is known, so it is
+    // a choice between those that have such a function, and `otherwise` for a
+    // value of any other. `overload` spells the types of the parameters where the
+    // type has several of the name, and `context` is what a foul one may take
+    // after the arguments.
+    auto
+    picked(const Call& call, const std::string& overload, const ExprPtr& context, ExprPtr otherwise)
+        -> ExprPtr {
+        const auto& value = call.args[0];
+        const auto* name = std::get_if<ir::Lit>(&call.args[1]->node);
+        const auto* list = std::get_if<ir::MakeList>(&call.args[2]->node);
+        if (!name || !list || list->rest) {
+            return otherwise;
+        }
+        const auto arity = static_cast<int>(list->elements.size()) + 1;
+        // What the program's own types need is refused as any other of its code.
+        const bool picksByType = std::exchange(m_picksByType, false);
+        ir::Match match;
+        match.subjects.push_back(ir::cloneExpr(*value));
+        for (const auto& [_, shape] : m_shapes) {
+            const auto function = shape->functions.find(name->text);
+            if (function == shape->functions.end()) {
+                continue;
+            }
+            std::string full;
+            if (!overload.empty()) {
+                full = reachOwn(
+                    {ir::detail::mangleReceiverSignature(name->text, {shape->owner, overload}),
+                     function->second.modules},
+                    arity);
+            }
+            if (full.empty()) {
+                full = reachOwn(function->second, arity);
+            }
+            const bool takesContext = full.empty() && context;
+            if (takesContext) {
+                full = reachOwn(function->second, arity + 1);
+            }
+            if (full.empty()) {
+                continue;
+            }
+            std::vector<ExprPtr> args;
+            args.push_back(ir::cloneExpr(*value));
+            for (const auto& each : list->elements) {
+                args.push_back(ir::cloneExpr(*each));
+            }
+            if (takesContext) {
+                args.push_back(ir::cloneExpr(*context));
+            }
+            const auto count = static_cast<int>(args.size());
+            ir::MatchClause clause;
+            // A value without fields is an atom.
+            clause.patterns.push_back(
+                shape->arity == 0 ? ir::atomPattern(shape->tag)
+                                  : ir::constructorPattern(shape->tag, shape->arity));
+            clause.body = expr(Call{"", std::move(full), count, std::move(args), call.tail});
+            match.clauses.push_back(std::move(clause));
+        }
+        m_picksByType = picksByType;
+        if (match.clauses.empty()) {
+            return otherwise;
+        }
+        ir::MatchClause rest;
+        rest.patterns.push_back(std::make_unique<ir::Pattern>(ir::Pattern{ir::PatKind::Wild}));
+        rest.body = std::move(otherwise);
+        match.clauses.push_back(std::move(rest));
+        return expr(std::move(match));
     }
 
     // A library function as recorded has had no pass run over it.
@@ -333,6 +412,25 @@ private:
             e = operation(std::move(*call));
             return;
         }
+        if (call->module == kRuntimeIo && call->name == "dispatch_function") {
+            const auto* overload =
+                call->args.size() == 4 ? std::get_if<ir::Lit>(&call->args[3]->node) : nullptr;
+            e = picked(
+                *call, overload ? overload->text : "", nullptr,
+                failure("this stand-in for a capability"));
+            return;
+        }
+        if (call->module == kRuntimeIo && call->name == "call_field_or_fail" &&
+            call->args.size() == 5) {
+            std::vector<ExprPtr> args;
+            for (const auto& each : call->args) {
+                args.push_back(ir::cloneExpr(*each));
+            }
+            e = picked(
+                *call, "", call->args[4],
+                resolved(call->module, call->name, std::move(args), call->tail, call->faultSite));
+            return;
+        }
         const auto module = call->module.empty() ? m_module : call->module;
         e = resolved(module, call->name, std::move(call->args), call->tail, call->faultSite);
     }
@@ -441,10 +539,7 @@ auto gather(
     if (modules.empty() || !modules.front().hasMain) {
         unsupported("a program without `main`", backend.name());
     }
-    if (modules.front().mainArity != 0) {
-        unsupported("a `main` that takes arguments", backend.name());
-    }
-    return Gatherer(modules, library, backend).run(modules.front().name);
+    return Gatherer(modules, library, backend).run(modules.front().name, modules.front().mainArity);
 }
 
 } // namespace kex::backend

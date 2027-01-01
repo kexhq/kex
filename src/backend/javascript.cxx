@@ -68,7 +68,7 @@ public:
             emitFunction(function);
         }
         m_out += "\n" + shapes(program);
-        m_out += "kex.start(" + m_functions.at(key(program.main, 0)) + ");\n";
+        m_out += "kex.start(" + m_functions.at(key(program.main, program.mainArity)) + ");\n";
     }
 
     auto text() const -> std::string {

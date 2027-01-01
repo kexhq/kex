@@ -1203,6 +1203,119 @@ end
                 "3\n");
         });
 
+        it("call the functions of a stand-in for a capability", []() {
+            programPrints(
+                R"KEX(capability Lamp do
+  foul shine(level: Integer) -> String = "real ${level}"
+  foul name -> String = "the lamp"
+end
+
+record Fake do end
+
+record Counting do
+  prefix: String
+  step: Integer
+end
+
+make Fake, implement: Lamp do
+  foul shine(level: Integer) -> String = "fake ${level}"
+  foul name -> String = "a fake"
+end
+
+make Counting, implement: Lamp do
+  foul shine(level: Integer) -> String = "${@prefix} ${level + @step}"
+  foul name -> String = @prefix
+end
+
+record Canned do
+  prefix: String
+end
+
+make Canned, implement: IO do
+  foul printLine(msg) = ()
+  foul printLine = ()
+  foul print(msg) = ()
+  foul print = ()
+  foul printError(msg) = ()
+  foul printError = ()
+  foul readLine = Ok(Just(@prefix))
+  foul prompt(text, completions) = Ok(Just(@prefix))
+  foul readChar = Ok(Just("c"))
+end
+
+foul describe(level: Integer) -> String = "${Lamp.name}: ${Lamp.shine(level)}"
+
+foul chatty -> Void do
+  IO.printLine("suppressed")
+  IO.printError("suppressed too")
+end
+
+main do
+  IO.printLine(describe(1))
+  with Lamp = Fake {} do
+    IO.printLine(describe(2))
+    with Lamp = Counting { prefix: "counted", step: 10 } do
+      IO.printLine(describe(3))
+    end
+    IO.printLine(describe(4))
+  end
+  IO.printLine(describe(5))
+  with IO = Canned { prefix: "line" } do
+    chatty
+    IO.printLine("nor this")
+  end
+  IO.printLine("after")
+end
+)KEX",
+                "the lamp: real 1\n"
+                "a fake: fake 2\n"
+                "counted: counted 13\n"
+                "a fake: fake 4\n"
+                "the lamp: real 5\n"
+                "after\n");
+        });
+
+        it("find the function of a type that a trait asks for", []() {
+            programPrints(
+                R"KEX(trait Titled do
+  title : String
+end
+
+record Book do
+  name: String
+end
+
+record Hook do
+  title: String -> String
+end
+
+make Book, implement: Titled do
+  let title = "book ${@name}"
+end
+
+make Integer, implement: Titled do
+  let title = "number ${this}"
+end
+
+let shown(items: [Titled]) -> [String] = items.map(&.title)
+let one(item: Titled) -> String = item.title
+
+main do
+  IO.printLine(shown([Book { name: "a" }, Book { name: "b" }]))
+  IO.printLine(one(Book { name: "c" }))
+  IO.printLine(one(4))
+  IO.printLine([1, 2].map(&.title))
+  let hook = Hook { title: { |x| "hooked ${x}" } }
+  IO.printLine(hook.title("d"))
+end
+)KEX",
+                "[\"book a\", \"book b\"]\n"
+                "book c\n"
+                "number 4\n"
+                "[\"number 1\", \"number 2\"]\n"
+                "hooked d\n");
+        });
+
         it("write a Float with the fewest digits that say it", []() {
             programPrints(
                 R"KEX(let twice(x: Float) -> Float = x * 2.0
@@ -1447,14 +1560,24 @@ end
                 "char.is_space/1",
                 "char.is_upper/1",
                 "console.enabled?/0",
+                "env.count/0",
+                "env.each/1",
+                "env.entries/0",
+                "env.get/1",
+                "env.getWithDefault/2",
+                "env.has?/1",
+                "env.keys/0",
+                "env.values/0",
                 "fun.applyItem/2",
                 "fun.patternMismatch/2",
                 "integer.modulo/2",
                 "integer.text/1",
                 "io.call_field_or_fail/5",
+                "io.env_map/0",
                 "io.inspectRendered/2",
                 "io.inspect_plain/1",
                 "io.print/1",
+                "io.printError/1",
                 "io.printLine/1",
                 "io.value_type_name/1",
                 "kex.inspect/2",
@@ -1571,6 +1694,7 @@ end
                 "string.trimEnd/1",
                 "string.trimStart/1",
                 "string.upperCase/1",
+                "system.exit/1",
                 "type.updateRecord/3",
                 "value.error/1",
             };
@@ -1603,6 +1727,38 @@ end
                     " " + file);
             assertEqual(without.status, 1, "without clang");
             assertTrue(without.output.find("KEX_CLANG") != std::string::npos, without.output);
+        });
+
+        it("give main its arguments and the environment", []() {
+            const Folder out;
+            const auto folder = out.path.string();
+            const auto file = out.write("given.kex", R"KEX(main(args, env) do
+  IO.printLine(args)
+  IO.printLine(env.get("KEX_GIVEN"))
+  IO.printLine(ENV.get("KEX_GIVEN", "unset"))
+  IO.printLine(ENV.has?("KEX_NOT_GIVEN"))
+  IO.printLine(ENV.keys.contains?("KEX_GIVEN"))
+  ENV.each { |name, value| IO.printLine(value) if name == "KEX_GIVEN" }
+  IO.printError("leaving")
+  System.exit(3)
+  IO.printLine("not reached")
+end
+)KEX");
+            const std::string expected =
+                "[\"a\", \"b é\"]\nyes=no\nyes=no\nfalse\ntrue\nyes=no\nleaving\n";
+            const std::string setting = "KEX_GIVEN=yes=no ";
+            const std::string arguments = " a \"b é\"";
+            if (has("node")) {
+                assertEqual(run(kKex + "-c -P browser -o " + folder + " " + file).status, 0, "");
+                const auto ran = run(setting + "node " + folder + "/given.mjs" + arguments);
+                assertEqual(ran.output, expected, "JavaScript");
+                assertEqual(ran.status, 3, "JavaScript");
+            }
+            if (has("clang")) {
+                const auto ran = run(setting + kKex + "-P native " + file + arguments);
+                assertEqual(ran.output, expected, "native");
+                assertEqual(ran.status, 3, "native");
+            }
         });
 
         it("say what is wrong with a --platform", []() {
