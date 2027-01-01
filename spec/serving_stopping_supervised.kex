@@ -1,0 +1,50 @@
+# kex: run-beam — silences OTP's crash reports through BEAM.*
+# `stopping` runs when a supervisor shuts its server down, here to restart it
+# with a sibling that crashed, and in a nested supervisor too. A server that no
+# supervisor started is not stopped by a `kill` with the same reason.
+
+record Book do
+  pages : Integer = 3
+end
+
+serving Book do
+  slot turn -> Integer do
+    new.pages = @pages - 1
+    new.pages
+  end
+
+  foul stopping(cause: StopCause) do
+    IO.printLine("book with ${@pages} pages: ${cause}")
+  end
+end
+
+record Fragile do
+  n : Integer = 1
+end
+
+serving Fragile do
+  slot crash -> Integer = 10 / (@n - @n)
+end
+
+main do
+  BEAM.logger.set_primary_config(:level, :critical)
+  let started = Supervisor.start(restart: :all) do
+    Supervisor.supervisor(restart: :only_crashed) do
+      Supervisor.register(Book, as: :nested)
+    end
+    Supervisor.register(Book)
+    Supervisor.register(Fragile)
+  end
+  IO.printLine(started.ok?)
+  let book = Server.of(Book)
+  IO.printLine(book.turn)
+  IO.printLine(Server.of(Fragile).crash)
+  Task.sleep(500.millisecond)
+  IO.printLine(book.turn)
+  IO.printLine(Server.of(Book, as: :nested).turn)
+
+  let other = Process.spawn(Book {})
+  other.process.kill(:shutdown)
+  Task.sleep(50.millisecond)
+  IO.printLine(other.turn)
+end
