@@ -9148,6 +9148,19 @@ auto TypeChecker::ownFunctionArguments(const std::string& name) -> std::optional
     return arity.reached();
 }
 
+// Whether a function of the type whose `make` block is being checked takes `this` and `given`
+// arguments, with any trailing defaulted parameters left for their defaults: `tick()` for
+// `tick(by: Integer = 1)` (kexhq/kex#790).
+auto TypeChecker::takenOnThis(const std::string& name, std::size_t given) -> bool {
+    const auto functions = m_receiverSignatures.find(name);
+    return m_inMakeBlock && functions != m_receiverSignatures.end() &&
+           std::ranges::any_of(functions->second, [&](const Signature& function) {
+               const auto required = function.requiredParams.value_or(function.params.size());
+               return given + 1 >= required && given + 1 <= function.params.size() &&
+                      takesThis(function);
+           });
+}
+
 // Inside a `make` block, `name` with `argTypes` as a function of the block's
 // own type called on `this` (`decorate(@name)`, or `seed` named bare): one
 // such function takes `this` and those arguments. Decided as the type's own;
@@ -9177,19 +9190,7 @@ auto TypeChecker::ownFunctionOnThis(
             }
         }
     }
-    const auto functions = m_receiverSignatures.find(name);
-    if (functions == m_receiverSignatures.end()) {
-        return nullptr;
-    }
-    // `this` and the arguments, with any trailing defaulted parameters left
-    // for their defaults: `tick()` for `tick(by: Integer = 1)` (kexhq/kex#790).
-    const auto given = argTypes.size() + 1;
-    const bool fits = std::any_of(
-        functions->second.begin(), functions->second.end(), [&](const Signature& function) {
-            const auto required = function.requiredParams.value_or(function.params.size());
-            return given >= required && given <= function.params.size() && takesThis(function);
-        });
-    if (!fits) {
+    if (!takenOnThis(name, argTypes.size())) {
         return nullptr;
     }
     std::vector<TypePtr> withThis{m_currentMakeType};
@@ -9305,13 +9306,10 @@ auto TypeChecker::reportHiddenImport(
     return true;
 }
 
-// A bare call that only `make` functions answer is a dot call, as both
-// backends run it (lowering's FunctionCall cascade): inside a make block,
-// written one argument short of the block's own function, `this` is the
-// receiver (`decorate(@name)`, kexhq/kex#281); otherwise the first argument
-// is (`shout(tag)`, UFCS). A binding of the name, or a function at the
-// written arity, still answers it instead. Null when neither applies.
-auto TypeChecker::bareDotCall(
+// A bare call inside a `make` block, one argument short of the block's own function: `this` is the
+// receiver (`decorate(@name)`, kexhq/kex#281). Null when it is no such call, or when a binding of
+// the name or a function at the written arity takes it.
+auto TypeChecker::bareCallOnThis(
     const ast::Expr& expr, const ast::FunctionCall& call, const std::vector<TypePtr>& argTypes)
     -> TypePtr {
     const auto& name = call.name;
@@ -9334,69 +9332,29 @@ auto TypeChecker::bareDotCall(
             }
         }
     }
-    // A function of `arity` parameters, receiver included; of `receiver`'s
-    // type when one is given.
-    const auto functionAt = [&](std::size_t arity, const TypePtr& receiver) {
-        const auto* wanted = receiver ? std::get_if<NamedType>(&resolve(receiver)->kind) : nullptr;
-        return std::any_of(
-            functions->second.begin(), functions->second.end(), [&](const Signature& function) {
-                if (function.params.size() != arity) {
-                    return false;
-                }
-                if (!receiver) {
-                    return true;
-                }
-                const auto* own = std::get_if<NamedType>(&resolve(function.params.front())->kind);
-                if (wanted && own) {
-                    return ownTypeIdentity(own->name) == ownTypeIdentity(wanted->name);
-                }
-                return typesEqual(resolve(function.params.front()), resolve(receiver));
-            });
-    };
     if (auto own = ownFunctionOnThis(expr, name, argTypes)) {
         return own;
     }
-    // One of the block's own functions, called with arguments no form of it
-    // takes: not on `this` (`countdown()` for `countdown(k)`), nor through a
-    // first argument it could be called on. Every function of a block is
-    // registered before any body is checked, so the count is provably wrong.
-    if (ownFunctionOfMake(name)) {
-        const bool throughFirst =
-            !argTypes.empty() &&
-            (functionAt(argTypes.size(), argTypes.front()) ||
-             (isUndetermined(resolve(argTypes.front())) && functionAt(argTypes.size(), nullptr)));
-        if (!throughFirst) {
-            std::set<std::size_t> arities;
-            for (const auto& function : functions->second) {
-                if (!function.params.empty() &&
-                    functionAt(function.params.size(), m_currentMakeType)) {
-                    arities.insert(function.params.size() - 1);
-                }
+    // One of the block's own functions, called with no arguments where every form of it takes some
+    // beside `this`: `countdown()` for `countdown(k)`. With arguments it is a call on the first
+    // (callOnFirstArgument).
+    if (argTypes.empty() && ownFunctionOfMake(name)) {
+        std::set<std::size_t> arities;
+        for (const auto& function : functions->second) {
+            if (takesThis(function)) {
+                arities.insert(function.params.size() - 1);
             }
-            std::string expected;
-            for (const auto arity : arities) {
-                expected += (expected.empty() ? "" : ", ") + std::to_string(arity);
-            }
-            error(
-                arities.size() > 1 ? diag::Code::FunctionArityChoice : diag::Code::FunctionArity,
-                expr.location,
-                {{"name", name}, {"count", expected}, {"given", std::to_string(argTypes.size())}});
-            return Type::unknown();
         }
-    }
-    if (argTypes.empty() || !functionAt(argTypes.size(), nullptr)) {
-        return nullptr;
-    }
-    auto result = checkCall(name, argTypes, expr.location, true, nullptr, &expr);
-    if (!m_decidedCalls.contains(&expr)) {
-        const auto receiver = resolve(argTypes.front());
-        if (const auto own = ownTypeAnswers(argTypes, name)) {
-            m_decidedCalls[&expr] = own->decision();
-        } else if (isUndetermined(receiver)) {
-            decideDispatch(&expr, name);
+        std::string expected;
+        for (const auto arity : arities) {
+            expected += (expected.empty() ? "" : ", ") + std::to_string(arity);
         }
+        error(
+            arities.size() > 1 ? diag::Code::FunctionArityChoice : diag::Code::FunctionArity,
+            expr.location, {{"name", name}, {"count", expected}, {"given", "0"}});
+        return Type::unknown();
     }
-    return result;
+    return nullptr;
 }
 
 } // namespace kex::semantic

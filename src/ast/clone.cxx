@@ -306,6 +306,7 @@ auto clone(const ExprPtr& expr) -> ExprPtr {
                 copy.tagged = node.tagged;
                 copy.nameLocation = node.nameLocation;
                 copy.reifiedConstructor = node.reifiedConstructor;
+                copy.firstArgumentForm = node.firstArgumentForm;
                 out->kind = std::move(copy);
             } else if constexpr (std::is_same_v<T, FunctionCall>) {
                 FunctionCall copy;
@@ -314,6 +315,7 @@ auto clone(const ExprPtr& expr) -> ExprPtr {
                 copy.namedArgs = cloneNamed(node.namedArgs);
                 copy.block = cloneOpt(node.block);
                 copy.reifiedConstructor = node.reifiedConstructor;
+                copy.targetType = clone(node.targetType);
                 out->kind = std::move(copy);
             } else if constexpr (std::is_same_v<T, RecordConstruction>) {
                 RecordConstruction copy;

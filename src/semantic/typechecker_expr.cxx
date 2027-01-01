@@ -1131,6 +1131,7 @@ auto TypeChecker::inferExpr(const ast::Expr& expr) -> TypePtr {
     if (outOfStack(expr.location)) {
         return Type::unknown();
     }
+    callOnFirstArgument(expr);
     if (m_recordsNames) {
         recordNames(expr);
     }

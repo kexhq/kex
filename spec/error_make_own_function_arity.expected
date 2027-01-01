@@ -2,10 +2,12 @@ spec/error_make_own_function_arity.kex:16:53: [KEXET-0136]: Error, `countdown` e
    |
 16 |   let dropped(k: Integer) = k <= 0 then "done" else countdown()
    |                                                     ^^^^^^^^^^^
-spec/error_make_own_function_arity.kex:17:27: [KEXET-0136]: Error, `countdown` expects 1 argument(s), got 2
+spec/error_make_own_function_arity.kex:17:37: [KEXET-0491]: Error, `countdown` expects argument 1 to be Counter, but got Integer
+
+countdown : Counter -> Integer -> String | A
    |
 17 |   let extra(k: Integer) = countdown(k, 1)
-   |                           ^^^^^^^^^^^^^^^
+   |                                     ^ this has type Integer
 spec/error_make_own_function_arity.kex:18:43: [KEXET-0472]: Error, `countdown` expects 2 argument(s), got 1
    |
 18 |   let written(k: Integer) = this.countdown()
