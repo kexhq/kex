@@ -807,7 +807,11 @@ export function inspect(value) {
   if (isTagged(value, "Complex.Complex", 2)) {
     const [real, imaginary] = value.fields.map(show);
     return `(${real}${imaginary.startsWith("-") ? "" : "+"}${imaginary}i)`;
-  }  if (!shape) return isTagged(value, "Binary", 1) ? binary_render(value) : unknown();
+  }  // Of a type that says nothing of its values, which only this runtime makes, or of none.
+  if (!shape?.name) {
+    if (isTagged(value, "Binary", 1)) return binary_render(value);
+    return shape ? `<${shape.type}>` : unknown();
+  }
   if (shape.fields === null) return `${shape.name}(${inspectAll(value.fields)})`;
   const fields = shape.fields.map((name, i) => `${name}: ${inspect(value.fields[i])}`);
   return `${shape.name} { ${fields.join(", ")} }`;

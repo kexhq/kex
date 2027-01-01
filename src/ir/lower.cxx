@@ -374,6 +374,9 @@ auto lowerProgram(
     };
     auto preType = [&](const ast::TypeDef& td, const std::string& scope) {
         if (!td.variants) {
+            // Its values are the runtime's, which tags them with the type's name.
+            L.declaredConstructors.push_back(
+                {L.identityOf(scope, td.name), "", td.name, 1, td.name});
             return;
         }
         if (td.isDistinct) {

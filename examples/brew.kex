@@ -18,5 +18,5 @@ main do
   end
 
   let took = (DateTime.epochNanos() - started) / 1_000_000
-  IO.printLine("all three in ${took} ms, not 600")
+  IO.printLine("all three in under 600 ms: ${took < 600}")
 end

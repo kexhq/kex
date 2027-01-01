@@ -51,6 +51,7 @@ auto withReasons(Tags tags) -> Tags {
 
 const Tags kHandle = {{"FileHandle", 2}};
 const Tags kFeed = {{"Feed", 1}};
+const Tags kProcess = {{"Process", 1}};
 const Tags kStream = {{"Stream", 1}};
 const Tags kReadErrors = {{"ReadFailed", 0}, {"InvalidUtf8", 1}};
 
@@ -98,6 +99,10 @@ const std::map<std::string, Tags> kMadeBy = {
     {"filehandle.feed", kFeed},
     {"file.feed", withReasons({{"Feed", 1}})},
     {"file.info", kFileReasons},
+    {"process.await", {{"timeout", 0}, {"exit", 0}}},
+    {"process.self", kProcess},
+    {"value.spawn", kProcess},
+    {"task.start", {{"Process", 1}, {"Reference", 1}}},
     {"file.canonical", withReasons({{"FS.ReadFailed", 2}})},
     {"directory.create", kFileReasons},
     {"directory.createPrivate", kFileReasons},
@@ -161,6 +166,71 @@ auto intrinsicName(const std::string& module, const std::string& name) -> std::s
         }
     }
     return std::string(shown) + "." + name;
+}
+
+// The runtime's function `name` of processes, called with `args`.
+auto processCall(const std::string& name, std::vector<ExprPtr> args = {}) -> ExprPtr {
+    Call call;
+    call.module = "kex_intrinsic_process";
+    call.name = name;
+    call.arity = static_cast<int>(args.size());
+    call.args = std::move(args);
+    return expr(std::move(call));
+}
+
+auto sequence(ExprPtr first, ExprPtr second) -> ExprPtr {
+    ir::Seq seq;
+    seq.exprs.push_back(std::move(first));
+    seq.exprs.push_back(std::move(second));
+    return expr(std::move(seq));
+}
+
+// A `receive` as a loop, called `name`, over the messages that are there. It
+// takes out the first that a clause matches, and passes over the others, which
+// stay for the next `receive`. `hasMessage` waits for one, and is false once the
+// time is up.
+auto mailboxLoop(ir::Receive receive, const std::string& name) -> ExprPtr {
+    ir::Match message;
+    message.subjects.push_back(processCall("message"));
+    for (auto& clause : receive.clauses) {
+        ir::MatchClause taken;
+        auto pattern = std::move(clause.pattern);
+        if (receive.senderVar) {
+            auto sender = std::make_unique<ir::Pattern>(ir::Pattern{ir::PatKind::Var});
+            sender->name = *receive.senderVar;
+            auto pair = std::make_unique<ir::Pattern>(ir::Pattern{ir::PatKind::Tuple});
+            pair->args.push_back(std::move(sender));
+            pair->args.push_back(std::move(pattern));
+            pattern = std::move(pair);
+        }
+        taken.patterns.push_back(std::move(pattern));
+        taken.guard = std::move(clause.guard);
+        taken.body = sequence(processCall("take"), std::move(clause.body));
+        message.clauses.push_back(std::move(taken));
+    }
+    ir::MatchClause passed;
+    passed.patterns.push_back(std::make_unique<ir::Pattern>(ir::Pattern{ir::PatKind::Wild}));
+    passed.body = sequence(processCall("skip"), expr(Call{"", name, 0, {}, true}));
+    message.clauses.push_back(std::move(passed));
+
+    ir::Match waited;
+    waited.subjects.push_back(processCall("hasMessage"));
+    ir::MatchClause found;
+    found.patterns.push_back(ir::atomPattern("true"));
+    found.body = expr(std::move(message));
+    waited.clauses.push_back(std::move(found));
+    ir::MatchClause late;
+    late.patterns.push_back(std::make_unique<ir::Pattern>(ir::Pattern{ir::PatKind::Wild}));
+    late.body =
+        receive.afterBody ? std::move(*receive.afterBody) : ir::lit(ir::LitKind::None, "none");
+    waited.clauses.push_back(std::move(late));
+
+    std::vector<ExprPtr> timeout;
+    timeout.push_back(
+        receive.timeout ? std::move(*receive.timeout) : ir::lit(ir::LitKind::Atom, "infinity"));
+    return sequence(
+        processCall("expect", std::move(timeout)),
+        expr(ir::LetRec{name, {}, expr(std::move(waited)), expr(Call{"", name, 0, {}, true})}));
 }
 
 class Gatherer {
@@ -570,6 +640,9 @@ private:
         if (!e) {
             return;
         }
+        if (auto* receive = std::get_if<ir::Receive>(&e->node)) {
+            e = mailboxLoop(std::move(*receive), "receive:" + std::to_string(m_receives++));
+        }
         if (mayNeverRun()) {
             const auto lacking = std::visit(
                 [](const auto& node) -> std::string {
@@ -861,6 +934,7 @@ private:
     std::set<std::string> m_missing;
     // How many calls into the library have been given their place.
     int m_sites = 0;
+    int m_receives = 0;
     // The tags of the values made, with how many fields.
     std::set<std::pair<std::string, int>> m_seen;
     std::vector<Held> m_held;

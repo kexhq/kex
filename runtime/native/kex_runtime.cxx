@@ -43,6 +43,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/mman.h>
 #include <sys/resource.h>
 #include <sys/stat.h>
 #include <time.h>
@@ -1879,6 +1880,33 @@ static auto isAtomNamed(Value value, const char* name) -> bool {
     return isKind(value, Kind::Atom) && sameText(textOf(value), text(name));
 }
 
+// Whether a program can write such a value: none of a type that says nothing of
+// its values, as `Process`, which only this runtime makes.
+static auto isDeclared(const Shape* shape) -> bool {
+    return shape && shape->name.count > 0;
+}
+
+static auto isMade(Value value, const char* type) -> bool {
+    return isKind(value, Kind::Tagged, 2) && isAtomNamed(partsOf(value)[0], type) &&
+           !isDeclared(shapeOf(value));
+}
+
+static auto isProcess(Value value) -> bool {
+    return isMade(value, "Process");
+}
+
+static auto isReference(Value value) -> bool {
+    return isMade(value, "Reference");
+}
+
+extern "C" auto kex_is_process(Value value) -> Value {
+    return truth(isProcess(value));
+}
+
+extern "C" auto kex_is_reference(Value value) -> Value {
+    return truth(isReference(value));
+}
+
 // A record or a constructor with fields.
 static auto addTagged(Writer& out, Value value) -> void {
     const auto parts = partsOf(value);
@@ -1897,9 +1925,22 @@ static auto addTagged(Writer& out, Value value) -> void {
         return;
     }
     const auto* shape = shapeOf(value);
-    if (!shape && isBinary(value)) {
+    if (!isDeclared(shape) && isBinary(value)) {
         out.add(textOf(kex_binary_render(value)));
         return;
+    }
+    if (!isDeclared(shape)) {
+        if (isProcess(value) || isReference(value)) {
+            out.add(text(isProcess(value) ? "#Process<" : "#Reference<"));
+            addShown(out, fields[0]);
+        } else if (shape) {
+            out.add(text("<"));
+            out.add(shape->type);
+        }
+        if (shape) {
+            out.add(text(">"));
+            return;
+        }
     }
     const bool rational = isAtomNamed(parts[0], "Rational.Rational");
     if (fields.count == 2 && (rational || isAtomNamed(parts[0], "Complex.Complex"))) {
@@ -5914,8 +5955,14 @@ enum class Step {
     Taken,    // the stream, or the feed, to take from
 };
 
-static auto stepping(const char* tag, Step step, Value a, Value b) -> Value {
-    const auto place = kex_tuple(3);
+static auto runningNumber() -> int64_t;
+static auto hasEnded(int64_t process) -> bool;
+
+// `owner` is the process that made a feed, and with which it ends; a stream's is
+// none, so below zero.
+static auto stepping(const char* tag, Step step, Value a, Value b, int64_t owner) -> Value {
+    const auto place = kex_tuple(4);
+    partsOf(place)[3] = small(owner);
     partsOf(place)[0] = small(static_cast<int64_t>(step));
     partsOf(place)[1] = a;
     partsOf(place)[2] = b;
@@ -5923,11 +5970,11 @@ static auto stepping(const char* tag, Step step, Value a, Value b) -> Value {
 }
 
 static auto feedOf(Step step, Value a, Value b) -> Value {
-    return stepping("Feed", step, a, b);
+    return stepping("Feed", step, a, b, runningNumber());
 }
 
 static auto streamOf(Step step, Value a, Value b) -> Value {
-    return stepping("Stream", step, a, b);
+    return stepping("Stream", step, a, b, -1);
 }
 
 static auto placeIn(Value source) -> Parts {
@@ -5935,7 +5982,8 @@ static auto placeIn(Value source) -> Parts {
 }
 
 static auto stepOf(Value source) -> Step {
-    return static_cast<Step>(numberOf(placeIn(source)[0]));
+    const auto place = placeIn(source);
+    return hasEnded(numberOf(place[3])) ? Step::End : static_cast<Step>(numberOf(place[0]));
 }
 
 static auto become(Value source, Step step, Value a, Value b) -> void {
@@ -6437,17 +6485,514 @@ extern "C" auto kex_test_maybe_print_summary() -> Value {
     return known.voidValue;
 }
 
-// ── A program ───────────────────────────────────────────────────────────────
+// ── Processes ───────────────────────────────────────────────────────────────
+//
+// They take turns on one thread: each has a stack, and runs until it waits for
+// a message or for a time. Values never change, so a message is not copied.
 
 // How much of the stack a program may use, which is little more than Linux
-// leaves free below it, and where it starts.
+// leaves free below it, and how much each process after the first.
 static constexpr rlim_t kStackSize = rlim_t{120} << 20;
+static constexpr int64_t kProcessStack = int64_t{64} << 20;
+static constexpr int64_t kGuard = 1 << 16;
+static constexpr int64_t kNever = INT64_MAX;
+
+// The stack that is in use.
 static const char* stackStart = nullptr;
+static int64_t stackSize = static_cast<int64_t>(kStackSize);
+
+struct Process {
+    int64_t number;
+    // Where its stack is, and how far it got on it. The first has the program's.
+    char* memory;
+    const char* stackStart;
+    void* place;
+    Value body;
+    // The task it is, which it tells `owner` the end of, or zero.
+    Value task;
+    Process* owner;
+    // The messages in the order they came, the last of them, and the one before
+    // what a `receive` looks at, which is the empty list at the first.
+    Value messages;
+    Value last;
+    Value before;
+    // When a `receive` gives up, and when this goes on without a message.
+    int64_t deadline;
+    int64_t wakeAt;
+    bool isReady;
+    bool hasEnded;
+    Process* next; // that is ready
+    // What the runtime keeps for it while others run.
+    Handler* handlers;
+    Value failure;
+    Value calledAt;
+    Mocks mocks;
+};
+
+static Process firstProcess{};
+static Process* running = nullptr;
+static Process** processes = nullptr;
+static int64_t processCount = 0;
+static int64_t sleepers = 0;
+static Value namedProcesses{};
+static bool hasCrashed = false;
+
+static struct {
+    Process* first;
+    Process* last;
+} ready;
+
+// The stacks of processes that ended, each with the next one's address in it.
+static char* spareStacks = nullptr;
+
+// Keeps the registers a function must keep, goes on with the stack at `to`, and
+// leaves in `from` where this one is.
+__attribute__((naked)) static auto changeStack(void** from, void* to) -> void {
+#if defined(__x86_64__)
+    asm("pushq %rbp\n pushq %rbx\n pushq %r12\n pushq %r13\n pushq %r14\n pushq %r15\n"
+        "movq %rsp, (%rdi)\n movq %rsi, %rsp\n"
+        "popq %r15\n popq %r14\n popq %r13\n popq %r12\n popq %rbx\n popq %rbp\n ret");
+#elif defined(__aarch64__)
+    asm("sub sp, sp, #160\n"
+        "stp x19, x20, [sp, #0]\n stp x21, x22, [sp, #16]\n stp x23, x24, [sp, #32]\n"
+        "stp x25, x26, [sp, #48]\n stp x27, x28, [sp, #64]\n stp x29, x30, [sp, #80]\n"
+        "stp d8, d9, [sp, #96]\n stp d10, d11, [sp, #112]\n stp d12, d13, [sp, #128]\n"
+        "stp d14, d15, [sp, #144]\n"
+        "mov x9, sp\n str x9, [x0]\n mov sp, x1\n"
+        "ldp x19, x20, [sp, #0]\n ldp x21, x22, [sp, #16]\n ldp x23, x24, [sp, #32]\n"
+        "ldp x25, x26, [sp, #48]\n ldp x27, x28, [sp, #64]\n ldp x29, x30, [sp, #80]\n"
+        "ldp d8, d9, [sp, #96]\n ldp d10, d11, [sp, #112]\n ldp d12, d13, [sp, #128]\n"
+        "ldp d14, d15, [sp, #144]\n"
+        "add sp, sp, #160\n ret");
+#else
+#error "Kex's native runtime needs x86-64 or ARM64."
+#endif
+}
+
+static auto runningNumber() -> int64_t {
+    return running->number;
+}
+
+static auto hasEnded(int64_t process) -> bool {
+    return process >= 0 && processes[process]->hasEnded;
+}
+
+static auto monotonicNow() -> int64_t {
+    timespec now{};
+    clock_gettime(CLOCK_MONOTONIC, &now);
+    return int64_t{now.tv_sec} * 1000000000 + now.tv_nsec;
+}
+
+static auto makeReady(Process* process) -> void {
+    if (process->isReady || process->hasEnded) {
+        return;
+    }
+    if (process->wakeAt != kNever) {
+        sleepers--;
+        process->wakeAt = kNever;
+    }
+    process->isReady = true;
+    process->next = nullptr;
+    (ready.last ? ready.last->next : ready.first) = process;
+    ready.last = process;
+}
+
+// Makes those ready whose time has come, and says when the next one's does.
+static auto wakeSleepers() -> int64_t {
+    auto soonest = kNever;
+    const auto now = sleepers > 0 ? monotonicNow() : 0;
+    for (int64_t i = 0; sleepers > 0 && i < processCount; i++) {
+        auto* process = processes[i];
+        if (process->hasEnded || process->wakeAt == kNever) {
+            continue;
+        }
+        if (process->wakeAt <= now) {
+            makeReady(process);
+        } else if (process->wakeAt < soonest) {
+            soonest = process->wakeAt;
+        }
+    }
+    return soonest;
+}
+
+// The next process to run, once there is one.
+static auto nextReady() -> Process* {
+    for (;;) {
+        const auto soonest = wakeSleepers();
+        if (auto* process = ready.first) {
+            ready.first = process->next;
+            ready.last = ready.first ? ready.last : nullptr;
+            process->isReady = false;
+            if (!process->hasEnded) {
+                return process;
+            }
+            continue;
+        }
+        if (soonest == kNever) {
+            // All wait for a message, which none is there to send.
+            fflush(stdout);
+            if (!hasCrashed) {
+                write(text("Error: deadlock: no process is runnable\n"), stderr);
+            }
+            exit(1);
+        }
+        fflush(stdout);
+        const auto left = soonest - monotonicNow();
+        if (left > 0) {
+            const timespec span = {
+                static_cast<time_t>(left / 1000000000), static_cast<long>(left % 1000000000)};
+            nanosleep(&span, nullptr);
+        }
+    }
+}
+
+// Lets the others run until this process is ready again.
+static auto runOthers() -> void {
+    auto* from = running;
+    auto* to = nextReady();
+    if (from == to) {
+        return;
+    }
+    from->handlers = handlers;
+    from->failure = failure;
+    from->calledAt = calledAt;
+    from->mocks = mocks;
+    running = to;
+    handlers = to->handlers;
+    failure = to->failure;
+    calledAt = to->calledAt;
+    mocks = to->mocks;
+    stackStart = to->stackStart;
+    stackSize = to == &firstProcess ? static_cast<int64_t>(kStackSize) : kProcessStack;
+    changeStack(&from->place, to->place);
+}
+
+static auto waitUntil(int64_t time) -> void {
+    running->wakeAt = time;
+    sleepers += time == kNever ? 0 : 1;
+    runOthers();
+}
+
+static auto giveTurn() -> void {
+    makeReady(running);
+    runOthers();
+}
+
+static auto processValue(const Process* process) -> Value {
+    return taggedOf(atomNamed("Process"), small(process->number));
+}
+
+static auto processOf(Value value) -> Process* {
+    if (!isProcess(value)) {
+        fail("not a process");
+    }
+    return processes[numberOf(partsOf(value)[1])];
+}
+
+static auto deliver(Process* process, Value message) -> void {
+    if (process->hasEnded) {
+        return;
+    }
+    const auto cell = kex_cons(message, known.nil);
+    if (process->messages == known.nil) {
+        process->messages = cell;
+    } else {
+        partsOf(process->last)[1] = cell;
+    }
+    process->last = cell;
+    if (process != running) {
+        makeReady(process);
+    }
+}
+
+static auto tripleOf(Value a, Value b, Value c) -> Value {
+    const auto triple = kex_tuple(3);
+    partsOf(triple)[0] = a;
+    partsOf(triple)[1] = b;
+    partsOf(triple)[2] = c;
+    return triple;
+}
+
+static auto pairOf(Value a, Value b) -> Value {
+    const auto pair = kex_tuple(2);
+    partsOf(pair)[0] = a;
+    partsOf(pair)[1] = b;
+    return pair;
+}
+
+// The end of the running process.
+[[noreturn]] static auto endProcess() -> void {
+    running->hasEnded = true;
+    // Nothing takes the stack for another process before this one has left it.
+    *reinterpret_cast<char**>(running->memory + kGuard) = spareStacks;
+    spareStacks = running->memory;
+    runOthers();
+    abort();
+}
+
+// What the running process does, all on its own stack.
+[[noreturn]] static auto runProcess() -> void {
+    Handler handler;
+    kex_try_begin(&handler, 0);
+    auto outcome = known.none;
+    if (_setjmp(handler.place) == 0) {
+        outcome = taggedOf(known.ok, kex_apply0(running->body));
+        kex_try_end(&handler);
+    } else {
+        const auto message = isKind(failure, Kind::String)
+                                 ? failure
+                                 : joined(
+                                       text(".try failed with no rescue handler: "),
+                                       textOf(kex_kex_show(failure)), text(""), text(""));
+        fflush(stdout);
+        write(text("Error: "), stderr);
+        write(textOf(message), stderr);
+        write(text("\n"), stderr);
+        hasCrashed = true;
+        outcome = taggedOf(known.error, pairOf(atomNamed("exit"), pairOf(message, known.nil)));
+    }
+    if (running->owner) {
+        deliver(running->owner, tripleOf(atomNamed("kex_task_done"), running->task, outcome));
+    }
+    endProcess();
+}
+
+static auto newStack() -> char* {
+    if (auto* spare = spareStacks) {
+        spareStacks = *reinterpret_cast<char**>(spare + kGuard);
+        return spare;
+    }
+    auto* memory = mmap(
+        nullptr, static_cast<size_t>(kGuard + kProcessStack), PROT_READ | PROT_WRITE,
+        MAP_PRIVATE | MAP_ANON | MAP_NORESERVE, -1, 0);
+    if (memory == MAP_FAILED || mprotect(memory, static_cast<size_t>(kGuard), PROT_NONE) != 0) {
+        outOfMemory();
+    }
+    return static_cast<char*>(memory);
+}
+
+static auto addProcess(Process* process) -> void {
+    auto* more = static_cast<Process**>(
+        realloc(processes, static_cast<size_t>(processCount + 1) * sizeof(Process*)));
+    if (!more) {
+        outOfMemory();
+    }
+    processes = more;
+    processes[processCount] = process;
+    process->number = processCount++;
+    process->messages = known.nil;
+    process->last = known.nil;
+    process->before = known.nil;
+    process->deadline = kNever;
+    process->wakeAt = kNever;
+}
+
+static auto startProcess(Value body) -> Process* {
+    auto* process = static_cast<Process*>(calloc(1, sizeof(Process)));
+    if (!process) {
+        outOfMemory();
+    }
+    addProcess(process);
+    process->body = body;
+    process->mocks = {known.emptyMap, known.emptyMap, known.emptyMap, known.none, known.emptyMap};
+    process->memory = newStack();
+    // As `changeStack` leaves one that it is to go on with at `runProcess`.
+    auto* top = reinterpret_cast<void**>(process->memory + kGuard + kProcessStack);
+#if defined(__x86_64__)
+    auto* place = top - 8;
+    constexpr int kReturn = 6;
+#else
+    auto* place = top - 20;
+    constexpr int kReturn = 11;
+#endif
+    for (auto* each = place; each < top; each++) {
+        *each = nullptr;
+    }
+    place[kReturn] = reinterpret_cast<void*>(&runProcess);
+    process->place = place;
+    process->stackStart = process->memory + kGuard + kProcessStack;
+    makeReady(process);
+    return process;
+}
+
+// intrinsic value.spawn/1
+extern "C" auto kex_value_spawn(Value body) -> Value {
+    return processValue(startProcess(body));
+}
+
+// intrinsic process.self/0
+extern "C" auto kex_process_self() -> Value {
+    return processValue(running);
+}
+
+// intrinsic process.send/2
+extern "C" auto kex_process_send(Value process, Value message) -> Value {
+    deliver(processOf(process), message);
+    return known.voidValue;
+}
+
+// intrinsic process.sendFrom/2
+extern "C" auto kex_process_sendFrom(Value process, Value message) -> Value {
+    return kex_process_send(process, pairOf(kex_process_self(), message));
+}
+
+// intrinsic process.alive?/1
+extern "C" auto kex_process_alive_(Value process) -> Value {
+    return truth(!processOf(process)->hasEnded);
+}
+
+// intrinsic process.exit/2
+extern "C" auto kex_process_exit(Value value, Value) -> Value {
+    auto* process = processOf(value);
+    if (process == &firstProcess) {
+        fflush(stdout);
+        exit(1);
+    }
+    if (process == running) {
+        endProcess();
+    }
+    if (!process->hasEnded) {
+        sleepers -= process->wakeAt == kNever ? 0 : 1;
+        process->hasEnded = true;
+        *reinterpret_cast<char**>(process->memory + kGuard) = spareStacks;
+        spareStacks = process->memory;
+    }
+    return known.yes;
+}
+
+// intrinsic process.register/2
+extern "C" auto kex_process_register(Value process, Value name) -> Value {
+    processOf(process);
+    namedProcesses = kex_map_put(namedProcesses, name, process);
+    return known.yes;
+}
+
+// intrinsic process.whereIs/1
+extern "C" auto kex_process_whereIs(Value name) -> Value {
+    const auto process = kex_map_getWithDefault(namedProcesses, name, known.none);
+    return process == known.none || processOf(process)->hasEnded ? known.none : justOf(process);
+}
+
+// intrinsic time.timeout_ms/1
+// A span as the milliseconds it takes, rounded up, or `:infinity`.
+extern "C" auto kex_time_timeout_ms(Value span) -> Value {
+    if (!isKind(span, Kind::Tagged, 4) || !isAtomNamed(partsOf(span)[0], "Measure")) {
+        return span;
+    }
+    const auto nanoseconds = howMany(partsOf(span)[1]);
+    return small(nanoseconds <= 0 ? 0 : (nanoseconds - 1) / 1000000 + 1);
+}
+
+static auto timeAfter(Value span) -> int64_t {
+    const auto milliseconds = kex_time_timeout_ms(span);
+    if (isAtomNamed(milliseconds, "infinity")) {
+        return kNever;
+    }
+    const auto count = howMany(milliseconds);
+    constexpr int64_t kLongest = int64_t{1} << 42;
+    return monotonicNow() + (count < 0 ? 0 : count < kLongest ? count : kLongest) * 1000000;
+}
+
+// The messages from the one a `receive` looks at on.
+static auto messagesLeft() -> Value {
+    return running->before == known.nil ? running->messages : partsOf(running->before)[1];
+}
+
+// intrinsic process.expect/1
+// A `receive` begins, which waits this long.
+extern "C" auto kex_process_expect(Value timeout) -> Value {
+    running->before = known.nil;
+    running->deadline = timeAfter(timeout);
+    return known.voidValue;
+}
+
+// intrinsic process.hasMessage/0
+// Waits for a message to look at: false once the time is up.
+extern "C" auto kex_process_hasMessage() -> Value {
+    bool isLate = false;
+    while (!isKind(messagesLeft(), Kind::Cell)) {
+        if (isLate) {
+            return known.no;
+        }
+        isLate = running->deadline != kNever && monotonicNow() >= running->deadline;
+        // One that only asks lets the others run too, which may send it one.
+        isLate ? giveTurn() : waitUntil(running->deadline);
+    }
+    return known.yes;
+}
+
+// intrinsic process.message/0
+extern "C" auto kex_process_message() -> Value {
+    return partsOf(messagesLeft())[0];
+}
+
+// intrinsic process.skip/0
+extern "C" auto kex_process_skip() -> Value {
+    running->before = messagesLeft();
+    return known.voidValue;
+}
+
+// intrinsic process.take/0
+extern "C" auto kex_process_take() -> Value {
+    const auto taken = messagesLeft();
+    const auto rest = partsOf(taken)[1];
+    (running->before == known.nil ? running->messages : partsOf(running->before)[1]) = rest;
+    if (running->last == taken) {
+        running->last = running->before;
+    }
+    running->before = known.nil;
+    return known.voidValue;
+}
+
+// intrinsic task.sleep/1
+extern "C" auto kex_task_sleep(Value span) -> Value {
+    const auto until = timeAfter(span);
+    do {
+        waitUntil(until);
+    } while (until == kNever || monotonicNow() < until);
+    return known.voidValue;
+}
+
+// intrinsic task.start/1
+// The task: what tells its end from another's, and its process.
+extern "C" auto kex_task_start(Value block) -> Value {
+    auto* process = startProcess(block);
+    process->owner = running;
+    process->task = taggedOf(atomNamed("Reference"), small(process->number));
+    return pairOf(process->task, processValue(process));
+}
+
+// intrinsic process.await/2
+extern "C" auto kex_process_await(Value task, Value timeout) -> Value {
+    const auto reference = partsOf(task)[0];
+    kex_process_expect(timeout);
+    while (kex_process_hasMessage() == known.yes) {
+        const auto message = kex_process_message();
+        if (isKind(message, Kind::Tuple, 3) && isAtomNamed(partsOf(message)[0], "kex_task_done") &&
+            same(partsOf(message)[1], reference)) {
+            kex_process_take();
+            return partsOf(message)[2];
+        }
+        kex_process_skip();
+    }
+    return taggedOf(known.error, atomNamed("timeout"));
+}
+
+// intrinsic task.awaitAll/1
+extern "C" auto kex_task_awaitAll(Value tasks) -> Value {
+    ListWriter results;
+    for (auto rest = tasks; isKind(rest, Kind::Cell); rest = partsOf(rest)[1]) {
+        results.add(kex_process_await(partsOf(rest)[0], atomNamed("infinity")));
+    }
+    return results.before(known.nil);
+}
+
+// ── A program ───────────────────────────────────────────────────────────────
 
 // Says that a program recursed too deep, which writes below its stack.
 static auto stackEnded(int, siginfo_t* fault, void*) -> void {
     const auto* at = static_cast<const char*>(fault->si_addr);
-    if (at >= stackStart || stackStart - at > static_cast<int64_t>(kStackSize) + (1 << 20)) {
+    if (at >= stackStart || stackStart - at > stackSize + (1 << 20)) {
         // Another fault, which happens again and ends the program.
         return;
     }
@@ -6497,6 +7042,10 @@ extern "C" auto kex_start() -> void {
     known.less = atomNamed("Less");
     known.equal = atomNamed("Equal");
     known.greater = atomNamed("Greater");
+    addProcess(&firstProcess);
+    firstProcess.stackStart = stackStart;
+    running = &firstProcess;
+    namedProcesses = known.emptyMap;
 }
 
 // What the program was started with, after its own name.
