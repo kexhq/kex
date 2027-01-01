@@ -1468,25 +1468,17 @@ main do
   end
   IO.printLine("${found} ${evens}")
   IO.printLine(Math.pow(2, 10))
-  IO.printLine(Math.pow(2, 0.5))
-  IO.printLine(Math.exp(1))
-  IO.printLine(Math.log(10))
-  IO.printLine(Math.log(8, 2))
-  IO.printLine(Math.log2(8))
-  IO.printLine(Math.log10(1000))
-  IO.printLine(Math.log(10 ^ 400))
-  IO.printLine(Math.log10(10 ^ 400))
   IO.printLine(Math.hypot(3, 4))
   IO.printLine(Math.hypot(1.0e200, 1.0e200))
-  IO.printLine(Math.cbrt(27))
-  IO.printLine(Math.asin(1))
-  IO.printLine(Math.acos(0.5))
-  IO.printLine(Math.atan(1))
-  IO.printLine(Math.atan2(1, -1))
-  IO.printLine(Math.tan(1))
-  IO.printLine(Math.sinh(1))
-  IO.printLine(Math.cosh(1))
-  IO.printLine(Math.tanh(1))
+  # Mathematics libraries differ in the last digit.
+  [
+    Math.pow(2, 0.5), Math.exp(1), Math.log(10),
+    Math.log(8, 2), Math.log2(8), Math.log10(1000),
+    Math.log(10 ^ 400), Math.log10(10 ^ 400), Math.cbrt(27),
+    Math.asin(1), Math.acos(0.5), Math.atan(1),
+    Math.atan2(1, -1), Math.tan(1), Math.sinh(1),
+    Math.cosh(1), Math.tanh(1)
+  ].each { |n| IO.printLine(n.to(String, Number.format`#0.000000000`).or("")) }
 end
 )KEX",
                 "Integer []\n"
@@ -1515,25 +1507,25 @@ end
                 "a2 b3 2\n"
                 "[6, 8] 2\n"
                 "1024.0\n"
-                "1.4142135623730951\n"
-                "2.718281828459045\n"
-                "2.302585092994046\n"
-                "3.0\n"
-                "3.0\n"
-                "3.0\n"
-                "921.0340371976183\n"
-                "400.0\n"
                 "5.0\n"
                 "1.414213562373095e200\n"
-                "3.0\n"
-                "1.5707963267948966\n"
-                "1.0471975511965979\n"
-                "0.7853981633974483\n"
-                "2.356194490192345\n"
-                "1.5574077246549023\n"
-                "1.1752011936438014\n"
-                "1.5430806348152437\n"
-                "0.7615941559557649\n");
+                "1.414213562\n"
+                "2.718281828\n"
+                "2.302585093\n"
+                "3.000000000\n"
+                "3.000000000\n"
+                "3.000000000\n"
+                "921.034037198\n"
+                "400.000000000\n"
+                "3.000000000\n"
+                "1.570796327\n"
+                "1.047197551\n"
+                "0.785398163\n"
+                "2.356194490\n"
+                "1.557407725\n"
+                "1.175201194\n"
+                "1.543080635\n"
+                "0.761594156\n");
         });
 
         it("write a number by a pattern", []() {
