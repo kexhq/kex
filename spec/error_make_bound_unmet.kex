@@ -20,7 +20,7 @@ trait Walk do
 end
 
 make Span<A> do
-  let has?(value: A) -> Bool = value >= @lo && value <= @hi
+  let has?(value: A) -> Bool = value == @lo || value == @hi
 end
 
 make A is Countable => Span<A>, implement: Walk do

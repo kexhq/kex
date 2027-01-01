@@ -29,7 +29,7 @@ main do
   FS.File.append(path, "cd")
   IO.printLine(FS.File.read(path))
   IO.printLine(FS.File.readLines(path))
-  IO.printLine(FS.File.feed(path).or([]).take(1))
+  IO.printLine(FS.File.feed(path).or(Feed.empty).take(1))
   IO.printLine(FS.File.delete(path).ok?)
   IO.printLine(FS.File.read(path))
 end

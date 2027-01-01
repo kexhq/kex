@@ -1,0 +1,49 @@
+spec/error_letter_takes_only_itself.kex:4:42: [KEXET-0491]: Error, `or` expects argument 2 to be A?, but got String
+
+or : A? -> A -> A
+
+or : A? -> (Block<A>) -> A
+
+or : Result<A, B> -> A -> A
+
+or : Result<A, B> -> (B -> A) -> A
+  |
+4 | let result(r: Result<A?, String>) = r.or("(nothing)")
+  |                                          ^^^^^^^^^^^ this has type String
+spec/error_letter_takes_only_itself.kex:7:48: [KEXET-0491]: Error, `or` expects argument 2 to be Integer?, but got Result<Integer, C>
+
+or : A? -> A -> A
+
+or : A? -> (Block<A>) -> A
+
+or : Result<A, B> -> A -> A
+
+or : Result<A, B> -> (B -> A) -> A
+  |
+7 | let partly(r: Result<Integer?, String>) = r.or(Ok(1))
+  |                                                ^^^^^ this has type Result<Integer, T12>
+spec/error_letter_takes_only_itself.kex:10:37: [KEXET-0491]: Error, `same?` expects argument 2 to be A, but got String
+
+same? : A -> A -> Bool
+   |
+ 9 | let same?(a: A, b: A) -> Bool = a == b
+   |                    - expected because of this parameter
+10 | let mixed?(a: A) -> Bool = same?(a, "x")
+   |                                     ^^^ this has type String
+spec/error_letter_takes_only_itself.kex:18:40: [KEXET-0491]: Error, `or` expects argument 2 to be A, but got String
+
+or : A? -> A -> A
+
+or : A? -> (Block<A>) -> A
+
+or : Result<A, B> -> A -> A
+
+or : Result<A, B> -> (B -> A) -> A
+   |
+18 |   let shown -> String = "-> ${@more.or("(nothing)")}"
+   |                                        ^^^^^^^^^^^ this has type String
+spec/error_letter_takes_only_itself.kex:19:42: [KEXET-0462]: Error, `>` is not defined for every `A`, which stands for any type
+   |
+19 |   let above?(value: A) -> Bool = @item > value
+   |                                  ^^^^^^^^^^^^^
+Aborted: 5 type errors. Fix them before running, or skip the check with --no-check.
