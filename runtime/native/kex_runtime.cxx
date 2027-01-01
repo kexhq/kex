@@ -10,7 +10,8 @@
 //   String                         UTF-8 bytes and how many
 //   true, false, None, (), [], an atom, a constructor without fields
 //                                  an Atom, one object for each name
-//   a record, a constructor        its tag, an Atom, then its fields
+//   a record, a constructor        its tag, an Atom, then its fields; a Char's
+//                                  is its code point
 //   a tuple, a cell of a list      its parts
 //   a function                     its code, how many arguments that takes, and
 //                                  the values it captured
@@ -395,6 +396,7 @@ struct KnownAtoms {
     Value nil;
     Value emptyMap;
     Value range;
+    Value character;
     Value just;
     Value ok;
     Value error;
@@ -814,6 +816,25 @@ static auto isResult(Value tag) -> bool {
     return tag == known.just || tag == known.ok || tag == known.error;
 }
 
+static auto isChar(Value value) -> bool {
+    return isKind(value, Kind::Tagged) && partsOf(value)[0] == known.character;
+}
+
+static auto codePointOf(Value character) -> int64_t {
+    if (!isChar(character)) {
+        fail("the code point of a value that is not a Char");
+    }
+    return numberOf(partsOf(character)[1]);
+}
+
+extern "C" auto kex_char(int64_t codePoint) -> Value {
+    const auto character = kex_tagged(2);
+    const auto parts = partsOf(character);
+    parts[0] = known.character;
+    parts[1] = small(codePoint);
+    return character;
+}
+
 static auto isList(Value value) -> bool {
     return value == known.nil || isKind(value, Kind::Cell);
 }
@@ -840,8 +861,8 @@ static auto areStrings(Value a, Value b) -> bool {
     return isKind(a, Kind::String) && isKind(b, Kind::String);
 }
 
-// Of numbers or Strings, below zero where `a` comes first, zero where they are
-// the same, exactly: no Integer is rounded to a Float for it.
+// Of numbers, Strings or Chars, below zero where `a` comes first, zero where
+// they are the same, exactly: no Integer is rounded to a Float for it.
 static auto compare(Value a, Value b) -> int {
     if (isSmall(a) && isSmall(b)) {
         return (a > b) - (a < b);
@@ -849,8 +870,11 @@ static auto compare(Value a, Value b) -> int {
     if (areStrings(a, b)) {
         return compareText(textOf(a), textOf(b));
     }
+    if (isChar(a) && isChar(b)) {
+        return compare(partsOf(a)[1], partsOf(b)[1]);
+    }
     if (!isNumber(a) || !isNumber(b)) {
-        fail("only numbers and Strings can be ordered with `<` yet");
+        fail("only numbers, Strings and Chars can be ordered with `<` yet");
     }
     if (isFloat(a) && isFloat(b)) {
         const auto left = kex_float_value(a);
@@ -933,8 +957,8 @@ static auto ownOrder(Value a, Value b) -> OwnOrder {
 
 // The program ends where only the library knows how a value compares.
 static auto refuseForeign(Value value) -> void {
-    if (isKind(value, Kind::Tagged) && !isRange(value) && !isResult(partsOf(value)[0]) &&
-        !shapeOf(value)) {
+    if (isKind(value, Kind::Tagged) && !isRange(value) && !isChar(value) &&
+        !isResult(partsOf(value)[0]) && !shapeOf(value)) {
         fail("values of these types cannot be compared yet");
     }
 }
@@ -954,7 +978,7 @@ static auto kindOrder(Value value) -> int {
 // a value holds, in turn.
 static auto order(Value a, Value b) -> int {
     while (a != b) {
-        if ((isNumber(a) && isNumber(b)) || areStrings(a, b)) {
+        if ((isNumber(a) && isNumber(b)) || areStrings(a, b) || (isChar(a) && isChar(b))) {
             return compare(a, b);
         }
         if (const auto own = ownOrder(a, b); own.known) {
@@ -1241,21 +1265,23 @@ static auto floatText(double number) -> Value {
     return out.value();
 }
 
-// Text as a String literal writes it.
-static auto addQuoted(Writer& out, Text written) -> void {
-    out.add(text("\""));
+// Text as a literal writes it: a String's by default, a Char's in single quotes.
+static auto addQuoted(Writer& out, Text written, char quote = '"') -> void {
+    out.add({&quote, 1});
     for (int64_t i = 0; i < written.count; i++) {
         const char* at = written.bytes + i;
         switch (*at) {
             case '\\': out.add(text("\\\\")); break;
-            case '"': out.add(text("\\\"")); break;
             case '\n': out.add(text("\\n")); break;
             case '\r': out.add(text("\\r")); break;
             case '\t': out.add(text("\\t")); break;
             case '\x1b': out.add(text("\\e")); break;
             case '\0': out.add(text("\\0")); break;
             default:
-                if (*at == '$' && i + 1 < written.count && at[1] == '{') {
+                if (*at == quote) {
+                    out.add(text("\\"));
+                    out.add({at, 1});
+                } else if (*at == '$' && i + 1 < written.count && at[1] == '{') {
                     out.add(text("\\$"));
                 } else if (static_cast<unsigned char>(*at) < 0x20 || *at == 0x7f) {
                     char escaped[5];
@@ -1266,7 +1292,38 @@ static auto addQuoted(Writer& out, Text written) -> void {
                 }
         }
     }
-    out.add(text("\""));
+    out.add({&quote, 1});
+}
+
+static auto addUtf8(Writer& out, int64_t codePoint) -> void {
+    const auto byte = [&](int64_t bits) {
+        const char each = static_cast<char>(bits);
+        out.add({&each, 1});
+    };
+    // Six bits in each byte that continues it.
+    const auto more = [&](int shift) { byte(0x80 | ((codePoint >> shift) & 0x3f)); };
+    if (codePoint < 0x80) {
+        byte(codePoint);
+    } else if (codePoint < 0x800) {
+        byte(0xc0 | (codePoint >> 6));
+        more(0);
+    } else if (codePoint < 0x10000) {
+        byte(0xe0 | (codePoint >> 12));
+        more(6);
+        more(0);
+    } else {
+        byte(0xf0 | (codePoint >> 18));
+        more(12);
+        more(6);
+        more(0);
+    }
+}
+
+// A Char's text.
+static auto charText(Value character) -> Text {
+    Writer out(Kind::String, 4);
+    addUtf8(out, codePointOf(character));
+    return textOf(out.value());
 }
 
 // Whether it is of the library's Ordering, whose values the runtime makes.
@@ -1302,6 +1359,7 @@ static auto addAtom(Writer& out, Text name) -> void {
 }
 
 static auto addShown(Writer& out, Value value) -> void;
+static auto addInspected(Writer& out, Value value) -> void;
 
 // Each of `values` as a program writes it, with its name before it if it has one.
 static auto addAll(Writer& out, Parts values, const Text* names) -> void;
@@ -1313,9 +1371,9 @@ static auto addTagged(Writer& out, Value value) -> void {
     if (isRange(value)) {
         const bool stepped = fields.count == 3;
         out.add(text(stepped ? "(" : ""));
-        addShown(out, fields[0]);
+        addInspected(out, fields[0]);
         out.add(text(".."));
-        addShown(out, fields[1]);
+        addInspected(out, fields[1]);
         if (stepped) {
             out.add(text(").by("));
             addShown(out, fields[2]);
@@ -1339,6 +1397,8 @@ static auto addTagged(Writer& out, Value value) -> void {
 static auto addInspected(Writer& out, Value value) -> void {
     if (isKind(value, Kind::String)) {
         addQuoted(out, textOf(value));
+    } else if (isChar(value)) {
+        addQuoted(out, charText(value), '\'');
     } else if (value == known.none) {
         out.add(text("None"));
     } else if (value == known.emptyMap) {
@@ -1399,6 +1459,8 @@ static auto addShown(Writer& out, Value value) -> void {
         out.add(text("()"));
     } else if (isKind(value, Kind::String) || value == known.yes || value == known.no) {
         out.add(textOf(value));
+    } else if (isChar(value)) {
+        addUtf8(out, codePointOf(value));
     } else {
         addInspected(out, value);
     }
@@ -1508,6 +1570,7 @@ static auto addTypeName(Writer& out, Value value) -> void {
         : value == known.emptyMap                 ? text("Map")
         : value == known.none                     ? text("Optional")
         : isRange(value)                          ? text("Range")
+        : isChar(value)                           ? text("Char")
         : shape                                   ? shape->type
         : isOrdering(value)                       ? text("Ordering")
         : isKind(value, Kind::Atom)               ? text("Atom")
@@ -1594,7 +1657,8 @@ extern "C" auto kex_kex_kind(Value value) -> Value {
         case Kind::Cell: return atomNamed("list");
         case Kind::Atom: return atomNamed("atom");
         case Kind::Tuple: return atomNamed("tuple");
-        case Kind::Tagged: return atomNamed(isRange(value) ? "other" : "tuple");
+        case Kind::Tagged:
+            return atomNamed(isChar(value) ? "char" : isRange(value) ? "other" : "tuple");
         case Kind::Closure: return atomNamed("other");
     }
     return atomNamed("other");
@@ -1653,6 +1717,16 @@ extern "C" auto kex_range_step(Value range) -> Value {
     return partsOf(range).count == 4 ? partsOf(range)[3] : small(1);
 }
 
+// Whether a range between them has steps, which one of Floats does not.
+static auto isStepped(Value first, Value last) -> bool {
+    return (isInteger(first) && isInteger(last)) || (isChar(first) && isChar(last));
+}
+
+// What a range counts with: an Integer, or a Char's code point.
+static auto placeOf(Value value) -> Value {
+    return isChar(value) ? partsOf(value)[1] : value;
+}
+
 // intrinsic range.by/2
 extern "C" auto kex_range_by(Value range, Value step) -> Value {
     const auto first = partsOf(range)[1];
@@ -1660,8 +1734,8 @@ extern "C" auto kex_range_by(Value range, Value step) -> Value {
     if (step == small(0)) {
         fail("a range's step cannot be 0");
     }
-    if (!isInteger(first) || !isInteger(last)) {
-        fail("only a range of Integers can be stepped yet");
+    if (!isStepped(first, last)) {
+        fail("Float ranges cannot be stepped");
     }
     if (step == small(1)) {
         return kex_range_make(first, last);
@@ -1680,16 +1754,35 @@ extern "C" auto kex_range_items(Value range) -> Value {
     const auto first = partsOf(range)[1];
     const auto last = partsOf(range)[2];
     const auto step = kex_range_step(range);
-    if (!isInteger(first) || !isInteger(last)) {
-        fail("only a range of Integers can be walked yet");
+    if (!isStepped(first, last)) {
+        fail("Float ranges cannot be enumerated");
     }
     const bool up = compare(step, small(0)) > 0;
+    const auto end = placeOf(last);
     ListWriter items;
-    for (auto at = first; up ? compare(at, last) <= 0 : compare(at, last) >= 0;
+    for (auto at = placeOf(first); up ? compare(at, end) <= 0 : compare(at, end) >= 0;
          at = add(at, step, text(""))) {
-        items.add(at);
+        items.add(isChar(first) ? kex_char(numberOf(at)) : at);
     }
     return items.before(known.nil);
+}
+
+// intrinsic range.member/2
+extern "C" auto kex_range_member(Value range, Value value) -> Value {
+    const auto first = partsOf(range)[1];
+    const auto last = partsOf(range)[2];
+    if (!isStepped(first, last)) {
+        return truth(compare(value, first) >= 0 && compare(value, last) <= 0);
+    }
+    if (!isStepped(first, value)) {
+        return known.no;
+    }
+    const auto step = kex_range_step(range);
+    const bool up = compare(step, small(0)) > 0;
+    if (compare(value, up ? first : last) < 0 || compare(value, up ? last : first) > 0) {
+        return known.no;
+    }
+    return truth(kex_rem(subtract(placeOf(value), placeOf(first), text("")), step) == small(0));
 }
 
 // ── Lists ───────────────────────────────────────────────────────────────────
@@ -1902,6 +1995,45 @@ extern "C" auto kex_list_foldLeft(Value list, Value first, Value block) -> Value
     return value;
 }
 
+// Those of a list for which `block` holds as `wanted`.
+static auto chosenFrom(Value list, Value block, bool wanted) -> Value {
+    ListWriter chosen;
+    for (auto rest = elementsOf(list); isKind(rest, Kind::Cell); rest = partsOf(rest)[1]) {
+        const auto element = partsOf(rest)[0];
+        if (isTruthy(applyItem(block, element)) == wanted) {
+            chosen.add(element);
+        }
+    }
+    return chosen.before(known.nil);
+}
+
+// intrinsic list.filter/2
+extern "C" auto kex_list_filter(Value list, Value block) -> Value {
+    return chosenFrom(list, block, true);
+}
+
+// intrinsic list.reject/2
+extern "C" auto kex_list_reject(Value list, Value block) -> Value {
+    return chosenFrom(list, block, false);
+}
+
+// intrinsic list.indexOf/2
+extern "C" auto kex_list_indexOf(Value list, Value value) -> Value {
+    int64_t at = 0;
+    for (auto rest = elementsOf(list); isKind(rest, Kind::Cell); rest = partsOf(rest)[1]) {
+        if (same(value, partsOf(rest)[0])) {
+            return justOf(small(at));
+        }
+        at++;
+    }
+    return known.none;
+}
+
+// intrinsic list.member/2
+extern "C" auto kex_list_member(Value value, Value list) -> Value {
+    return truth(kex_list_indexOf(list, value) != known.none);
+}
+
 // intrinsic list.partition/2
 extern "C" auto kex_list_partition(Value list, Value block) -> Value {
     ListWriter chosen;
@@ -1980,21 +2112,168 @@ static auto startsWith(Text string, Text start) -> bool {
 }
 
 // Where `part`, which is not empty, is in `string`, or -1.
-static auto placeOf(Text string, Text part) -> int64_t {
+static auto offsetOf(Text string, Text part) -> int64_t {
     const auto* found = static_cast<const char*>(memmem(
         string.bytes, static_cast<size_t>(string.count), part.bytes,
         static_cast<size_t>(part.count)));
     return found ? found - string.bytes : -1;
 }
 
+static auto charactersIn(Text string) -> int64_t {
+    int64_t count = 0;
+    for (int64_t i = 0; i < string.count; i++) {
+        count += isContinuation(string.bytes[i]) ? 0 : 1;
+    }
+    return count;
+}
+
 // intrinsic string.count/1
 extern "C" auto kex_string_count(Value string) -> Value {
-    const auto text = textOf(string);
-    int64_t count = 0;
-    for (int64_t i = 0; i < text.count; i++) {
-        count += isContinuation(text.bytes[i]) ? 0 : 1;
+    return small(charactersIn(textOf(string)));
+}
+
+// The Char that `string`, which is not empty, starts with.
+static auto firstChar(Text string) -> Value {
+    const auto count = bytesOf(string, 1);
+    const auto lead = static_cast<unsigned char>(string.bytes[0]);
+    // The first of several bytes says how many there are, before its own bits.
+    int64_t codePoint = count == 1 ? lead : lead & (0x7f >> count);
+    for (int64_t i = 1; i < count; i++) {
+        codePoint = codePoint << 6 | (static_cast<unsigned char>(string.bytes[i]) & 0x3f);
     }
-    return small(count);
+    return kex_char(codePoint);
+}
+
+// Whether it is a String of `count` characters or more.
+extern "C" auto kex_has_characters(Value value, int64_t count) -> Value {
+    if (!isKind(value, Kind::String)) {
+        return known.no;
+    }
+    const auto string = textOf(value);
+    return truth(count == 0 || bytesOf(string, count - 1) < string.count);
+}
+
+// Whether it is a String of `count` characters.
+extern "C" auto kex_is_characters(Value value, int64_t count) -> Value {
+    return truth(
+        kex_has_characters(value, count) == known.yes &&
+        bytesOf(textOf(value), count) == textOf(value).count);
+}
+
+// The Char at `index`, which there is.
+extern "C" auto kex_char_at(Value string, int64_t index) -> Value {
+    const auto text = textOf(string);
+    return firstChar(after(text, bytesOf(text, index)));
+}
+
+extern "C" auto kex_after_characters(Value string, int64_t count) -> Value {
+    const auto text = textOf(string);
+    return stringOf(after(text, bytesOf(text, count)));
+}
+
+// intrinsic string.at/2
+extern "C" auto kex_string_at(Value string, Value index) -> Value {
+    if (!isSmall(index) || numberOf(index) < 0) {
+        return known.none;
+    }
+    const auto text = textOf(string);
+    const auto rest = after(text, bytesOf(text, numberOf(index)));
+    return rest.count == 0 ? known.none : justOf(firstChar(rest));
+}
+
+// intrinsic string.chars/1
+extern "C" auto kex_string_chars(Value string) -> Value {
+    ListWriter chars;
+    for (auto rest = textOf(string); rest.count > 0; rest = after(rest, bytesOf(rest, 1))) {
+        chars.add(firstChar(rest));
+    }
+    return chars.before(known.nil);
+}
+
+// intrinsic string.fromChars/1
+extern "C" auto kex_string_fromChars(Value list) -> Value {
+    Writer out(Kind::String, kShownRoom);
+    for (auto rest = elementsOf(list); isKind(rest, Kind::Cell); rest = partsOf(rest)[1]) {
+        addUtf8(out, codePointOf(partsOf(rest)[0]));
+    }
+    return out.value();
+}
+
+// intrinsic string.fromCodepoint/1
+extern "C" auto kex_string_fromCodepoint(Value value) -> Value {
+    if (!isSmall(value) || numberOf(value) < 0 || numberOf(value) > 0x10ffff ||
+        (numberOf(value) >= 0xd800 && numberOf(value) <= 0xdfff)) {
+        return known.none;
+    }
+    Writer out(Kind::String, 4);
+    addUtf8(out, numberOf(value));
+    return justOf(out.value());
+}
+
+// intrinsic string.find/2
+extern "C" auto kex_string_find(Value string, Value part) -> Value {
+    const auto text = textOf(string);
+    const auto at = textOf(part).count == 0 ? 0 : offsetOf(text, textOf(part));
+    return at < 0 ? known.none : justOf(small(charactersIn({text.bytes, at})));
+}
+
+// intrinsic string.split/4
+// At most `limit` fields if that is above zero, without the empty ones for `trim`.
+extern "C" auto kex_string_split_4(Value string, Value separator, Value limit, Value trim)
+    -> Value {
+    auto left = textOf(string);
+    const auto between = textOf(separator);
+    const auto asked = howMany(limit);
+    const auto most = asked > 0 ? asked : INT64_MAX;
+    ListWriter fields;
+    int64_t count = 0;
+    const auto keep = [&](Text field) {
+        if (field.count > 0 || trim != known.yes) {
+            fields.add(stringOf(field));
+            count++;
+        }
+    };
+    if (between.count == 0) {
+        // One for each character.
+        while (left.count > 0 && count < most - 1) {
+            const auto bytes = bytesOf(left, 1);
+            keep({left.bytes, bytes});
+            left = after(left, bytes);
+        }
+        if (left.count > 0) {
+            keep(left);
+        }
+        return fields.before(known.nil);
+    }
+    while (count < most - 1) {
+        const auto at = offsetOf(left, between);
+        if (at < 0) {
+            break;
+        }
+        keep({left.bytes, at});
+        left = after(left, at + between.count);
+    }
+    keep(left);
+    return fields.before(known.nil);
+}
+
+// intrinsic string.lines/1
+extern "C" auto kex_string_lines(Value string) -> Value {
+    auto left = textOf(string);
+    ListWriter lines;
+    for (bool last = false; !last;) {
+        const auto end = offsetOf(left, text("\n"));
+        last = end < 0;
+        Text line = {left.bytes, last ? left.count : end};
+        if (line.count > 0 && line.bytes[line.count - 1] == '\r') {
+            line.count--;
+        }
+        if (!last || line.count > 0) {
+            lines.add(stringOf(line));
+        }
+        left = last ? left : after(left, end + 1);
+    }
+    return lines.before(known.nil);
 }
 
 // intrinsic string.take/2
@@ -2011,7 +2290,7 @@ extern "C" auto kex_string_drop(Value string, Value count) -> Value {
 
 // intrinsic string.contains?/2
 extern "C" auto kex_string_contains_(Value string, Value part) -> Value {
-    return truth(textOf(part).count == 0 || placeOf(textOf(string), textOf(part)) >= 0);
+    return truth(textOf(part).count == 0 || offsetOf(textOf(string), textOf(part)) >= 0);
 }
 
 // intrinsic string.startsWith?/2
@@ -2043,7 +2322,7 @@ extern "C" auto kex_string_replace(Value string, Value part, Value by) -> Value 
         }
         return out.value();
     }
-    for (auto at = placeOf(left, wanted); at >= 0; at = placeOf(left, wanted)) {
+    for (auto at = offsetOf(left, wanted); at >= 0; at = offsetOf(left, wanted)) {
         out.add({left.bytes, at});
         out.add(other);
         left = after(left, at + wanted.count);
@@ -2068,6 +2347,25 @@ static auto spaceAt(Text string) -> int64_t {
         }
     }
     return 0;
+}
+
+// intrinsic string.split/1
+// Its words.
+extern "C" auto kex_string_split_1(Value string) -> Value {
+    ListWriter words;
+    auto left = textOf(string);
+    while (left.count > 0) {
+        int64_t count = 0;
+        while (count < left.count && spaceAt(after(left, count)) == 0) {
+            count++;
+        }
+        if (count > 0) {
+            words.add(stringOf({left.bytes, count}));
+        }
+        left = after(left, count);
+        left = after(left, spaceAt(left));
+    }
+    return words.before(known.nil);
 }
 
 static auto trimmedStart(Text string) -> Text {
@@ -2107,8 +2405,8 @@ extern "C" auto kex_string_trim(Value string) -> Value {
 }
 
 // Each letter from `first` on in the other case.
-static auto inCase(Value string, char first, char other) -> Value {
-    const auto from = textOf(string);
+static auto inCase(Value value, char first, char other) -> Value {
+    const auto from = isChar(value) ? charText(value) : textOf(value);
     Writer out(Kind::String, from.count);
     for (int64_t i = 0; i < from.count; i++) {
         const char c = from.bytes[i];
@@ -2120,7 +2418,7 @@ static auto inCase(Value string, char first, char other) -> Value {
             c >= first && c < first + 26 ? static_cast<char>(c - first + other) : c;
         out.add({&changed, 1});
     }
-    return out.value();
+    return isChar(value) ? firstChar(textOf(out.value())) : out.value();
 }
 
 // intrinsic string.upperCase/1
@@ -2131,6 +2429,57 @@ extern "C" auto kex_string_upperCase(Value string) -> Value {
 // intrinsic string.lowerCase/1
 extern "C" auto kex_string_lowerCase(Value string) -> Value {
     return inCase(string, 'A', 'a');
+}
+
+// ── Characters ──────────────────────────────────────────────────────────────
+
+// intrinsic char.codepoint/1
+extern "C" auto kex_char_codepoint(Value character) -> Value {
+    return small(codePointOf(character));
+}
+
+static auto isBetween(int64_t codePoint, char first, char last) -> bool {
+    return codePoint >= first && codePoint <= last;
+}
+
+// The code point of a Char, to be asked what it is.
+static auto asciiOf(Value character) -> int64_t {
+    const auto codePoint = codePointOf(character);
+    if (codePoint >= 0x80) {
+        // Which are letters takes Unicode's tables.
+        fail("whether a character beyond ASCII is a letter cannot be asked yet");
+    }
+    return codePoint;
+}
+
+// intrinsic char.is_digit/1
+extern "C" auto kex_char_is_digit(Value character) -> Value {
+    return truth(isBetween(codePointOf(character), '0', '9'));
+}
+
+// intrinsic char.is_upper/1
+extern "C" auto kex_char_is_upper(Value character) -> Value {
+    return truth(isBetween(asciiOf(character), 'A', 'Z'));
+}
+
+// intrinsic char.is_lower/1
+extern "C" auto kex_char_is_lower(Value character) -> Value {
+    return truth(isBetween(asciiOf(character), 'a', 'z'));
+}
+
+// intrinsic char.is_alpha/1
+extern "C" auto kex_char_is_alpha(Value character) -> Value {
+    return truth(isBetween(asciiOf(character) | 0x20, 'a', 'z'));
+}
+
+// intrinsic char.is_letter/1
+extern "C" auto kex_char_is_letter(Value character) -> Value {
+    return kex_char_is_alpha(character);
+}
+
+// intrinsic char.is_space/1
+extern "C" auto kex_char_is_space(Value character) -> Value {
+    return truth(spaceAt(charText(character)) > 0);
 }
 
 // ── Records ─────────────────────────────────────────────────────────────────
@@ -2180,10 +2529,11 @@ extern "C" auto kex_number_neq(Value a, Value b) -> Value {
 
 // intrinsic number.add/2
 extern "C" auto kex_number_add(Value a, Value b) -> Value {
-    if (isKind(a, Kind::String) && isKind(b, Kind::String)) {
+    const auto isText = [](Value value) { return isKind(value, Kind::String) || isChar(value); };
+    if (isText(a) && isText(b)) {
         const auto strings = kex_tuple(2);
-        partsOf(strings)[0] = a;
-        partsOf(strings)[1] = b;
+        partsOf(strings)[0] = kex_kex_show(a);
+        partsOf(strings)[1] = kex_kex_show(b);
         return kex_join(strings);
     }
     if (isList(a) && isList(b)) {
@@ -2227,6 +2577,24 @@ extern "C" auto kex_number_gte(Value a, Value b, Value) -> Value {
     return kex_at_least(a, b);
 }
 
+// intrinsic prelude.contains?/2
+extern "C" auto kex_prelude_contains_(Value value, Value part) -> Value {
+    if (isKind(value, Kind::String)) {
+        return kex_string_contains_(value, part);
+    }
+    if (!isRange(value)) {
+        return kex_list_member(part, value);
+    }
+    const auto parts = partsOf(value);
+    return parts.count == 4 ? kex_range_member(value, part)
+                            : truth(compare(part, parts[1]) >= 0 && compare(part, parts[2]) <= 0);
+}
+
+// intrinsic prelude.contains?/Range/2
+extern "C" auto kex_prelude_contains__Range(Value value, Value part) -> Value {
+    return kex_prelude_contains_(value, part);
+}
+
 // intrinsic prelude.size/2
 extern "C" [[noreturn]] auto kex_prelude_size(Value, Value) -> Value {
     fail("the size of a value of this type cannot be asked yet");
@@ -2266,6 +2634,9 @@ extern "C" auto kex_prelude_to(Value value, Value type) -> Value {
     if (isKind(type, Kind::Tagged) && isStringNamed(partsOf(type)[1], "String")) {
         // An atom's is its name, where printing one shows it as it is written.
         return justOf(isPlainAtom(value) ? stringOf(textOf(value)) : kex_prelude_showValue(value));
+    }
+    if (isChar(value) && isKind(type, Kind::Tagged) && isStringNamed(partsOf(type)[1], "Integer")) {
+        return justOf(partsOf(value)[1]);
     }
     if (isNumber(value) && isKind(type, Kind::Tagged)) {
         const auto name = partsOf(type)[1];
@@ -2320,6 +2691,7 @@ extern "C" auto kex_start() -> void {
     known.nil = atomNamed("[]");
     known.emptyMap = atomNamed("#{}");
     known.range = atomNamed("Range");
+    known.character = atomNamed("Char");
     known.just = atomNamed("Just");
     known.ok = atomNamed("Ok");
     known.error = atomNamed("Error");

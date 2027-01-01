@@ -271,7 +271,8 @@ private:
                 return;
             case PatKind::List: {
                 if (pattern.ofString) {
-                    unsupported("a pattern that takes a String apart", kTarget);
+                    takeString(pattern, path, tests);
+                    return;
                 }
                 auto rest = path;
                 for (const auto& element : pattern.args) {
@@ -286,6 +287,22 @@ private:
                 }
                 return;
             }
+        }
+    }
+
+    // The first characters of a String, and what follows them.
+    auto
+    takeString(const Pattern& pattern, const std::string& path, std::vector<std::string>& tests)
+        -> void {
+        const auto count = std::to_string(pattern.args.size());
+        tests.push_back(
+            (pattern.rest ? "kex.hasCharacters(" : "kex.isCharacters(") + path + ", " + count +
+            ")");
+        for (std::size_t i = 0; i < pattern.args.size(); i++) {
+            take(*pattern.args[i], "kex.charAt(" + path + ", " + std::to_string(i) + ")", tests);
+        }
+        if (pattern.rest) {
+            take(*pattern.rest, "kex.string_drop(" + path + ", " + count + ")", tests);
         }
     }
 
@@ -304,7 +321,8 @@ private:
             case LitKind::None: return atom("None");
             case LitKind::Atom: return atom(l.text);
             case LitKind::Float: return bareFloat(l.text);
-            case LitKind::Char: unsupported("a Char", kTarget);
+            case LitKind::Char:
+                return "kex.char(" + std::to_string(utf8::codepointOf(l.text)) + ")";
             case LitKind::EmptyMap: return "kex.emptyMap";
         }
         return "undefined";
