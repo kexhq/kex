@@ -307,6 +307,7 @@ add_library(kex_lib
     src/semantic/module_rules.cxx
     src/semantic/type_unions.cxx
     src/semantic/resolve_core.cxx
+    src/ast/call_form.cxx
     src/ast/clone.cxx
     src/help/api_help.cxx
     src/help/describe.cxx

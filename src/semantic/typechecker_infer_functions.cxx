@@ -1,4 +1,5 @@
 // The type of an expression, by kind (TypeChecker::inferExpr): calls by name, blocks and captures.
+#include "../ast/call_form.hxx"
 #include "../common/mangle.hxx"
 #include "typechecker.hxx"
 #include "analyzer.hxx"
@@ -13,6 +14,81 @@
 namespace kex::semantic {
 
 using namespace kex::semantic::detail;
+
+// `f(x, a)` is `x.f(a)` written another way (kexhq/kex#1588). Where only a function called on a
+// value has the name, the call becomes that form, before anything else reads it: the checker and
+// both backends then treat the two as the one call they are. Whether `expr` was one.
+auto TypeChecker::callOnFirstArgument(const ast::Expr& expr) -> bool {
+    const auto* call = std::get_if<ast::FunctionCall>(&expr.kind);
+    if (!call || call->args.empty() || !call->args.front() || call->reifiedConstructor ||
+        constructorInfo(call->name, {}) || holdsFunction(*call->args.front()) ||
+        reachesTestBuiltin(call->name) || lookupVar(call->name)) {
+        return false;
+    }
+    const auto given = call->args.size() + call->namedArgs.size() + bool(call->block);
+    const auto takesGiven = [&](const Signature& signature) {
+        const auto required = signature.requiredParams.value_or(signature.params.size());
+        return given >= required && given <= signature.params.size();
+    };
+    // One of the program's own functions in scope, or one a `using` brings in from a unit compiled
+    // apart, takes the call; unless it takes another number of arguments and a `make` function of
+    // the program this one. One without parameters may hold a function, which is called.
+    std::vector<Signature> plain;
+    std::set<std::string> hidden;
+    if (const auto* reached = reachableFreeFunctions(call->name, false, plain, hidden)) {
+        plain = std::vector<Signature>(*reached);
+    }
+    for (const auto* function : usingImportedFunctions(call->name, /*asFunction=*/false)) {
+        plain.push_back(function->signature);
+    }
+    if (!plain.empty()) {
+        const auto made = m_receiverSignatures.find(call->name);
+        if (made == m_receiverSignatures.end() || std::ranges::none_of(made->second, takesGiven) ||
+            std::ranges::any_of(plain, [&](const Signature& signature) {
+                return signature.params.empty() || takesGiven(signature);
+            })) {
+            return false;
+        }
+    }
+    // A module or a type is no value: `f(String)` is not `String.f`.
+    if (const auto* upper = std::get_if<ast::UpperIdentifier>(&call->args.front()->kind);
+        upper && !constantType(upper->name) && !nullaryConstructorType(upper->name)) {
+        return false;
+    }
+    const auto& name = call->name;
+    // An imported function declared for a type is reached through its value wherever it is from; of
+    // the plain ones, the prelude's are called on a value too (`to`).
+    const auto importedOnValues = [&] {
+        if (!m_importedInterfaces) {
+            return false;
+        }
+        const auto found = m_importedInterfaces->receiverFunctions.find(name);
+        return found != m_importedInterfaces->receiverFunctions.end() &&
+               std::ranges::any_of(found->second, [&](const ImportedFunction& function) {
+                   return (function.isReceiverFunction && !function.isConstructor) ||
+                          function.sourceModule == kFileLevelPreludeModule;
+               });
+    };
+    const bool calledOnValues =
+        m_receiverSignatures.contains(name) || name == names::kSupportsCall ||
+        findCompileTimeIntrinsic(name, call->args.size() - 1) || importedOnValues();
+    if (!calledOnValues) {
+        return false;
+    }
+    // Inside a `make` block or a trait, `f(a)` may leave out `this` (ownFunctionOnThis).
+    if (takenOnThis(name, given)) {
+        return false;
+    }
+    if (m_currentTrait &&
+        std::ranges::any_of(m_currentTrait->requiredFunctions, [&](const auto& r) {
+            return r.name == name && r.params.size() == given;
+        })) {
+        return false;
+    }
+    // The node is the Program's, which the caller holds mutably (see passBlockByLabel).
+    ast::callOnFirstArgument(const_cast<ast::Expr&>(expr));
+    return true;
+}
 
 auto TypeChecker::inferKind(const ast::Expr& expr, const ast::FunctionCall& node) -> TypePtr {
     // Its own, for a constructor's values: no argument is written there.
@@ -157,7 +233,7 @@ auto TypeChecker::inferKind(const ast::Expr& expr, const ast::FunctionCall& node
     if (reportHiddenImport(expr, node, argTypes)) {
         return Type::unknown();
     }
-    if (auto function = bareDotCall(expr, node, argTypes)) {
+    if (auto function = bareCallOnThis(expr, node, argTypes)) {
         return function;
     }
     return checkCall(node.name, argTypes, expr.location, false, nullptr, &expr);

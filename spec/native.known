@@ -22,6 +22,8 @@ spec/big_integer_float_math.kex	refused: number.sqrt/1
 spec/binary.spec.kex	refused: digest.sha256/1
 spec/bits.spec.kex	refused: bits.and/2
 spec/bits_literal_positions.kex	refused: bits.and/2
+spec/call_form_slot.kex	refused: process.server_call/4
+spec/call_form_supports.kex	refused: module.describe/2
 spec/comparable_natural_sort.kex	refused: list.sort/2
 spec/comparable_sort_stability.kex	refused: list.sort/2
 spec/digest_sha256_binary_hex.kex	refused: digest.sha256/1

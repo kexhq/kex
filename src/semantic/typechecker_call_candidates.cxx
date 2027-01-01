@@ -133,7 +133,8 @@ auto TypeChecker::findUserFunctions(CallSite& site) -> std::optional<TypePtr> {
 auto TypeChecker::typeOfField(CallSite& site) -> std::optional<TypePtr> {
     // A known record field is not an unrelated imported zero-argument function with the same
     // spelling (`Version.patch` vs HTTP.patch).
-    if (site.isDotCall && site.argTypes.size() == 1) {
+    if (site.isDotCall && site.argTypes.size() == 1 &&
+        !(site.dotCall && site.dotCall->firstArgumentForm)) {
         // A distinct type over a record reads that record's fields.
         auto receiver = recordBehindDistinct(resolve(site.argTypes.front()));
         const auto mayReadField = [&]() {
@@ -164,20 +165,6 @@ auto TypeChecker::typeOfField(CallSite& site) -> std::optional<TypePtr> {
                             CallKind::FieldRead, resolveRecordName(named->name)};
                     }
                     return substituteInterfaceGenerics(field->second, named->typeArgs);
-                }
-            }
-            // The same rule for a record the PRELUDE declares. Interfaces carry field names but not
-            // their types, so the read is answered gradually — the point is only that it is a field
-            // read at all, and not a call to some same-named function: `moment.time.nanosecond` is
-            // the Time record's field, never units.kex's `Integer.nanosecond`.
-            if (m_importedInterfaces) {
-                auto record = m_importedInterfaces->recordFieldNames.find(named->name);
-                if (record != m_importedInterfaces->recordFieldNames.end() &&
-                    record->second.count(site.name)) {
-                    if (site.callExpr) {
-                        m_decidedCalls[site.callExpr] = {CallKind::FieldRead, named->name};
-                    }
-                    return Type::unknown();
                 }
             }
         } else if (auto* var = std::get_if<TypeVar>(&receiver->kind);

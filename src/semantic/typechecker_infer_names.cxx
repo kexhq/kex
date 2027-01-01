@@ -137,7 +137,7 @@ auto TypeChecker::inferKind(const ast::Expr& expr, const ast::Identifier& node) 
         return Type::unknown();
     }
     // A sibling function of the `make` block being checked, named bare: called on `this`, as the
-    // call form is (bareDotCall).
+    // call form is (bareCallOnThis).
     if (!type && !boundLocally) {
         if (auto own = ownFunctionOnThis(expr, node.name, {})) {
             return own;

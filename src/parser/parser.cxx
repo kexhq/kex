@@ -92,6 +92,42 @@ auto Parser::toArgumentIsValue() const -> bool {
     return false;
 }
 
+// Whether the argument here of `to` or `as` is written as a type.
+auto Parser::atConversionTarget() const -> bool {
+    return !toArgumentIsValue() &&
+           (check(TokenType::UpperIdent) ||
+            (check(TokenType::LBracket) && peekNext().type == TokenType::UpperIdent));
+}
+
+// `to(...)` and `as(...)` receive a Type, in any spelling (List, [X], Optional<Int>, a typedef), so
+// the argument parses as a type expression. At runtime a Type is its outer constructor's module
+// value, so what is passed is that UpperIdentifier: to(List), to(List<X>) and to([X]) are the same
+// call. The whole type goes to `targetType`, for the checker.
+auto Parser::parseConversionTarget(ast::TypeExprPtr& targetType) -> ast::ExprPtr {
+    auto ty = parseTypeExpr();
+    std::string head;
+    if (auto* tn = std::get_if<ast::TypeName>(&ty->kind)) {
+        ty->namesType = true;
+        if (!tn->parts.empty()) {
+            head = tn->parts.back();
+        }
+    } else if (auto* g = std::get_if<ast::GenericType>(&ty->kind)) {
+        if (!g->name.parts.empty()) {
+            head = g->name.parts.back();
+        }
+    } else if (std::holds_alternative<ast::ListType>(ty->kind)) {
+        head = "List";
+    } else if (std::holds_alternative<ast::MapType>(ty->kind)) {
+        head = "Map";
+    }
+    auto mod = std::make_unique<ast::Expr>();
+    mod->location = currentLocation();
+    mod->location.startOffset = ty->location.startOffset;
+    mod->kind = ast::UpperIdentifier{std::move(head)};
+    targetType = std::move(ty);
+    return mod;
+}
+
 // ===== Token Navigation =====
 
 auto Parser::peek() const -> const Token& {
@@ -2392,43 +2428,8 @@ auto Parser::parsePostfixTail(ast::ExprPtr expr) -> ast::ExprPtr {
                             namedArgs.push_back({name, parseExpr()});
                         } else if (
                             (function == "to" || function == "as") && args.empty() &&
-                            !toArgumentIsValue() &&
-                            (check(TokenType::UpperIdent) ||
-                             (check(TokenType::LBracket) &&
-                              peekNext().type == TokenType::UpperIdent))) {
-                            // `.to(...)` receives a Type — any type spelling:
-                            // List, [X], Optional<Int>, a typedef… — so its
-                            // argument parses as a type expression, not a value
-                            // expression. At runtime a Type is (for now) its
-                            // outer constructor's module value, so the parsed
-                            // type desugars to that UpperIdentifier: to(List),
-                            // to(List<X>) and to([X]) are the same call. When
-                            // Type becomes a first-class runtime value (users
-                            // pattern-matching the type to define their own
-                            // conversions), carry the full TypeExpr through
-                            // instead of collapsing to the head here.
-                            auto ty = parseTypeExpr();
-                            std::string head;
-                            if (auto* tn = std::get_if<ast::TypeName>(&ty->kind)) {
-                                ty->namesType = true;
-                                if (!tn->parts.empty()) {
-                                    head = tn->parts.back();
-                                }
-                            } else if (auto* g = std::get_if<ast::GenericType>(&ty->kind)) {
-                                if (!g->name.parts.empty()) {
-                                    head = g->name.parts.back();
-                                }
-                            } else if (std::holds_alternative<ast::ListType>(ty->kind)) {
-                                head = "List";
-                            } else if (std::holds_alternative<ast::MapType>(ty->kind)) {
-                                head = "Map";
-                            }
-                            auto mod = std::make_unique<ast::Expr>();
-                            mod->location = currentLocation();
-                            mod->location.startOffset = ty->location.startOffset;
-                            mod->kind = ast::UpperIdentifier{std::move(head)};
-                            args.push_back(std::move(mod));
-                            targetType = std::move(ty);
+                            atConversionTarget()) {
+                            args.push_back(parseConversionTarget(targetType));
                         } else {
                             args.push_back(parseExpr());
                         }
@@ -3226,10 +3227,20 @@ auto Parser::parsePrimary() -> ast::ExprPtr {
             return expr;
         }
 
+        // `push!(xs, 1)`: the `!` belongs to the name, so nothing stands
+        // between them or before the parenthesis.
+        const bool mutating = check(TokenType::Bang) && peekNext().type == TokenType::LParen &&
+                              tagToken.endOffset == peek().startOffset &&
+                              peek().endOffset == peekNext().startOffset;
+        if (mutating) {
+            advance();
+        }
+
         // Function call with parens
         if (match(TokenType::LParen)) {
             std::vector<ast::ExprPtr> args;
             std::vector<std::pair<std::string, ast::ExprPtr>> namedArgs;
+            ast::TypeExprPtr targetType;
 
             if (!check(TokenType::RParen)) {
                 do {
@@ -3240,6 +3251,10 @@ auto Parser::parsePrimary() -> ast::ExprPtr {
                         auto argName = advance().value;
                         advance(); // :
                         namedArgs.push_back({argName, parseExpr()});
+                    } else if (
+                        (name == "to" || name == "as") && args.size() == 1 &&
+                        atConversionTarget()) {
+                        args.push_back(parseConversionTarget(targetType));
                     } else {
                         args.push_back(parseExpr());
                     }
@@ -3252,8 +3267,27 @@ auto Parser::parsePrimary() -> ast::ExprPtr {
                 block = parsePrimary();
             }
 
+            // `push!(xs, 1)` is `xs.push!(1)`: the `!` rebinds the variable
+            // given first, so there is no other call it could be.
+            if (mutating && !args.empty()) {
+                auto receiver = std::move(args.front());
+                args.erase(args.begin());
+                ast::DotCall call{std::move(receiver),
+                                  name,
+                                  std::move(args),
+                                  std::move(namedArgs),
+                                  std::move(block),
+                                  true,
+                                  true};
+                call.targetType = std::move(targetType);
+                call.nameLocation = tagToken.location;
+                call.firstArgumentForm = true;
+                expr->kind = std::move(call);
+                return expr;
+            }
             expr->kind =
                 ast::FunctionCall{name, std::move(args), std::move(namedArgs), std::move(block)};
+            std::get<ast::FunctionCall>(expr->kind).targetType = std::move(targetType);
             return expr;
         }
 

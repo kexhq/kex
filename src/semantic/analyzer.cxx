@@ -1,4 +1,5 @@
 #include "analyzer.hxx"
+#include "../ast/call_form.hxx"
 #include "../common/name_case.hxx"
 #include "../common/well_known.hxx"
 #include "../ast/walk.hxx"
@@ -50,6 +51,7 @@ auto receiverModuleName(const ast::Expr& receiver) -> std::string {
 
 auto Analyzer::analyze(const ast::Program& program) -> bool {
     m_analyzed = true;
+    ast::restoreWrittenCalls(program);
     // A file with nothing in it is a valid program that does nothing, but
     // seldom the one meant. Blank and still without items: a spec base or the
     // project's modules merged in give a blank file code to run.

@@ -2866,7 +2866,12 @@ main do
   stuck.send(:never)
   Task.sleep(5)
   IO.printLine([stuck.alive?, Process.whereIs(:stuck).set?])
-
+end
+)KEX",
+                "5000\n5000050000\n[true, true]\n[false, false]\n", 0);
+            prints(
+                R"KEX(main do
+  let me = Process.self
   me.send(:b)
   me.send(:a)
   me.send(:b)
@@ -2888,7 +2893,7 @@ main do
   end
 end
 )KEX",
-                "5000\n5000050000\n[true, true]\n[false, false]\na\nb\n:b\nnothing\n", 0);
+                "a\nb\n:b\nnothing\n", 0);
             prints(
                 R"KEX(main do
   let zero = [0].first.or(1)

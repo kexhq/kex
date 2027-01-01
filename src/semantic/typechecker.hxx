@@ -830,12 +830,13 @@ private:
     auto reportHiddenImport(
         const ast::Expr& expr, const ast::FunctionCall& call, const std::vector<TypePtr>& argTypes)
         -> bool;
-    auto bareDotCall(
+    auto bareCallOnThis(
         const ast::Expr& expr, const ast::FunctionCall& call, const std::vector<TypePtr>& argTypes)
         -> TypePtr;
     auto ownFunctionOnThis(
         const ast::Expr& expr, const std::string& name, const std::vector<TypePtr>& argTypes)
         -> TypePtr;
+    auto takenOnThis(const std::string& name, std::size_t given) -> bool;
     auto ownFunctionOfMake(const std::string& name) const -> bool;
     auto takesThis(const Signature& function) -> bool;
     auto ownFunctionArguments(const std::string& name) -> std::optional<BareArity>;
@@ -1235,6 +1236,7 @@ private:
     auto inferKind(const ast::Expr& expr, const ast::TryExpr& node) -> TypePtr;
     auto inferKind(const ast::Expr& expr, const ast::TryingExpr& node) -> TypePtr;
     auto inferKind(const ast::Expr& expr, const ast::SpawnExpr& node) -> TypePtr;
+    auto callOnFirstArgument(const ast::Expr& expr) -> bool;
     auto inferKind(const ast::Expr& expr, const ast::FunctionCall& node) -> TypePtr;
     auto inferKind(const ast::Expr& expr, const ast::Lambda& node) -> TypePtr;
     auto inferKind(const ast::Expr& expr, const ast::ShorthandLambda& node) -> TypePtr;

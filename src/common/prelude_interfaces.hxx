@@ -898,7 +898,7 @@ inline auto sourceSemanticInterfaces(
     kex::semantic::TypeArgBounds makeBounds;
     auto addReceiverSig = [&](const std::string& mod, const kex::semantic::Signature& sig,
                               std::vector<std::string> paramNames = {}, bool foreignTarget = false,
-                              bool aliasReceiver = false) {
+                              bool aliasReceiver = false, bool moduleFunction = false) {
         kex::semantic::ImportedFunction ifn;
         ifn.sourceName = sig.name;
         ifn.signature = sig;
@@ -913,10 +913,14 @@ inline auto sourceSemanticInterfaces(
             ifn.backendFunction = sig.name;
             ifn.backendArity = static_cast<int>(sig.params.size()) + (sig.isFoul ? 1 : 0);
         }
-        ifn.isReceiverFunction = true;
+        // A module's own function, called on a value too: among its exports already (addModuleSig),
+        // and no function of a type, as an interface read from a compiled module says it.
+        ifn.isReceiverFunction = !moduleFunction;
         ifn.aliasReceiver = aliasReceiver;
         ifn.foreignTarget = foreignTarget;
-        ifaces.modules[mod].exports[sig.name].push_back(ifn);
+        if (!moduleFunction) {
+            ifaces.modules[mod].exports[sig.name].push_back(ifn);
+        }
         ifaces.receiverFunctions[sig.name].push_back(ifn);
     };
 
@@ -1518,7 +1522,8 @@ inline auto sourceSemanticInterfaces(
                                                 paramNames.begin() + 1, paramNames.end()),
                                             false,
                                             clause->params.front().type &&
-                                                namesAlias(clause->params.front().type->get()));
+                                                namesAlias(clause->params.front().type->get()),
+                                            /*moduleFunction=*/true);
                                     }
                                 }
                             }
@@ -1568,7 +1573,8 @@ inline auto sourceSemanticInterfaces(
                                 addReceiverSig(
                                     moduleName, sig, {}, false,
                                     function && function->param &&
-                                        namesAlias(function->param.get()));
+                                        namesAlias(function->param.get()),
+                                    /*moduleFunction=*/true);
                             }
                         }
                     }
