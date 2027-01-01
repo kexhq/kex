@@ -4858,14 +4858,14 @@ auto TypeChecker::uncoveredCases(
     const std::string typed = "type:";
     std::vector<std::vector<TypePtr>> unions;
     const auto unionIndex = [&](const std::vector<TypePtr>& members) -> std::size_t {
-        for (std::size_t i = 0; i < unions.size(); ++i) {
-            if (unions[i].size() == members.size() &&
-                std::equal(members.begin(), members.end(), unions[i].begin(), typesEqual)) {
-                return i;
-            }
+        const auto same = [&](const auto& each) {
+            return std::ranges::equal(each, members, typesEqual);
+        };
+        const auto at = std::ranges::find_if(unions, same) - unions.begin();
+        if (static_cast<std::size_t>(at) == unions.size()) {
+            unions.push_back(members);
         }
-        unions.push_back(members);
-        return unions.size() - 1;
+        return static_cast<std::size_t>(at);
     };
     // What a type pattern on a place of type `expected` covers: all of it
     // (a wildcard), one member of its union, or nothing the matrix can say.
@@ -4875,12 +4875,9 @@ auto TypeChecker::uncoveredCases(
             return std::nullopt;
         }
         const auto place = expandTypeAliases(resolve(expected));
-        if (!isFullyConcrete(place)) {
-            return std::nullopt;
-        }
         std::unordered_map<std::string, TypePtr> noGenerics;
         const auto taken = resolve(resolveTypeExpr(*pattern.type, noGenerics));
-        if (argMatchesParam(place, taken)) {
+        if (isAny(place) ? isAny(taken) : isFullyConcrete(place) && argMatchesParam(place, taken)) {
             return Space{};
         }
         const auto* both = std::get_if<UnionType>(&place->kind);
@@ -4915,7 +4912,7 @@ auto TypeChecker::uncoveredCases(
     };
     std::function<std::optional<Space>(const ast::Pattern&, const TypePtr&)> spaceOf =
         [&](const ast::Pattern& pattern, const TypePtr& expected) -> std::optional<Space> {
-        return std::visit(
+        auto space = std::visit(
             [&](const auto& kind) -> std::optional<Space> {
                 using T = std::decay_t<decltype(kind)>;
                 if constexpr (
@@ -5062,6 +5059,9 @@ auto TypeChecker::uncoveredCases(
                 }
             },
             pattern.kind);
+        // An `Any` may be anything: what does not take everything covers what a literal does.
+        const bool isPart = expected && isAny(resolve(expected)) && !(space && space->takesAll());
+        return isPart ? Space{literal, {}} : std::move(space);
     };
 
     std::vector<std::vector<Space>> rows(arms.size());
@@ -5069,7 +5069,8 @@ auto TypeChecker::uncoveredCases(
         const auto& subject = subjects[column];
         // A value the checker knows nothing of proves nothing missing: its
         // arms may be the cases it can take (`(:updated, n)`, `(:error, reason)`).
-        const bool undetermined = !subject || isUndetermined(resolve(subject));
+        const bool undetermined = !subject || isNotKnownYet(resolve(subject));
+        const auto resolvedSubject = undetermined ? nullptr : resolve(subject);
         characterLists = std::any_of(arms.begin(), arms.end(), [&](const CoverageRow& arm) {
             const auto* pattern = arm.patterns[column];
             return pattern && std::holds_alternative<ast::ListPattern>(pattern->kind);
@@ -5078,7 +5079,7 @@ auto TypeChecker::uncoveredCases(
         // a map (spec/record_pattern_anonymous.kex), and one can lack the key.
         // Such an arm covers what a literal does, so a fallback is still owed.
         const bool mapSubject =
-            !undetermined && std::holds_alternative<MapType>(resolve(subject)->kind);
+            resolvedSubject && std::holds_alternative<MapType>(resolvedSubject->kind);
         // A named record pattern asserts the record's type, so `Pt { x }` takes
         // no `Qt` even where the two share their fields
         // (spec/named_record_pattern.kex). Against a subject of one record type,
@@ -5087,7 +5088,7 @@ auto TypeChecker::uncoveredCases(
         // at run time with no matching clause (found by `make fuzz-metamorphic`).
         std::string subjectRecord;
         if (const auto* named =
-                undetermined ? nullptr : std::get_if<NamedType>(&resolve(subject)->kind)) {
+                resolvedSubject ? std::get_if<NamedType>(&resolvedSubject->kind) : nullptr) {
             if (const auto name = resolveRecordName(named->name); m_recordFields.contains(name)) {
                 subjectRecord = name;
             }
@@ -5095,7 +5096,6 @@ auto TypeChecker::uncoveredCases(
         // On a number or a Char a range pattern asks whether the value is within
         // its bounds (kexhq/kex#880): it covers what a literal does, so the
         // value missing is `_`, not a Range `(_.._)`.
-        const auto resolvedSubject = undetermined ? nullptr : resolve(subject);
         const auto* primitiveSubject =
             resolvedSubject ? std::get_if<PrimitiveType>(&resolvedSubject->kind) : nullptr;
         const bool scalarSubject =
@@ -5144,34 +5144,34 @@ auto TypeChecker::uncoveredCases(
         return arms.empty() ? std::vector<std::string>{} : std::vector<std::string>{"_"};
     }
 
-    const exhaustiveness::Siblings siblings = [&](const std::string& constructor)
-        -> std::optional<std::vector<std::pair<std::string, std::size_t>>> {
+    const exhaustiveness::Siblings siblings =
+        [&](const std::string& constructor) -> std::optional<exhaustiveness::Constructors> {
         if (constructor == yes || constructor == no) {
-            return std::vector<std::pair<std::string, std::size_t>>{{yes, 0}, {no, 0}};
+            return exhaustiveness::Constructors{{yes, 0}, {no, 0}};
         }
         if (constructor == empty || constructor == cons) {
-            return std::vector<std::pair<std::string, std::size_t>>{{empty, 0}, {cons, 2}};
+            return exhaustiveness::Constructors{{empty, 0}, {cons, 2}};
         }
         if (constructor.starts_with(tuple)) {
-            return std::vector<std::pair<std::string, std::size_t>>{
+            return exhaustiveness::Constructors{
                 {constructor, std::stoul(constructor.substr(tuple.size()))}};
         }
         if (constructor == range) {
-            return std::vector<std::pair<std::string, std::size_t>>{{range, 2}};
+            return exhaustiveness::Constructors{{range, 2}};
         }
         if (constructor.starts_with(record)) {
             const auto fields = fieldsOf(constructor.substr(record.size()));
             if (!fields) {
                 return std::nullopt;
             }
-            return std::vector<std::pair<std::string, std::size_t>>{{constructor, fields->size()}};
+            return exhaustiveness::Constructors{{constructor, fields->size()}};
         }
         if (constructor.starts_with(literal)) {
             return std::nullopt;
         }
         if (constructor.starts_with(typed)) {
             const auto at = std::stoul(constructor.substr(typed.size()));
-            std::vector<std::pair<std::string, std::size_t>> all;
+            exhaustiveness::Constructors all;
             for (std::size_t i = 0; i < unions[at].size(); ++i) {
                 all.emplace_back(typed + std::to_string(at) + ":" + std::to_string(i), 0);
             }
@@ -5182,7 +5182,7 @@ auto TypeChecker::uncoveredCases(
             return std::nullopt;
         }
         const auto& adt = known->second->adt;
-        std::vector<std::pair<std::string, std::size_t>> all;
+        exhaustiveness::Constructors all;
         for (const auto& variant : m_adtVariants.at(adt)) {
             all.emplace_back(variant, constructorArityOf(adt, variant).value_or(0));
         }
