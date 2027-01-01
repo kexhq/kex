@@ -1,0 +1,17 @@
+spec/error_match_any_needs_fallback.kex:4:3: [KEXET-0108]: Error, non-exhaustive match: missing case(s) _
+  |
+4 |   match value do
+  |   ^^^^^^^^^^^^^^
+spec/error_match_any_needs_fallback.kex:10:3: [KEXET-0108]: Error, non-exhaustive match: missing case(s) _
+   |
+10 |   match value do
+   |   ^^^^^^^^^^^^^^
+spec/error_match_any_needs_fallback.kex:16:3: [KEXET-0108]: Error, non-exhaustive match: missing case(s) _
+   |
+16 |   match value do
+   |   ^^^^^^^^^^^^^^
+spec/error_match_any_needs_fallback.kex:23:3: [KEXET-0108]: Error, non-exhaustive match: missing case(s) (_, _)
+   |
+23 |   match pair do
+   |   ^^^^^^^^^^^^^
+Aborted: 4 type errors. Fix them before running, or skip the check with --no-check.

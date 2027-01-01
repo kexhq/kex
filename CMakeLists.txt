@@ -1241,6 +1241,17 @@ if(TARGET kex_prelude_beam)
 endif()
 add_test(NAME new_backends_cli_test COMMAND new_backends_cli_test WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
 
+# The JavaScript and LLVM IR of tests/backend_output/, compared with the files
+# there.
+add_executable(backend_output_test tests/backend_output_test.cxx)
+target_include_directories(backend_output_test PRIVATE tests)
+target_compile_definitions(backend_output_test PRIVATE KEX_BINARY_PATH="$<TARGET_FILE:kex>")
+add_dependencies(backend_output_test kex)
+if(TARGET kex_prelude_beam)
+    add_dependencies(backend_output_test kex_prelude_beam)
+endif()
+add_test(NAME backend_output_test COMMAND backend_output_test WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
+
 add_executable(unit_cache_embed_cli_test tests/unit_cache_embed_cli_test.cxx)
 target_link_libraries(unit_cache_embed_cli_test PRIVATE kex_lib)
 target_include_directories(unit_cache_embed_cli_test PRIVATE tests)

@@ -1,0 +1,24 @@
+# Records and variants: making, reading, changing and matching.
+type Shape = Dot | Circle(Integer) | Box(Integer, Integer)
+
+record Point do
+  x: Integer
+  y: Integer = 0
+end
+
+let area(shape: Shape) -> Integer = match shape do
+  Dot => 0
+  Circle(radius) => 3 * radius * radius
+  Box(width, height) => width * height
+end
+
+let moved(point: Point) -> Point = Point { ...point, x: point.x + 1 }
+
+make Point do
+  let sum() -> Integer = @x + @y
+end
+
+main do
+  IO.printLine([Dot, Circle(2), Box(2, 3)].map(~area))
+  IO.printLine([Point { x: 1 }].map(~moved).map(&.sum))
+end

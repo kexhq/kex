@@ -1,0 +1,46 @@
+# An `Any` may be anything, so arms that each take only some values leave the
+# rest unmatched: these were accepted, and failed with no matching clause.
+let number(value: Any) -> Integer do
+  match value do
+    n: Integer => n
+  end
+end
+
+let one(value: Any) -> Integer do
+  match value do
+    1 => 1
+  end
+end
+
+let held(value: Any) -> Integer do
+  match value do
+    Just(_) => 1
+    None    => 0
+  end
+end
+
+let first(pair: (Any, Any)) -> Integer do
+  match pair do
+    (n: Integer, _) => n
+  end
+end
+
+# These take everything.
+let named(value: Any) -> String do
+  match value do
+    n: Integer => "a number"
+    other: Any => "something else"
+  end
+end
+
+let both(pair: (Any, Any)) -> Integer do
+  match pair do
+    (n: Integer, _) => n
+    (_, _)          => 0
+  end
+end
+
+main do
+  IO.printLine(number(1) + one(1) + held(None) + first((1, 2)) + both((1, 2)))
+  IO.printLine(named("text"))
+end

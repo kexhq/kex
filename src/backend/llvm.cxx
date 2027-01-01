@@ -240,18 +240,40 @@ private:
     auto label() -> std::string {
         return "l" + std::to_string(m_count++);
     }
+    // Nothing reaches what follows a block's last instruction, so it is not
+    // written.
     auto line(const std::string& text) -> void {
-        m_out += "  " + text + "\n";
+        if (!m_ended) {
+            m_out += "  " + text + "\n";
+        }
     }
+    // Goes on in the block `name`, if any goes there.
     auto open(const std::string& name) -> void {
-        m_out += name + ":\n";
-        m_block = name;
-        m_ended = false;
+        m_ended = !m_entered.contains(name);
+        if (!m_ended) {
+            m_out += name + ":\n";
+            m_block = name;
+        }
     }
-    // The block's last instruction; what is written after it is never reached.
+    // The block's last instruction.
     auto end(const std::string& text) -> void {
         line(text);
         m_ended = true;
+    }
+    auto go(const std::string& to) -> void {
+        enter(to);
+        end("br label %" + to);
+    }
+    auto branch(const std::string& condition, const std::string& on, const std::string& otherwise)
+        -> void {
+        enter(on);
+        enter(otherwise);
+        end("br i1 " + condition + ", label %" + on + ", label %" + otherwise);
+    }
+    auto enter(const std::string& label) -> void {
+        if (!m_ended) {
+            m_entered.insert(label);
+        }
     }
 
     // `value` as one that says what it is.
@@ -489,7 +511,7 @@ private:
     // Goes on only where `condition` holds, else at `otherwise`.
     auto require(const std::string& condition, const std::string& otherwise) -> void {
         const auto on = label();
-        end("br i1 " + condition + ", label %" + on + ", label %" + otherwise);
+        branch(condition, on, otherwise);
         open(on);
     }
 
@@ -506,6 +528,14 @@ private:
         // So many digits are the same number as a Float.
         if (subject.bare && (lit.kind == LitKind::Float || lit.text.size() <= 15)) {
             return comparedBare("fcmp oeq", subject, bareFloat(lit.text));
+        }
+        // One value, which nothing else is equal to. So is an Integer that is
+        // not too large to be kept bare.
+        const bool isInteger =
+            lit.kind == LitKind::Int && pattern.proven.type.kind == ir::Type::Kind::Integer;
+        if (lit.kind == LitKind::Bool || lit.kind == LitKind::None || lit.kind == LitKind::Atom ||
+            (isInteger && lit.text.size() <= 15)) {
+            return same(word(subject), word(literal(lit)));
         }
         return test(
             number && pattern.proven.type.kind != ir::Type::Kind::Integer ? "kex_same_number"
@@ -644,11 +674,16 @@ private:
         }
         Join join{label(), {}, m_tries.size()};
         emit(e, &join);
+        // Only one way comes here, and it was the last: it goes on.
+        const auto last = "  br label %" + join.label + "\n";
+        if (join.values.size() == 1 && m_ended && m_out.ends_with(last)) {
+            m_out.erase(m_out.size() - last.size());
+            m_ended = false;
+            return join.values.front().second;
+        }
         open(join.label);
         if (join.values.empty()) {
             // Every way left the function.
-            end("unreachable");
-            open(label());
             return {"0"};
         }
         // A way that never has a value brings no Float where the others do.
@@ -672,7 +707,7 @@ private:
         if (join) {
             leaveTries(join->tries);
             join->values.emplace_back(m_block, value);
-            end("br label %" + join->label);
+            go(join->label);
         } else {
             const auto result = kept(value, m_bareResult).typed();
             leaveTries(0);
@@ -918,7 +953,7 @@ private:
         const auto finite = comparedBare("fcmp one", {size, true}, {"0x7FF0000000000000", true});
         const auto failed = label();
         const auto on = label();
-        end("br i1 " + finite + ", label %" + on + ", label %" + failed);
+        branch(finite, on, failed);
         open(failed);
         line(
             "call void @kex_float_failed(i64 " + std::to_string(operation) + ", " + given(args) +
@@ -1036,7 +1071,7 @@ private:
         line(first + " = icmp eq i32 " + again + ", 0");
         const auto body = label();
         const auto failed = label();
-        end("br i1 " + first + ", label %" + body + ", label %" + failed);
+        branch(first, body, failed);
         open(body);
         {
             const Names<Value>::Scope scope(m_names);
@@ -1056,8 +1091,7 @@ private:
         const auto left = isTrue(word(value(n.args[0])));
         const auto right = label();
         const auto known = label();
-        end("br i1 " + left + ", label %" + (*both ? right : known) + ", label %" +
-            (*both ? known : right));
+        branch(left, *both ? right : known, *both ? known : right);
         open(right);
         emit(n.args[1], join);
         open(known);
@@ -1114,9 +1148,12 @@ private:
         for (std::size_t i = 0; i < args.size(); i++) {
             brought.push_back(kept(args[i], local.params[i].bare).name);
         }
+        if (m_ended) {
+            return;
+        }
         leaveTries(local.tries);
         local.given.emplace_back(m_block, std::move(brought));
-        end("br label %" + local.start);
+        go(local.start);
         if (enters) {
             repeat(local);
         }
@@ -1135,6 +1172,9 @@ private:
     // The body of `local`, after the blocks that enter it: the ones that go
     // through it again are known when it is written.
     auto repeat(Local& local) -> void {
+        if (local.given.empty()) {
+            return;
+        }
         const auto outerNames = std::exchange(m_names, local.names);
         std::string before;
         std::swap(before, m_out);
@@ -1147,6 +1187,7 @@ private:
         m_names = outerNames;
         std::swap(before, m_out);
         m_out += label;
+        const bool isEnded = std::exchange(m_ended, false);
         for (std::size_t i = 0; i < local.params.size(); i++) {
             std::string ways;
             for (const auto& [from, brought] : local.given) {
@@ -1155,6 +1196,7 @@ private:
             line(local.params[i].name + " = phi " + local.params[i].type() + " " + ways);
         }
         m_out += before;
+        m_ended = isEnded;
     }
 
     auto write(const ir::CallIndirect& n, Join* join) -> void {
@@ -1208,6 +1250,8 @@ private:
     std::string m_out;
     std::string m_block;
     bool m_ended = false;
+    // The blocks something goes to.
+    std::set<std::string> m_entered;
     bool m_bareResult = false;
     bool m_inLambda = false;
     std::size_t m_count = 0;

@@ -1,0 +1,22 @@
+# Arithmetic, comparing, and `&&`, on Integers and Floats.
+let area(width: Integer, height: Integer) -> Integer = width * height
+
+let halfway(a: Float, b: Float) -> Float = (a + b) / 2.0
+
+let inside?(n: Integer, low: Integer, high: Integer) -> Bool = n >= low && n < high
+
+let sign(n: Integer) -> Integer do
+  if n < 0
+    return -1
+  elif n == 0
+    return 0
+  end
+  return 1
+end
+
+main do
+  [3, 4].each { |n| IO.printLine(area(n, n + 1)) }
+  [1.0, 2.0].each { |n| IO.printLine(halfway(n, 2.5)) }
+  [5, 11].each { |n| IO.printLine(inside?(n, 1, 10)) }
+  IO.printLine([-3, 0, 3].map(~sign))
+end

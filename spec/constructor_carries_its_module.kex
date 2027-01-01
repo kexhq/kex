@@ -25,6 +25,7 @@ let show(p: Beta.Power) -> String = "power"
 let kind(v: Any) -> String = match v do
   p: Beta.Power => "power"
   l: Alpha.Light => "light"
+  _ => "neither"
 end
 
 let same(a: Any, b: Any) -> Bool = a == b

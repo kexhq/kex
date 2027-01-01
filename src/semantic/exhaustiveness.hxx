@@ -22,12 +22,17 @@ struct Space {
     // Empty for "anything".
     std::string constructor;
     std::vector<Space> arguments;
+
+    auto takesAll() const -> bool {
+        return constructor.empty();
+    }
 };
 
-// The constructors that together cover the type `constructor` builds, each
-// with its arity; none when no finite set does (an Integer literal's).
-using Siblings = std::function<std::optional<std::vector<std::pair<std::string, std::size_t>>>(
-    const std::string&)>;
+// The constructors of a type, each with its arity.
+using Constructors = std::vector<std::pair<std::string, std::size_t>>;
+
+// The constructors that together cover the type `constructor` builds; none when no finite set does (an Integer literal's).
+using Siblings = std::function<std::optional<Constructors>(const std::string&)>;
 
 // Values no row matches, as rows of `width` spaces, at most `limit` of them;
 // empty when the rows cover every value.

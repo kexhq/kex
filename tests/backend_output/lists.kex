@@ -1,0 +1,21 @@
+# Lists: building, taking apart, and a call in the last place, which is a loop.
+let doubled(numbers: [Integer]) -> [Integer] = match numbers do
+  [] => []
+  [first | rest] => [first * 2 | doubled(rest)]
+end
+
+let total(numbers: [Integer], sum: Integer) -> Integer = match numbers do
+  [] => sum
+  [first | rest] => total(rest, sum + first)
+end
+
+let starts(numbers: [Integer]) -> Integer = match numbers do
+  [1, 2] => 12
+  [1, _, third] => third
+  _ => 0
+end
+
+main do
+  IO.printLine(total(doubled([1, 2, 3]), 0))
+  IO.printLine([[1, 2], [1, 2, 3]].map(~starts))
+end
