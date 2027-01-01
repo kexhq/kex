@@ -1232,7 +1232,9 @@ target_include_directories(new_backends_cli_test PRIVATE tests)
 target_compile_definitions(new_backends_cli_test PRIVATE
     KEX_BINARY_PATH="$<TARGET_FILE:kex>"
     KEX_GMP_INCLUDE="${GMP_INCLUDE}"
-    KEX_GMP_LIB="${GMP_LIB}")
+    KEX_PCRE2_INCLUDE="${PCRE2_INCLUDE}"
+    KEX_GMP_LIB="${GMP_LIB}"
+    KEX_PCRE2_LIB="${PCRE2_LIB}")
 add_dependencies(new_backends_cli_test kex)
 if(TARGET kex_prelude_beam)
     add_dependencies(new_backends_cli_test kex_prelude_beam)

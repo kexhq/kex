@@ -1,9 +1,11 @@
 #include "native_build.hxx"
 
+#include "../backend/backend.hxx"
 #include "../cache/cache.hxx"
 #include "../common/digest.hxx"
 #include "../common/process.hxx"
 
+#include <algorithm>
 #include <array>
 #include <cstdio>
 #include <cstdlib>
@@ -66,47 +68,55 @@ auto printedBy(const std::string& command) -> std::string {
     return process::exitStatusOf(pclose(pipe)) == 0 ? out : "";
 }
 
-// What pkg-config says `variable` of GMP is, or nothing.
-auto gmpVariable(const std::string& variable) -> std::string {
-    const auto printed = printedBy("pkg-config --variable=" + variable + " gmp");
+// A library the program is linked with.
+struct NativeLibrary {
+    std::string package;
+    std::string header;
+    std::string flag;
+};
+const NativeLibrary kGmp{"gmp", "gmp.h", "-lgmp"};
+const NativeLibrary kPcre2{"libpcre2-8", "pcre2.h", "-lpcre2-8"};
+
+// What pkg-config says `variable` of the library is, or nothing.
+auto variableOf(const NativeLibrary& library, const std::string& variable) -> std::string {
+    const auto printed = printedBy("pkg-config --variable=" + variable + " " + library.package);
     return printed.substr(0, printed.find('\n'));
 }
 
-struct GmpArguments {
+struct LibraryArguments {
     std::vector<std::string> compile;
     std::vector<std::string> link;
 };
 
-// Where GMP is, when clang does not look there by itself: Homebrew's, mostly.
-// A folder clang knows is left out, since naming it changes the order the
-// system's headers are found in.
-auto gmpArguments() -> GmpArguments {
-    auto headers = gmpVariable("includedir");
-    auto library = gmpVariable("libdir");
-    if (headers.empty() || library.empty()) {
+// Where the library is, when clang does not look there by itself: Homebrew's,
+// mostly. A folder clang knows is left out, since naming it changes the order
+// the system's headers are found in.
+auto argumentsFor(const NativeLibrary& library) -> LibraryArguments {
+    auto headers = variableOf(library, "includedir");
+    auto folder = variableOf(library, "libdir");
+    if (headers.empty() || folder.empty()) {
         const char* prefix = std::getenv("HOMEBREW_PREFIX");
         for (const std::string& each :
              {std::string(prefix ? prefix : ""), std::string("/opt/homebrew"),
               std::string("/usr/local"), std::string("/home/linuxbrew/.linuxbrew")}) {
             std::error_code ec;
-            if (!each.empty() && fs::exists(each + "/include/gmp.h", ec)) {
+            if (!each.empty() && fs::exists(each + "/include/" + library.header, ec)) {
                 headers = each + "/include";
-                library = each + "/lib";
+                folder = each + "/lib";
                 break;
             }
         }
     }
-    GmpArguments arguments;
+    LibraryArguments arguments;
     if (!headers.empty() && !headers.starts_with("/usr/include")) {
         arguments.compile.push_back("-I" + headers);
     }
-    if (!library.empty() && !library.starts_with("/usr/lib")) {
-        arguments.link.push_back("-L" + library);
+    if (!folder.empty() && !folder.starts_with("/usr/lib")) {
+        arguments.link.push_back("-L" + folder);
         // Found there again when the program runs.
-        arguments.link.push_back("-Wl,-rpath," + library);
+        arguments.link.push_back("-Wl,-rpath," + folder);
     }
-    arguments.link.emplace_back("-lgmp");
-    arguments.link.emplace_back("-lm");
+    arguments.link.push_back(library.flag);
     return arguments;
 }
 
@@ -170,9 +180,18 @@ auto buildExecutable(const std::vector<ir::EmitResult>& files, const std::string
         std::cerr << "error: cannot make a temporary folder\n";
         return false;
     }
-    const auto gmp = gmpArguments();
+    const bool usesPcre2 = std::ranges::any_of(
+        files, [](const auto& file) { return file.source.starts_with(backend::kUsesPcre2); });
+    auto libraries = argumentsFor(kGmp);
+    if (usesPcre2) {
+        const auto pcre2 = argumentsFor(kPcre2);
+        libraries.compile.insert(
+            libraries.compile.end(), pcre2.compile.begin(), pcre2.compile.end());
+        libraries.link.insert(libraries.link.end(), pcre2.link.begin(), pcre2.link.end());
+    }
+    libraries.link.emplace_back("-lm");
     process::Command compile{compiler, "-O2", "-std=c++20", "-fno-exceptions"};
-    compile.insert(compile.end(), gmp.compile.begin(), gmp.compile.end());
+    compile.insert(compile.end(), libraries.compile.begin(), libraries.compile.end());
     process::Command link{compiler, "-O2", "-Wno-override-module"};
     bool built = true;
     for (const auto& file : files) {
@@ -191,13 +210,17 @@ auto buildExecutable(const std::vector<ir::EmitResult>& files, const std::string
             built = false;
         }
     }
-    link.insert(link.end(), gmp.link.begin(), gmp.link.end());
+    link.insert(link.end(), libraries.link.begin(), libraries.link.end());
     link.insert(link.end(), {"-o", executable});
     if (!built || !runs(link)) {
         std::cerr << "error: clang could not build " << executable
                   << "\n"
                      "  It needs GMP, the library for large Integers, with its headers\n"
                      "  (`apt install libgmp-dev`, `brew install gmp`)\n";
+        if (usesPcre2) {
+            std::cerr << "  This program has regular expressions, which need PCRE2 as well\n"
+                         "  (`apt install libpcre2-dev`, `brew install pcre2`)\n";
+        }
         return false;
     }
     return true;

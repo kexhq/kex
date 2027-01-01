@@ -1433,6 +1433,7 @@ export const string_split_1 = (string) =>
 // intrinsic string.split/4
 /** At most `limit` fields if that is above zero, without the empty ones for `trim`. */
 export function string_split_4(string, separator, limit, trim) {
+  if (isTagged(separator, "Regex.Regex", 1)) return splitBy(separator, textOf(string), limit, trim);
   const fields = [];
   let rest = textOf(string);
   const atMost = limit > 0 ? limit : Infinity;
@@ -1683,6 +1684,563 @@ export function binary_fromBase64(text) {
 
 // intrinsic binary.render/1
 export const binary_render = (value) => `#Binary<${contentOf(value).length} bytes>`;
+
+// ── Regular expressions ─────────────────────────────────────────────────────
+//
+// A pattern is PCRE's, as on the other backends, and JavaScript's own differ:
+// `\d` is ASCII there, `$` is not before a final newline, a group in a loop is
+// forgotten. So a pattern is read and written again as one of JavaScript's that
+// means the same; what has no such is refused when it is compiled.
+
+/** Why a pattern is none, and at which of its UTF-16 units. */
+class Mistake extends Error {
+  /** @param {string} message @param {number} at */
+  constructor(message, at) {
+    super(message);
+    this.at = at;
+  }
+}
+
+// What is in `\w`, `\s`, `\h` and `\v`, and what is not, between `[` and `]`.
+const wordSet = "\\p{L}\\p{N}\\p{Mn}\\p{Pc}";
+const notWordSet = "\\p{Mc}\\p{Me}\\p{Pd}\\p{Ps}\\p{Pe}\\p{Pi}\\p{Pf}\\p{Po}\\p{S}\\p{Z}\\p{C}";
+const spaceSet = "\\t-\\r \\x85\\xa0\\u1680\\u180e\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000";
+const notSpaceSet =
+  "\\0-\\x08\\x0e-\\x1f!-\\x84\\x86-\\x9f\\xa1-\\u167f\\u1681-\\u180d\\u180f-\\u1fff\\u200b-\\u2027\\u202a-\\u202e" +
+  "\\u2030-\\u205e\\u2060-\\u2fff\\u3001-\\u{10ffff}";
+const blankSet = "\\t \\xa0\\u1680\\u180e\\u2000-\\u200a\\u202f\\u205f\\u3000";
+const lineSet = "\\n-\\r\\x85\\u2028\\u2029";
+
+const sets = new Map([
+  ["d", "\\p{Nd}"],
+  ["D", "\\P{Nd}"],
+  ["w", wordSet],
+  ["W", notWordSet],
+  ["s", spaceSet],
+  ["S", notSpaceSet],
+  ["h", blankSet],
+  ["v", lineSet],
+]);
+
+// `[:alpha:]`.
+const namedSets = new Map([
+  ["alpha", "\\p{L}"],
+  ["lower", "\\p{Ll}"],
+  ["upper", "\\p{Lu}"],
+  ["alnum", "\\p{L}\\p{N}"],
+  ["digit", "\\p{Nd}"],
+  ["space", spaceSet],
+  ["blank", blankSet],
+  ["word", wordSet],
+  ["xdigit", "0-9A-Fa-f"],
+]);
+
+const controls = new Map([
+  ["a", 7],
+  ["e", 27],
+  ["f", 12],
+  ["n", 10],
+  ["r", 13],
+  ["t", 9],
+]);
+
+const categories = /^(?:C[cfnos]?|L[lmotu]?|M[cen]?|N[dlo]?|P[cdefios]?|S[ckmo]?|Z[lps]?)$/;
+
+/** One character of a pattern's, by its code point. @param {number} code */
+const literal = (code) => {
+  const text = String.fromCodePoint(code);
+  return /^[\p{L}\p{N} _]$/u.test(text) ? text : `\\u{${code.toString(16)}}`;
+};
+
+/** What a part of a pattern is: how it is written, whether it may match "", and its groups. */
+const part = (text, mayBeEmpty = false, groups = []) => ({ text, mayBeEmpty, groups });
+
+/** Reads a pattern of PCRE's and writes JavaScript's. */
+class PatternReader {
+  /** @param {string} source @param {boolean} ascii whether it is for a text that is all ASCII */
+  constructor(source, ascii) {
+    this.source = source;
+    this.ascii = ascii;
+    this.at = 0;
+    this.groups = 0;
+    /** @type {[string, number][]} */
+    this.names = [];
+    /** The groups that are surely set where it reads. @type {Set<number>} */
+    this.sure = new Set();
+    this.ignoreCase = false;
+    this.options = { m: false, s: false, x: false };
+  }
+
+  /** @returns {RegExp} */
+  read() {
+    // PCRE's options for all of it.
+    const start = /^\(\?([imsx]+)\)/.exec(this.source);
+    if (start && start[1].includes("i")) this.ignoreCase = true;
+    const whole = this.alternatives();
+    if (this.at < this.source.length) this.wrong("unmatched closing parenthesis", this.at + 1);
+    try {
+      return new RegExp(whole.text, this.ignoreCase ? "giu" : "gu");
+    } catch {
+      return this.refuse("this pattern", 0);
+    }
+  }
+
+  wrong(message, at = this.at) {
+    throw new Mistake(message, at);
+  }
+
+  refuse(what, at = this.at) {
+    throw new Mistake(`${what} cannot be used in a browser`, at);
+  }
+
+  peek(text) {
+    return this.source.startsWith(text, this.at);
+  }
+
+  take(text) {
+    if (!this.peek(text)) return false;
+    this.at += text.length;
+    return true;
+  }
+
+  /** What `pattern`, a sticky RegExp, matches here. */
+  takeMatch(pattern) {
+    pattern.lastIndex = this.at;
+    const found = pattern.exec(this.source);
+    if (found) this.at += found[0].length;
+    return found;
+  }
+
+  next() {
+    const code = /** @type {number} */ (this.source.codePointAt(this.at));
+    this.at += code > 0xffff ? 2 : 1;
+    return code;
+  }
+
+  alternatives() {
+    const outer = { ...this.options };
+    const all = [this.sequence()];
+    while (this.take("|")) all.push(this.sequence());
+    this.options = outer;
+    // Of several, one's groups may be unset after it.
+    const groups = all.flatMap((each) => each.groups);
+    return part(
+      all.map((each) => each.text).join("|"),
+      all.some((each) => each.mayBeEmpty),
+      all.length > 1 ? groups.map((group) => ({ ...group, sure: false })) : groups,
+    );
+  }
+
+  sequence() {
+    const all = [];
+    // A group that is surely set by now may be referred to.
+    const outer = this.sure;
+    this.sure = new Set(outer);
+    while (this.at < this.source.length && !this.peek("|") && !this.peek(")")) {
+      const item = this.repeated();
+      for (const group of item.groups) if (group.sure) this.sure.add(group.number);
+      all.push(item);
+    }
+    this.sure = outer;
+    return part(
+      all.map((each) => each.text).join(""),
+      all.every((each) => each.mayBeEmpty),
+      all.flatMap((each) => each.groups),
+    );
+  }
+
+  skipExtended() {
+    while (this.options.x && this.takeMatch(/[\t-\r \x85\u200e\u200f\u2028\u2029]+|#[^\n]*\n?/y));
+  }
+
+  repeated() {
+    this.skipExtended();
+    if (this.at >= this.source.length || this.peek("|") || this.peek(")")) return part("", true);
+    const at = this.at;
+    const item = this.item();
+    this.skipExtended();
+    const sign = this.takeMatch(/[*+?]|\{\s*(\d+)\s*(?:(,)\s*(\d*)\s*)?\}|\{\s*,\s*(\d+)\s*\}/y);
+    if (!sign) return item;
+    if (item.look) this.refuse("a repeated look around", at);
+    if (item.fixed) this.wrong("quantifier does not follow a repeatable item");
+    const [written, low, comma, high, only] = sign;
+    const least = written === "+" ? 1 : Number(low ?? 0);
+    const most =
+      written === "?" ? 1 : written === "*" || written === "+" ? Infinity : Number((comma ? high || Infinity : only ?? low));
+    if (least > 65535 || (most !== Infinity && most > 65535)) this.wrong("number too big in {} quantifier", this.at - 1);
+    if (least > most) this.wrong("numbers out of order in {} quantifier", this.at - 1);
+    if (this.peek("+")) this.refuse("a quantifier that gives nothing back");
+    const lazy = this.take("?") ? "?" : "";
+    this.skipExtended();
+    if (this.takeMatch(/[*+?]/y)) this.wrong("quantifier does not follow a repeatable item");
+    // JavaScript does not repeat what matched nothing, and PCRE does, once.
+    if (item.mayBeEmpty && least < most) this.refuse("a repeated part that may be empty", at);
+    // JavaScript forgets the groups of the round before.
+    if (most > 1 && item.groups.some((group) => !group.sure)) {
+      this.refuse("a repeated part with a group that not each round sets", at);
+    }
+    const times = written.startsWith("{") ? `{${least}${least === most ? "" : `,${most === Infinity ? "" : most}`}}` : written;
+    return part(
+      item.text + times + lazy,
+      item.mayBeEmpty || least === 0,
+      least > 0 ? item.groups : item.groups.map((group) => ({ ...group, sure: false })),
+    );
+  }
+
+  item() {
+    const at = this.at;
+    if (this.take("(")) return this.group(at);
+    if (this.take("[")) return part(this.characterClass(at));
+    if (this.take("\\")) return this.escape(at);
+    if (this.take(".")) return part(this.options.s ? "[^]" : "[^\\n]");
+    if (this.take("^")) return this.fixed(this.options.m ? "(?:^|(?<=\\n)(?=[^]))" : "^");
+    if (this.take("$")) return this.fixed(this.options.m ? "(?=\\n|$)" : "(?=\\n?$)");
+    if (this.takeMatch(/[*+?]/y)) this.wrong("quantifier does not follow a repeatable item");
+    return part(literal(this.next()));
+  }
+
+  /** What matches a place and no character, which is not repeated. */
+  fixed(text) {
+    return { ...part(text, true), fixed: true };
+  }
+
+  group(at) {
+    if (this.peek("*")) this.refuse("a pattern with a verb", at);
+    if (!this.take("?")) return this.capture(at);
+    if (this.take("#")) {
+      const end = this.source.indexOf(")", this.at);
+      if (end < 0) this.wrong("missing ) after (?# comment", this.source.length);
+      this.at = end + 1;
+      return part("", true);
+    }
+    const name = this.takeMatch(/P?<([\p{L}\p{Nd}_]+)>|'([\p{L}\p{Nd}_]+)'/uy);
+    if (name) {
+      if (/^\p{Nd}/u.test(name[1] ?? name[2])) {
+        this.wrong("subpattern name must start with a non-digit", at + name[0].search(/\p{Nd}/u) + 3);
+      }
+      return this.capture(at, name[1] ?? name[2]);
+    }
+    for (const start of [":", "=", "!", "<=", "<!"]) {
+      if (!this.take(start)) continue;
+      const inside = this.inside(`(?${start}`);
+      if (start === ":") return inside;
+      if (start.startsWith("<") && inside.groups.length > 0) this.refuse("a group in a look behind", at);
+      const groups = start.endsWith("!") ? inside.groups.map((group) => ({ ...group, sure: false })) : inside.groups;
+      return { ...part(inside.text, true, groups), fixed: true, look: true };
+    }
+    const options = this.takeMatch(/([imsx]*)(?:-([imsx]*))?([:)])/y);
+    if (!options) return this.refuse("this kind of group", at);
+    const [, on, off = "", end] = options;
+    // Only for the whole pattern: older browsers know no other.
+    if ((on.includes("i") && !(at === 0 && end === ")")) || (off.includes("i") && this.ignoreCase)) {
+      this.refuse("ignoring case in a part of a pattern", at);
+    }
+    const outer = this.options;
+    const has = (letter) => (outer[letter] || on.includes(letter)) && !off.includes(letter);
+    this.options = { m: has("m"), s: has("s"), x: has("x") };
+    // Without a `:`, for the rest of the group around it, which takes them back.
+    if (end === ")") return part("", true);
+    const inside = this.inside("(?:");
+    this.options = outer;
+    return inside;
+  }
+
+  capture(at, name) {
+    const number = ++this.groups;
+    if (name !== undefined) {
+      if (this.names.some(([other]) => other === name)) this.wrong("two named subpatterns have the same name (PCRE2_DUPNAMES not set)");
+      this.names.push([name, number]);
+    }
+    const inside = this.inside("(");
+    return part(inside.text, inside.mayBeEmpty, [...inside.groups, { number, sure: true }]);
+  }
+
+  inside(start) {
+    const inner = this.alternatives();
+    if (!this.take(")")) this.wrong("missing closing parenthesis");
+    return part(`${start}${inner.text})`, inner.mayBeEmpty, inner.groups);
+  }
+
+  escape(at) {
+    if (this.at >= this.source.length) this.wrong("\\ at end of pattern");
+    if (this.take("Q")) {
+      const end = this.source.indexOf("\\E", this.at);
+      const text = this.source.slice(this.at, end < 0 ? undefined : end);
+      this.at = end < 0 ? this.source.length : end + 2;
+      // A quantifier after it is for its last character.
+      const all = Array.from(text, (each) => literal(/** @type {number} */ (each.codePointAt(0))));
+      if (all.length > 1 && /^[*+?{]/.test(this.source.slice(this.at))) this.refuse("a quantifier after \\E", at);
+      return part(all.join(""), all.length === 0);
+    }
+    if (this.take("E")) return part("", true);
+    const word = `[${this.ascii ? "\\w" : wordSet}]`;
+    if (this.take("b")) return this.fixed(this.ascii ? "\\b" : `(?:(?<=${word})(?!${word})|(?<!${word})(?=${word}))`);
+    if (this.take("B")) return this.fixed(this.ascii ? "\\B" : `(?:(?<=${word})(?=${word})|(?<!${word})(?!${word}))`);
+    if (this.take("A")) return this.fixed("^");
+    if (this.take("z")) return this.fixed("$");
+    if (this.take("Z")) return this.fixed("(?=\\n?$)");
+    if (this.take("N") && !this.peek("{")) return part("[^\\n]");
+    if (this.take("R")) return part(`(?:\\r\\n|(?!\\r\\n)[${lineSet}])`);
+    if (this.take("H")) return part(`[^${blankSet}]`);
+    if (this.take("V")) return part(`[^${lineSet}]`);
+    const number = this.takeMatch(/([1-9])(?!\d)|g\{?([1-9])(?!\d)\}?/y);
+    if (number) return this.reference(Number(number[1] ?? number[2]), at);
+    const name = this.takeMatch(/k(?:<(\w+)>|'(\w+)'|\{(\w+)\})/y);
+    if (name) {
+      const wanted = name[1] ?? name[2] ?? name[3];
+      const found = this.names.find(([each]) => each === wanted);
+      return found ? this.reference(found[1], at) : this.refuse("a group named before it is written", at);
+    }
+    const set = this.escapedSet(at);
+    if (set !== undefined) return part(`[${set}]`);
+    return part(literal(this.escapedCharacter(at, false)));
+  }
+
+  /** PCRE matches no group that is unset, and JavaScript matches "". */
+  reference(number, at) {
+    if (!this.sure.has(number)) this.refuse("a reference to a group that may be unset", at);
+    return part(`(?:\\${number})`, true);
+  }
+
+  /** A set of characters by its letter or its property, as it is between `[` and `]`. */
+  escapedSet(at) {
+    const letter = this.source[this.at];
+    const known = sets.get(letter);
+    if (known !== undefined) {
+      this.at++;
+      return known;
+    }
+    if (letter !== "p" && letter !== "P") return undefined;
+    const property = this.takeMatch(/[pP](?:\{(\^?)([\w& ]+)\}|([A-Z]))/y);
+    if (!property) return this.wrong("malformed \\P or \\p sequence", at);
+    const [, not, named, one] = property;
+    const category = named ?? one;
+    if (!categories.test(category)) this.refuse(`\\p{${category}}`, at);
+    return `\\${(letter === "P") !== (not === "^") ? "P" : "p"}{${category}}`;
+  }
+
+  /** The code point of a character after `\`. @returns {number} */
+  escapedCharacter(at, inClass) {
+    const hex = this.takeMatch(/x(?:\{\s*([0-9A-Fa-f]+)\s*\}|([0-9A-Fa-f]{2}))/y);
+    if (hex) {
+      const code = parseInt(hex[1] ?? hex[2], 16);
+      if (code > 0x10ffff) this.wrong("character code point value in \\x{} or \\o{} is too large", this.at - 1);
+      return code;
+    }
+    const code = this.next();
+    const character = String.fromCodePoint(code);
+    const control = controls.get(character) ?? (inClass && character === "b" ? 8 : undefined);
+    if (control !== undefined) return control;
+    if (character === "0" && !/^[0-7]/.test(this.source.slice(this.at))) return 0;
+    if (/^[ijmqyFIJMOTY]$/.test(character)) this.wrong("unrecognized character follows \\");
+    if (/^[A-Za-z0-9]$/.test(character)) this.refuse(`\\${character}`, at);
+    return code;
+  }
+
+  characterClass(at) {
+    const start = this.take("^") ? "[^" : "[";
+    let items = "";
+    let first = true;
+    for (;;) {
+      if (this.at >= this.source.length) this.wrong("missing terminating ] for character class");
+      if (!first && this.take("]")) return `${start}${items}]`;
+      first = false;
+      const low = this.classItem();
+      // `-` is itself before the end.
+      if (!this.peek("-") || this.peek("-]") || this.at + 1 >= this.source.length) {
+        items += typeof low === "number" ? literal(low) : low;
+        continue;
+      }
+      this.at++;
+      const high = this.classItem();
+      if (typeof low !== "number" || typeof high !== "number") this.wrong("invalid range in character class");
+      if (low > high) this.wrong("range out of order in character class");
+      items += `${literal(low)}-${literal(high)}`;
+    }
+  }
+
+  /** A code point, or a set. @returns {number | string} */
+  classItem() {
+    const at = this.at;
+    if (this.peek("[:") || this.peek("[.") || this.peek("[=")) {
+      const named = this.takeMatch(/\[:(\^?)(\w+):\]/y);
+      if (named) {
+        const set = namedSets.get(named[2]);
+        if (named[1] || set === undefined) this.refuse(named[0], at);
+        return set;
+      }
+    }
+    if (!this.take("\\")) return this.next();
+    if (this.peek("Q") || this.peek("E")) this.refuse("\\Q in a character class", at);
+    if (this.at >= this.source.length) this.wrong("\\ at end of pattern");
+    return this.escapedSet(at) ?? this.escapedCharacter(at, true);
+  }
+}
+
+/** @type {Map<string, {re: RegExp, names: [string, number][]}>} */
+const patterns = new Map();
+
+/**
+ * A pattern made for a text that is all ASCII or not: the first needs less of
+ * older browsers, and is faster. Throws a Mistake.
+ * @param {string} source @param {boolean} ascii
+ */
+function compiled(source, ascii) {
+  const key = (ascii ? "a" : "u") + source;
+  let found = patterns.get(key);
+  if (found === undefined) {
+    const reader = new PatternReader(source, ascii);
+    found = { re: reader.read(), names: reader.names };
+    patterns.set(key, found);
+  }
+  return found;
+}
+
+/** The Mistake in a pattern, or undefined. @param {string} source @param {boolean} ascii */
+function mistakeIn(source, ascii = true) {
+  try {
+    compiled(source, ascii);
+    return undefined;
+  } catch (caught) {
+    if (caught instanceof Mistake) return caught;
+    throw caught;
+  }
+}
+
+const regexOf = (source) => new Tagged("Regex.Regex", [source]);
+
+/** Whether `at` is between the halves of a character, where V8 finds empty matches. */
+const isInside = (text, at) => /^[\ud800-\udbff][\udc00-\udfff]$/.test(text.slice(Math.max(at - 1, 0), at + 1));
+
+/** Each match of a Regex in `subject`, from left to right; after an empty one, a character on. */
+function* matchesOf(regex, subject) {
+  const source = textOf(regex.fields[0]);
+  if (mistakeIn(source)) return;
+  const ascii = /^[\0-\x7f]*$/.test(subject);
+  // An older browser may lack what only other texts need.
+  const mistake = mistakeIn(source, ascii);
+  if (mistake) fail(`regex \`${source}\`: ${mistake.message}`);
+  const pattern = compiled(source, ascii);
+  let from = 0;
+  let characters = 0;
+  let counted = 0;
+  while (from <= subject.length) {
+    // Set each time: a block may use the same pattern.
+    pattern.re.lastIndex = from;
+    const found = pattern.re.exec(subject);
+    if (!found) return;
+    const start = found.index;
+    if (isInside(subject, start)) {
+      from = start + 1;
+      continue;
+    }
+    const end = start + found[0].length;
+    yield {
+      found,
+      start,
+      end,
+      /** It as a `Match`: a group that took no part is not in its captures. */
+      value() {
+        let captures = emptyMap;
+        found.forEach((text, number) => {
+          if (text !== undefined) captures = map_put(captures, number, text);
+        });
+        for (const [name, number] of pattern.names) {
+          if (found[number] !== undefined) captures = map_put(captures, atom(name), found[number]);
+        }
+        characters += string_count(subject.slice(counted, start));
+        counted = start;
+        return new Tagged("Regex.Match", [captures, characters]);
+      },
+    };
+    from = end > start ? end : end + (/** @type {number} */ (subject.codePointAt(end)) > 0xffff ? 2 : 1);
+  }
+}
+
+// intrinsic regex.quote/1
+export const regex_quote = (string) => textOf(string).replace(/[^\w\x80-\uffff]/g, "\\$&");
+
+// intrinsic regex.compile/1
+export function regex_compile(source) {
+  const mistake = mistakeIn(textOf(source));
+  if (!mistake) return new Tagged("Ok", [regexOf(source)]);
+  const position = string_count(source.slice(0, mistake.at));
+  return new Tagged("Error", [new Tagged("Regex.RegexError", [source, position, mistake.message])]);
+}
+
+// intrinsic regex.tag/2
+/** What is written between the values is the pattern's, and they only text. */
+export function regex_tag(written, values) {
+  const between = elementsOf(values);
+  const source = elementsOf(written)
+    .map((text, at) => text + (at < between.length ? regex_quote(show(between[at])) : ""))
+    .join("");
+  const mistake = mistakeIn(source);
+  return mistake ? fail(`invalid regex \`${source}\`: ${mistake.message}`) : regexOf(source);
+}
+
+// intrinsic regex.validate/1
+/** None, or the byte where it is wrong and why. */
+export function regex_validate(source) {
+  const mistake = mistakeIn(textOf(source));
+  return mistake ? just([bytesOf(source.slice(0, mistake.at)).length, mistake.message]) : atom("None");
+}
+
+// intrinsic regex.matches/2
+export function regex_matches(subject, regex) {
+  for (const match of matchesOf(regex, textOf(subject))) return just(match.value());
+  return atom("None");
+}
+
+// intrinsic regex.matches?/2
+export const regex_matches_ = (subject, regex) => !matchesOf(regex, textOf(subject)).next().done;
+
+// intrinsic regex.scan/2
+export const regex_scan = (subject, regex) =>
+  listOf(Array.from(matchesOf(regex, textOf(subject)), (match) => match.value()));
+
+// intrinsic regex.replace/3
+export const regex_replace_3 = (subject, regex, by) => regex_replace_4(subject, regex, by, 0);
+
+// intrinsic regex.replace/4
+/** At most `limit` of them if that is above zero, by a text or what a block gives. */
+export function regex_replace_4(subject, regex, by, limit) {
+  const text = textOf(subject);
+  let out = "";
+  let copied = 0;
+  let count = 0;
+  for (const match of matchesOf(regex, text)) {
+    out += text.slice(copied, match.start) + (typeof by === "string" ? by : show(apply(by, match.value())));
+    copied = match.end;
+    if (++count === Number(limit)) break;
+  }
+  return out + text.slice(copied);
+}
+
+/**
+ * The fields between the matches, with the groups of each match after the field
+ * before it; at most `most` if that is above zero.
+ */
+function splitBy(regex, subject, most, trim) {
+  const fields = [];
+  const keep = (field) => {
+    if (field !== "" || !trim) fields.push(field);
+  };
+  let from = 0;
+  for (const { found, start, end } of matchesOf(regex, subject)) {
+    if (most > 0 && fields.length >= most - 1) break;
+    // An empty match next to the last one, or at the end, separates nothing.
+    if (start === end && (start === from || start === subject.length)) continue;
+    keep(subject.slice(from, start));
+    for (const group of found.slice(1)) if (group !== undefined) keep(group);
+    from = end;
+  }
+  keep(subject.slice(from));
+  return listOf(fields);
+}
+
+// intrinsic regex.split/3
+export const regex_split = (subject, separator, limit) => string_split_4(subject, separator, limit, false);
 
 // ── Time ────────────────────────────────────────────────────────────────────
 

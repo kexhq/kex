@@ -17,6 +17,10 @@ namespace kex::backend {
 // The files a backend writes: a name and its text.
 using Files = std::vector<std::pair<std::string, std::string>>;
 
+// What the native runtime starts with in a program that has regular expressions:
+// it is compiled and linked with PCRE2 then.
+inline constexpr const char* kUsesPcre2 = "#define KEX_USES_PCRE2\n";
+
 class Backend {
 public:
     Backend() = default;

@@ -2,6 +2,9 @@
 //
 //   clang -O2 -std=c++20 -fno-exceptions -Wno-override-module fact.ll kex_runtime.cxx $(pkg-config --cflags --libs gmp) -o fact
 //
+// A program with regular expressions needs PCRE2 too: the compiler then writes
+// `KEX_USES_PCRE2` before all this, and `libpcre2-8` belongs beside `gmp` above.
+//
 // A Kex value is 64 bits. An odd one is an Integer of 63 bits, kept as twice
 // itself and one. An even one points to an Object:
 //   an Integer beyond 63 bits      its digits, by GMP; never one that fits
@@ -42,6 +45,11 @@
 #include <sys/stat.h>
 #include <time.h>
 #include <unistd.h>
+
+#ifdef KEX_USES_PCRE2
+#define PCRE2_CODE_UNIT_WIDTH 8
+#include <pcre2.h>
+#endif
 
 // Not declared by every system's headers.
 extern "C" char** environ;
@@ -2597,6 +2605,21 @@ extern "C" auto kex_range_member(Value range, Value value) -> Value {
 // ── Lists ───────────────────────────────────────────────────────────────────
 
 // Room for one, after the constructor's name.
+static auto taggedOf(Value tag, Value a) -> Value {
+    const auto made = kex_tagged(2);
+    partsOf(made)[0] = tag;
+    partsOf(made)[1] = a;
+    return made;
+}
+
+static auto taggedOf(Value tag, Value a, Value b) -> Value {
+    const auto made = kex_tagged(3);
+    partsOf(made)[0] = tag;
+    partsOf(made)[1] = a;
+    partsOf(made)[2] = b;
+    return made;
+}
+
 static auto justOf(Value value) -> Value {
     const auto just = kex_tagged(2);
     const auto parts = partsOf(just);
@@ -3487,11 +3510,21 @@ extern "C" auto kex_string_find(Value string, Value part) -> Value {
     return at < 0 ? known.none : justOf(small(charactersIn({text.bytes, at})));
 }
 
+#ifdef KEX_USES_PCRE2
+static auto isRegex(Value value) -> bool;
+static auto splitBy(Value regex, Text subject, int64_t most, bool trim) -> Value;
+#endif
+
 // intrinsic string.split/4
 // At most `limit` fields if that is above zero, without the empty ones for `trim`.
 extern "C" auto kex_string_split_4(Value string, Value separator, Value limit, Value trim)
     -> Value {
     auto left = textOf(string);
+#ifdef KEX_USES_PCRE2
+    if (isRegex(separator)) {
+        return splitBy(separator, left, howMany(limit), trim == known.yes);
+    }
+#endif
     const auto between = textOf(separator);
     const auto asked = howMany(limit);
     const auto most = asked > 0 ? asked : INT64_MAX;
@@ -4407,22 +4440,315 @@ extern "C" auto kex_time_localOffset(Value seconds) -> Value {
     return small(localtime_r(&instant, &local) ? local.tm_gmtoff : 0);
 }
 
+// ── Regular expressions ─────────────────────────────────────────────────────
+//
+// By PCRE2, which the interpreter uses too and Erlang's `re` is built on.
+
+// Each character that is not a letter, a digit or `_` with `\` before it: a
+// `\Q...\E` around `text` would end at an `\E` in it.
+static auto addEscaped(Writer& out, Text text) -> void {
+    for (int64_t i = 0; i < text.count; i++) {
+        const auto c = text.bytes[i];
+        const bool plain = (c & 0x80) != 0 || c == '_' || (c >= '0' && c <= '9') ||
+                           (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z');
+        if (!plain) {
+            out.add({"\\", 1});
+        }
+        out.add({text.bytes + i, 1});
+    }
+}
+
+// intrinsic regex.quote/1
+extern "C" auto kex_regex_quote(Value string) -> Value {
+    const auto text = textOf(string);
+    Writer out(Kind::String, text.count * 2);
+    addEscaped(out, text);
+    return out.value();
+}
+
+#ifdef KEX_USES_PCRE2
+
+static auto isRegex(Value value) -> bool {
+    static constexpr auto tag = text("Regex.Regex");
+    return isKind(value, Kind::Tagged, 2) && isKind(partsOf(value)[0], Kind::Atom) &&
+           sameText(textOf(partsOf(value)[0]), tag);
+}
+
+static auto regexOf(Value source) -> Value {
+    return taggedOf(atomNamed("Regex.Regex"), source);
+}
+
+// A pattern and what PCRE2 made of it, kept for the next use: a program has few.
+struct Pattern {
+    Value source;
+    pcre2_code* code;
+    Pattern* next;
+};
+static Pattern* patterns = nullptr;
+
+// Why a pattern is none, and at which byte of it.
+struct Mistake {
+    Value message;
+    int64_t at;
+};
+
+static auto compiled(Value source, Mistake& mistake) -> pcre2_code* {
+    const auto written = textOf(source);
+    for (const auto* each = patterns; each; each = each->next) {
+        if (sameText(textOf(each->source), written)) {
+            return each->code;
+        }
+    }
+    int error = 0;
+    PCRE2_SIZE at = 0;
+    auto* code = pcre2_compile(
+        reinterpret_cast<PCRE2_SPTR>(written.bytes), static_cast<size_t>(written.count),
+        PCRE2_UTF | PCRE2_UCP, &error, &at, nullptr);
+    if (!code) {
+        char message[256] = "";
+        pcre2_get_error_message(error, reinterpret_cast<PCRE2_UCHAR*>(message), sizeof message);
+        mistake = {stringOf(text(message)), static_cast<int64_t>(at)};
+        return nullptr;
+    }
+    auto* kept = static_cast<Pattern*>(malloc(sizeof(Pattern)));
+    if (!kept) {
+        outOfMemory();
+    }
+    *kept = {source, code, patterns};
+    patterns = kept;
+    return code;
+}
+
+// The matches of a Regex in `subject`, from left to right.
+class Matches {
+public:
+    Matches(Value regex, Text subject) : m_subject(subject) {
+        Mistake mistake{};
+        m_code = compiled(partsOf(regex)[1], mistake);
+        m_data = m_code ? pcre2_match_data_create_from_pattern(m_code, nullptr) : nullptr;
+    }
+    Matches(const Matches&) = delete;
+    auto operator=(const Matches&) -> Matches& = delete;
+    ~Matches() {
+        pcre2_match_data_free(m_data);
+    }
+
+    // Goes to the next one, if there is one. After an empty one, a character on.
+    auto next() -> bool {
+        if (!m_data || m_next > m_subject.count) {
+            return false;
+        }
+        m_groups = pcre2_match(
+            m_code, reinterpret_cast<PCRE2_SPTR>(m_subject.bytes),
+            static_cast<size_t>(m_subject.count), static_cast<size_t>(m_next), 0, m_data, nullptr);
+        if (m_groups == PCRE2_ERROR_NOMATCH) {
+            return false;
+        }
+        if (m_groups < 0) {
+            // Not "no match": a check that rejects what it finds would let it pass.
+            fail("regex match gave up: the pattern backtracks too much on this input");
+        }
+        m_next = end();
+        if (isEmpty()) {
+            m_next += m_next < m_subject.count ? bytesOf(after(m_subject, m_next), 1) : 1;
+        }
+        return true;
+    }
+
+    auto start() const -> int64_t {
+        return static_cast<int64_t>(offsets()[0]);
+    }
+    auto end() const -> int64_t {
+        return static_cast<int64_t>(offsets()[1]);
+    }
+    auto isEmpty() const -> bool {
+        return start() == end();
+    }
+    // Those it has, the whole match included, though some may be unset.
+    auto groups() const -> int {
+        return m_groups;
+    }
+    auto isSet(int group) const -> bool {
+        return group < m_groups && offsets()[2 * group] != PCRE2_UNSET;
+    }
+    auto group(int group) const -> Text {
+        const auto* at = offsets() + 2 * group;
+        return {m_subject.bytes + at[0], static_cast<int64_t>(at[1] - at[0])};
+    }
+
+    // It as a `Match`: a group that took no part is not in its captures.
+    auto value() -> Value {
+        auto captures = known.emptyMap;
+        for (int i = 0; i < m_groups; i++) {
+            if (isSet(i)) {
+                captures = kex_map_put(captures, small(i), stringOf(group(i)));
+            }
+        }
+        uint32_t names = 0;
+        uint32_t size = 0;
+        PCRE2_SPTR table = nullptr;
+        pcre2_pattern_info(m_code, PCRE2_INFO_NAMECOUNT, &names);
+        pcre2_pattern_info(m_code, PCRE2_INFO_NAMEENTRYSIZE, &size);
+        pcre2_pattern_info(m_code, PCRE2_INFO_NAMETABLE, &table);
+        for (uint32_t i = 0; i < names; i++) {
+            // The group's number in two bytes, then its name.
+            const auto* entry = table + i * size;
+            const int number = entry[0] * 256 + entry[1];
+            if (isSet(number)) {
+                captures = kex_map_put(
+                    captures, atomNamed(reinterpret_cast<const char*>(entry + 2)),
+                    stringOf(group(number)));
+            }
+        }
+        m_characters += charactersIn({m_subject.bytes + m_counted, start() - m_counted});
+        m_counted = start();
+        return taggedOf(atomNamed("Regex.Match"), captures, small(m_characters));
+    }
+
+private:
+    auto offsets() const -> const PCRE2_SIZE* {
+        return pcre2_get_ovector_pointer(m_data);
+    }
+
+    Text m_subject;
+    pcre2_code* m_code;
+    pcre2_match_data* m_data;
+    int m_groups = 0;
+    int64_t m_next = 0;
+    // So many characters in the bytes before `m_counted`.
+    int64_t m_characters = 0;
+    int64_t m_counted = 0;
+};
+
+// intrinsic regex.compile/1
+extern "C" auto kex_regex_compile(Value source) -> Value {
+    Mistake mistake{};
+    if (compiled(source, mistake)) {
+        return taggedOf(known.ok, regexOf(source));
+    }
+    const auto error = kex_tagged(4);
+    const auto parts = partsOf(error);
+    parts[0] = atomNamed("Regex.RegexError");
+    parts[1] = source;
+    parts[2] = small(charactersIn({textOf(source).bytes, mistake.at}));
+    parts[3] = mistake.message;
+    return taggedOf(known.error, error);
+}
+
+// intrinsic regex.tag/2
+// What is written between the values is the pattern's, and they only text.
+extern "C" auto kex_regex_tag(Value written, Value values) -> Value {
+    Writer out(Kind::String, 64);
+    for (; isKind(written, Kind::Cell); written = partsOf(written)[1]) {
+        out.add(textOf(partsOf(written)[0]));
+        if (isKind(values, Kind::Cell)) {
+            addEscaped(out, textOf(kex_prelude_showValue(partsOf(values)[0])));
+            values = partsOf(values)[1];
+        }
+    }
+    const auto source = out.value();
+    Mistake mistake{};
+    if (!compiled(source, mistake)) {
+        failWith(text("invalid regex `"), textOf(source), text("`: "), textOf(mistake.message));
+    }
+    return regexOf(source);
+}
+
+// intrinsic regex.validate/1
+// None, or the byte where it is wrong and why.
+extern "C" auto kex_regex_validate(Value source) -> Value {
+    Mistake mistake{};
+    if (compiled(source, mistake)) {
+        return known.none;
+    }
+    const auto found = kex_tuple(2);
+    partsOf(found)[0] = small(mistake.at);
+    partsOf(found)[1] = mistake.message;
+    return justOf(found);
+}
+
+// intrinsic regex.matches/2
+extern "C" auto kex_regex_matches(Value subject, Value regex) -> Value {
+    Matches matches(regex, textOf(subject));
+    return matches.next() ? justOf(matches.value()) : known.none;
+}
+
+// intrinsic regex.matches?/2
+extern "C" auto kex_regex_matches_(Value subject, Value regex) -> Value {
+    return Matches(regex, textOf(subject)).next() ? known.yes : known.no;
+}
+
+// intrinsic regex.scan/2
+extern "C" auto kex_regex_scan(Value subject, Value regex) -> Value {
+    Matches matches(regex, textOf(subject));
+    ListWriter found;
+    while (matches.next()) {
+        found.add(matches.value());
+    }
+    return found.before(known.nil);
+}
+
+// intrinsic regex.replace/4
+// At most `limit` of them if that is above zero, by a text or what a block gives.
+extern "C" auto kex_regex_replace_4(Value subject, Value regex, Value by, Value limit) -> Value {
+    const auto string = textOf(subject);
+    const auto asked = howMany(limit);
+    Matches matches(regex, string);
+    Writer out(Kind::String, string.count);
+    int64_t copied = 0;
+    for (int64_t count = 0; (asked <= 0 || count < asked) && matches.next(); count++) {
+        out.add({string.bytes + copied, matches.start() - copied});
+        const bool isText = isKind(by, Kind::String);
+        out.add(textOf(isText ? by : kex_prelude_showValue(kex_apply1(by, matches.value()))));
+        copied = matches.end();
+    }
+    out.add(after(string, copied));
+    return out.value();
+}
+
+// intrinsic regex.replace/3
+extern "C" auto kex_regex_replace_3(Value subject, Value regex, Value by) -> Value {
+    return kex_regex_replace_4(subject, regex, by, small(0));
+}
+
+// The fields between the matches, with the groups of each match after the field
+// before it; at most `most` if that is above zero.
+static auto splitBy(Value regex, Text subject, int64_t most, bool trim) -> Value {
+    Matches matches(regex, subject);
+    ListWriter fields;
+    int64_t count = 0;
+    const auto keep = [&](Text field) {
+        if (!trim || field.count > 0) {
+            fields.add(stringOf(field));
+            count++;
+        }
+    };
+    int64_t from = 0;
+    while (matches.next() && (most <= 0 || count < most - 1)) {
+        // An empty match next to the last one, or at the end, separates nothing.
+        if (matches.isEmpty() && (matches.start() == from || matches.start() == subject.count)) {
+            continue;
+        }
+        keep({subject.bytes + from, matches.start() - from});
+        for (int i = 1; i < matches.groups(); i++) {
+            if (matches.isSet(i)) {
+                keep(matches.group(i));
+            }
+        }
+        from = matches.end();
+    }
+    keep(after(subject, from));
+    return fields.before(known.nil);
+}
+
+// intrinsic regex.split/3
+extern "C" auto kex_regex_split(Value subject, Value separator, Value limit) -> Value {
+    return kex_string_split_4(subject, separator, limit, known.no);
+}
+
+#endif
+
 // ── Files ───────────────────────────────────────────────────────────────────
-
-static auto taggedOf(Value tag, Value a) -> Value {
-    const auto made = kex_tagged(2);
-    partsOf(made)[0] = tag;
-    partsOf(made)[1] = a;
-    return made;
-}
-
-static auto taggedOf(Value tag, Value a, Value b) -> Value {
-    const auto made = kex_tagged(3);
-    partsOf(made)[0] = tag;
-    partsOf(made)[1] = a;
-    partsOf(made)[2] = b;
-    return made;
-}
 
 // Why the system refused something, as a FileErrorReason.
 static auto reasonOf(int code) -> Value {
