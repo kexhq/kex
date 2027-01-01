@@ -41,6 +41,32 @@ end
 
 let add(sum: Integer, byte: Byte) -> Integer = sum + byte
 
+# The integer some bytes write, which is one call on the BEAM, ...
+let bigEndian(data: Binary) -> Integer = data.bytes.reduce(0) { |n, byte| n * 256 + byte }
+
+let turned(data: Binary) -> Integer do
+  data.bytes.reduce(0) do |n, byte|
+    let shifted = 256 * n
+    byte + shifted
+  end
+end
+
+# ... and folds that are close to it and are not it.
+let fromOne(data: Binary) -> Integer = data.bytes.reduce(1) { |n, byte| n * 256 + byte }
+
+let otherBase(data: Binary) -> Integer = data.bytes.reduce(0) { |n, byte| n * 255 + byte }
+
+let swapped(data: Binary) -> Integer = data.bytes.reduce(0) { |n, byte| byte * 256 + n }
+
+let twice(data: Binary) -> Integer = data.bytes.reduce(0) { |n, byte| n * 256 + n }
+
+let stopsAtZero(data: Binary) -> Integer do
+  data.bytes.reduce(0) do |n, byte|
+    let share = 100 / byte
+    n * 256 + byte
+  end
+end
+
 main do
   let data = Binary.fromBytes([3, 1, 4, 0, 1, 5, 9, 2, 6, 0, 5])
   IO.printLine(adler(data))
@@ -67,4 +93,8 @@ main do
   # Every byte is a byte, and not text.
   IO.printLine(Binary.fromBytes([0, 127, 128, 255]).bytes.map { |byte| byte + 1 })
   IO.printLine(Binary.fromHex("ffffffff").try.integerAt(0, 4))
+  let word = Binary.fromBytes([1, 2, 3])
+  IO.printLine([bigEndian(word), turned(word), bigEndian(Binary.empty)])
+  IO.printLine([fromOne(word), otherBase(word), swapped(word), twice(word), stopsAtZero(word)])
+  IO.printLine([bigEndian(word.slice(1, 2)), bigEndian(word.slice(5, 2))])
 end
