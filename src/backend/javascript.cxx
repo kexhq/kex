@@ -99,6 +99,7 @@ private:
         Into into;
         std::string enter;
         std::string loop;
+        bool repeats = false;
     };
 
     // What the runtime is told of the program's values, to write them out.
@@ -139,17 +140,81 @@ private:
         return out + "$" + std::to_string(m_count++);
     }
 
+    // Nothing reaches what follows a line that leaves, so it is not written.
     auto line(const std::string& text) -> void {
-        m_out += std::string(m_depth * 2, ' ') + text + "\n";
+        if (!m_left) {
+            m_out += std::string(m_depth * 2, ' ') + text + "\n";
+        }
     }
 
-    // Everything `emit` writes, in braces after `head`.
-    auto block(const std::string& head, const std::function<void()>& emit) -> void {
-        line(head + (head.empty() ? "{" : " {"));
+    // A line that what follows it is not reached from.
+    auto leave(const std::string& text) -> void {
+        line(text);
+        m_left = true;
+    }
+
+    // Goes on after the block or the loop called `label`.
+    auto leaveBlock(const std::string& label) -> void {
+        if (!m_left) {
+            m_broken.insert(label);
+        }
+        leave("break " + label + ";");
+    }
+
+    // What `emit` writes, one step further in, and whether its end is left.
+    struct Inner {
+        std::string text;
+        bool isLeft;
+    };
+    auto inner(const std::function<void()>& emit) -> Inner {
+        std::string outer;
+        std::swap(outer, m_out);
         m_depth++;
         emit();
         m_depth--;
+        std::swap(outer, m_out);
+        return {std::move(outer), std::exchange(m_left, false)};
+    }
+
+    // Everything `emit` writes, in braces after `head`; whether its end is left.
+    auto block(const std::string& head, const std::function<void()>& emit) -> bool {
+        if (m_left) {
+            return true;
+        }
+        const auto written = inner(emit);
+        line(head + " {");
+        m_out += written.text;
         line("}");
+        return written.isLeft;
+    }
+
+    // The same after `label`, where something in it goes on after it. Without
+    // that it needs no braces: no two names are the same.
+    auto labelled(const std::string& label, const std::function<void()>& emit) -> void {
+        if (m_left) {
+            return;
+        }
+        const auto written = inner(emit);
+        const bool isBroken = m_broken.contains(label);
+        if (isBroken) {
+            line(label + ": {");
+            m_out += written.text;
+            line("}");
+        } else {
+            m_out += shifted(written.text, -1);
+        }
+        m_left = written.isLeft && !isBroken;
+    }
+
+    // Each line one step further in, or out.
+    static auto shifted(const std::string& text, int by) -> std::string {
+        std::string out;
+        for (std::size_t at = 0; at < text.size();) {
+            const auto end = text.find('\n', at) + 1;
+            out += by > 0 ? "  " + text.substr(at, end - at) : text.substr(at + 2, end - at - 2);
+            at = end;
+        }
+        return out;
     }
 
     auto emitFunction(const ir::FunDef& function) -> void {
@@ -165,20 +230,27 @@ private:
         // The body comes first: it says whether the function calls itself last.
         std::string before;
         std::swap(before, m_out);
-        m_depth = 2;
-        // Constants of one round, so that a block keeps the values of its own.
-        for (int i = 0; i < function.arity; i++) {
-            line("const " + subjects[i] + " = " + params[i] + ";");
-        }
+        m_depth = 1;
+        m_left = false;
         choose(subjects, clausesOf(function), {Into::Return, {}});
+        m_left = false;
         std::string body;
         std::swap(body, m_out);
         std::swap(before, m_out);
         m_depth = 0;
         m_out += "\n// " + m_self + "\n";
-        m_out += "function " + m_functions.at(m_self) + "(" + joined(params) + ") {\n";
-        m_out += m_loops ? "  self: for (;;) {\n" : "  {\n";
-        m_out += body + "  }\n}\n";
+        m_out += "function " + m_functions.at(m_self) + "(" + joined(m_loops ? params : subjects) +
+                 ") {\n";
+        if (m_loops) {
+            m_out += "  self: for (;;) {\n";
+            // Constants of one round, so that a block keeps the values of its own.
+            for (int i = 0; i < function.arity; i++) {
+                m_out += "    const " + subjects[i] + " = " + params[i] + ";\n";
+            }
+            m_out += shifted(body, 1) + "  }\n}\n";
+        } else {
+            m_out += body + "}\n";
+        }
         m_self.clear();
     }
 
@@ -197,7 +269,7 @@ private:
         const Into& into,
         const std::string& otherwise = "kex.noClause();") -> void {
         const auto done = "chosen$" + std::to_string(m_count++);
-        block(into.kind == Into::Return ? "" : done + ":", [&] {
+        labelled(done, [&] {
             for (const auto& clause : clauses) {
                 const Names<std::string>::Scope scope(m_names);
                 std::vector<std::string> tests;
@@ -209,11 +281,13 @@ private:
                     condition += (condition.empty() ? "" : " && ") + test;
                 }
                 const bool guarded = *clause.guard && **clause.guard;
+                if (tests.empty() && !guarded) {
+                    emit(*clause.body, into);
+                    return;
+                }
                 const auto body = [&] {
                     emit(*clause.body, into);
-                    if (into.kind != Into::Return) {
-                        line("break " + done + ";");
-                    }
+                    leaveBlock(done);
                 };
                 const auto taken = [&] {
                     if (guarded) {
@@ -222,13 +296,13 @@ private:
                         body();
                     }
                 };
-                if (tests.empty() && !guarded) {
-                    body();
-                    return;
+                if (tests.empty()) {
+                    taken();
+                } else {
+                    block("if (" + condition + ")", taken);
                 }
-                block(tests.empty() ? "" : "if (" + condition + ")", taken);
             }
-            line(otherwise);
+            leave(otherwise);
         });
     }
 
@@ -365,12 +439,28 @@ private:
 
     // Declares `name` with the value of `e`.
     auto set(const std::string& name, const ExprPtr& e) -> void {
+        if (const auto* n = std::get_if<ir::Let>(&e->node)) {
+            const Names<std::string>::Scope scope(m_names);
+            bind(*n);
+            set(name, n->body);
+            return;
+        }
+        if (const auto* n = std::get_if<ir::Lambda>(&e->node)) {
+            writeBlock(name, *n);
+            return;
+        }
         if (auto simple = simpleValue(*e)) {
             line("const " + name + " = " + *simple + ";");
             return;
         }
+        // It is not there for what follows where every way leaves.
+        const auto start = m_out.size();
         line("let " + name + ";");
+        const auto end = m_out.size();
         emit(e, {Into::Assign, name});
+        if (m_left) {
+            m_out.erase(start, end - start);
+        }
     }
 
     // An expression without statements of its own; nothing for one with.
@@ -555,6 +645,11 @@ private:
 
     auto write(const ir::Let& n, const Into& into) -> void {
         const Names<std::string>::Scope scope(m_names);
+        bind(n);
+        emit(n.body, into);
+    }
+    // The name of a `let`, with its value.
+    auto bind(const ir::Let& n) -> void {
         std::string name;
         if (const auto* same = convertedName(*n.value)) {
             name = nameOf(*same, m_names, kTarget);
@@ -564,7 +659,6 @@ private:
             set(name, n.value);
         }
         m_names.bind(n.name, name);
-        emit(n.body, into);
     }
     auto write(const ir::Convert& n, const Into& into) -> void {
         if (conversion(n)) {
@@ -588,25 +682,26 @@ private:
         emit(n.value, {Into::Return, {}});
     }
     auto write(const ir::TryThrow& n, const Into&) -> void {
-        line("throw new kex.TryFailure(" + value(n.error) + ");");
+        leave("throw new kex.TryFailure(" + value(n.error) + ");");
     }
     auto write(const ir::TryCatch& n, const Into& into) -> void {
         const auto site = fresh("site");
         line("const " + site + " = kex.placeNow();");
-        block("try", [&] {
+        const bool isBodyLeft = block("try", [&] {
             const Names<std::string>::Scope scope(m_names);
             const bool outer = std::exchange(m_inTry, true);
             emit(n.body, into);
             m_inTry = outer;
         });
         const auto caught = fresh("caught");
-        block("catch (" + caught + ")", [&] {
+        const bool isRescueLeft = block("catch (" + caught + ")", [&] {
             const auto error = fresh("error");
             line(
                 "const " + error + " = kex.rescued(" + caught + ", " +
                 (n.tryOnly ? "true" : "false") + ", " + site + ");");
             choose({error}, clausesOf(n), into, "throw new kex.TryFailure(" + error + ");");
         });
+        m_left = m_left || (isBodyLeft && isRescueLeft);
     }
     auto write(const ir::Intrinsic& n, const Into& into) -> void {
         const auto both = connective(n.op);
@@ -615,10 +710,11 @@ private:
             return;
         }
         const auto left = value(n.args[0]);
-        block("if (" + left + " === " + (*both ? "true" : "false") + ")", [&] {
+        const bool isLeft = block("if (" + left + " === " + (*both ? "true" : "false") + ")", [&] {
             emit(n.args[1], into);
         });
-        block("else", [&] { deliver(*both ? "false" : "true", into); });
+        const bool isOtherLeft = block("else", [&] { deliver(*both ? "false" : "true", into); });
+        m_left = m_left || (isLeft && isOtherLeft);
     }
     auto write(const ir::Call& n, const Into& into) -> void {
         if (auto* local = localOf(n)) {
@@ -636,8 +732,8 @@ private:
         for (std::size_t i = 0; i < args.size(); i++) {
             line("p" + std::to_string(i) + " = " + args[i] + ";");
         }
-        m_loops = true;
-        line("continue self;");
+        m_loops = m_loops || !m_left;
+        leave("continue self;");
     }
 
     // ── Local functions ─────────────────────────────────────────────────────
@@ -666,13 +762,11 @@ private:
             line("let " + param + ";");
         }
         const auto done = fresh("done");
-        block(into.kind == Into::Return ? "" : done + ":", [&] {
+        labelled(done, [&] {
             local.enter = fresh("enter");
-            block(local.enter + ":", [&] {
+            labelled(local.enter, [&] {
                 emit(n.contBody, into);
-                if (into.kind != Into::Return) {
-                    line("break " + done + ";");
-                }
+                leaveBlock(done);
             });
             repeat(local);
         });
@@ -689,9 +783,10 @@ private:
             line((entered ? "" : "let ") + local.params[i] + " = " + args[i] + ";");
         }
         if (!local.loop.empty()) {
-            line("continue " + local.loop + ";");
+            local.repeats = local.repeats || !m_left;
+            leave("continue " + local.loop + ";");
         } else if (!local.enter.empty()) {
-            line("break " + local.enter + ";");
+            leaveBlock(local.enter);
         } else {
             local.into = into;
             repeat(local);
@@ -701,9 +796,12 @@ private:
 
     // The body of `local`, until a round of it does not call it again.
     auto repeat(Local& local) -> void {
+        if (m_left) {
+            return;
+        }
         local.loop = fresh(local.node->name);
         const auto outer = std::exchange(m_names, local.names);
-        block(local.loop + ": for (;;)", [&] {
+        const auto round = inner([&] {
             // Constants of one round, as a function's are.
             for (std::size_t i = 0; i < local.params.size(); i++) {
                 const auto name = fresh(local.node->params[i]);
@@ -711,14 +809,29 @@ private:
                 m_names.bind(local.node->params[i], name);
             }
             emit(local.node->funBody, local.into);
-            if (local.into.kind != Into::Return) {
-                line("break " + local.loop + ";");
+            if (local.repeats) {
+                leaveBlock(local.loop);
             }
         });
         m_names = outer;
+        if (local.repeats) {
+            line(local.loop + ": for (;;) {");
+            m_out += round.text;
+            line("}");
+            m_left = !m_broken.contains(local.loop);
+        } else {
+            m_out += shifted(round.text, -1);
+            m_left = round.isLeft;
+        }
     }
 
     auto write(const ir::Lambda& n, const Into& into) -> void {
+        const auto name = fresh("block");
+        writeBlock(name, n);
+        deliver(name, into);
+    }
+    // Declares `name` as the block.
+    auto writeBlock(const std::string& name, const ir::Lambda& n) -> void {
         // None outside is entered from a block.
         const auto outerLocals = std::exchange(m_locals, {});
         const Names<std::string>::Scope scope(m_names);
@@ -727,7 +840,6 @@ private:
             params.push_back(fresh(param));
             m_names.bind(param, params.back());
         }
-        const auto name = fresh("block");
         const bool outer = std::exchange(m_inLambda, true);
         const bool outerTry = std::exchange(m_inTry, false);
         block("const " + name + " = (" + joined(params) + ") =>", [&] {
@@ -736,7 +848,6 @@ private:
         m_inLambda = outer;
         m_inTry = outerTry;
         m_locals = outerLocals;
-        deliver(name, into);
     }
     template <OneOf<
         ir::Lit,
@@ -747,7 +858,11 @@ private:
         ir::MakeList,
         ir::FieldGet> Node>
     auto write(const Node& n, const Into& into) -> void {
-        deliver(simple(n), into);
+        const auto text = simple(n);
+        // To read a name or a literal does nothing by itself.
+        if (into.kind != Into::Nowhere || !OneOf<Node, ir::Lit, ir::Var>) {
+            deliver(text, into);
+        }
     }
     template <Unsupported Node>
     auto write(const Node& n, const Into&) -> void {
@@ -756,7 +871,7 @@ private:
 
     auto deliver(const std::string& text, const Into& into) -> void {
         switch (into.kind) {
-            case Into::Return: line("return " + text + ";"); return;
+            case Into::Return: leave("return " + text + ";"); return;
             case Into::Assign: line(into.name + " = " + text + ";"); return;
             case Into::Nowhere: line(text + ";"); return;
         }
@@ -767,6 +882,10 @@ private:
     std::vector<Local*> m_locals;
     std::string m_out;
     std::size_t m_depth = 0;
+    // Whether nothing reaches what is written next.
+    bool m_left = false;
+    // The labels something goes on after.
+    std::set<std::string> m_broken;
     std::size_t m_count = 0;
     // The function being written, and whether it calls itself last.
     std::string m_self;

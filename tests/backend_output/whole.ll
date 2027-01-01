@@ -23,9 +23,6 @@ entry:
   %v1 = call i64 @kex_test_maybe_print_summary()
   %v2 = load i64, ptr @constant.0
   ret i64 %v2
-l0:
-  call void @kex_no_clause()
-  unreachable
 }
 
 define i64 @kex_apply0(i64 %self) {
