@@ -2387,11 +2387,13 @@ auto buildsTagged(const Expr& e) -> bool {
            anyChild(e, [](const ExprPtr& c) { return buildsTagged(*c); });
 }
 
-// What a table of functions keeps of `fn`: its clauses.
+// What a table of functions keeps of `fn`: its clauses, and whether it picks one
+// by the type of a value.
 auto tableCopy(const FunDef& fn) -> FunDef {
     FunDef copy;
     copy.name = fn.name;
     copy.arity = fn.arity;
+    copy.isCollisionDispatcher = fn.isCollisionDispatcher;
     for (const auto& clause : fn.clauses) {
         FunClause c;
         for (const auto& p : clause.params) {

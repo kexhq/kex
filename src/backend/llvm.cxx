@@ -78,12 +78,17 @@ auto bareFloat(const std::string& text) -> Value {
     return {bits, true};
 }
 
+// With how many arguments a function value can be called where it takes another
+// number of them: `kMostArguments` in the runtime.
+constexpr int kMostArguments = 6;
+
 class Emitter {
 public:
     explicit Emitter(const WholeProgram& program) {
         for (const auto& function : program.functions) {
             const auto name = symbol(function.name, function.arity);
             m_bareResults[name] = isBare(function.clauses.front().result);
+            m_bareParams[name];
             for (const auto& param : function.clauses.front().params) {
                 m_bareParams[name].push_back(isBare(param->proven.type));
             }
@@ -163,15 +168,36 @@ private:
         return found->second;
     }
 
-    // How the runtime calls a function value with 1, 2 or 3 arguments.
+    // How the runtime calls a function value with so many arguments, and the
+    // code that calls the runtime where the value takes another number of them
+    // (kex_call in the runtime).
     auto applies() -> void {
-        for (int count = 1; count <= 3; count++) {
+        std::string calls;
+        for (int count = 0; count <= kMostArguments; count++) {
             const auto number = std::to_string(count);
             m_functions += forC(
                 "@kex_apply" + number,
                 "  %code = call ptr @kex_code(i64 %self, i64 " + number + ")\n", "%code", count);
+            std::string params = "i64 %self";
+            std::string parts;
+            for (int i = 0; i < count; i++) {
+                const auto at = std::to_string(i);
+                params += ", i64 %a" + at;
+                parts += "  call void @kex_set_part(i64 %args, i64 " + at + ", i64 %a" + at + ")\n";
+            }
+            m_functions += "\ndefine internal tailcc i64 @call." + number + "(" + params +
+                           ") {\n  %args = call i64 @kex_tuple(i64 " + number + ")\n" + parts +
+                           "  %result = call i64 @kex_call(i64 %self, i64 %args)\n"
+                           "  ret i64 %result\n}\n";
+            calls += (calls.empty() ? "ptr @call." : ", ptr @call.") + number;
         }
-        m_declarations.insert("ptr @kex_code(i64, i64)");
+        m_globals += "@kex_calls = constant [" + std::to_string(kMostArguments + 1) + " x ptr] [" +
+                     calls + "]\n";
+        for (const auto* used :
+             {"ptr @kex_code(i64, i64)", "i64 @kex_tuple(i64)", "i64 @kex_call(i64, i64)",
+              "void @kex_set_part(i64, i64, i64)"}) {
+            m_declarations.insert(used);
+        }
     }
 
     // The function `name` that calls `code` after `before`, which finds the code
@@ -740,7 +766,7 @@ private:
             case Op::IsFunction: return call("kex_is_function");
             case Op::IsAtom: return call("kex_is_atom");
             case Op::IsList: return call("kex_is_list");
-            case Op::IsMap: return truth(same(tested(), atom("#{}"))); // the only one yet
+            case Op::IsMap: return call("kex_is_map");
             case Op::IsTuple: return call("kex_is_any_tuple");
             case Op::TakesArguments: return call("kex_takes_arguments");
             case Op::IsTagged: {
