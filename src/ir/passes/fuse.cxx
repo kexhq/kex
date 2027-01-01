@@ -8,6 +8,7 @@
 #include <optional>
 #include <set>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -64,7 +65,7 @@ struct ListWalk {
 };
 
 auto listWalk(const FunDef& fn) -> std::optional<ListWalk> {
-    if (!fn.pureCopy || fn.clauses.size() != 1 || fn.arity < 1) {
+    if (fn.clauses.size() != 1 || fn.arity < 1) {
         return std::nullopt;
     }
     const auto& clause = fn.clauses.front();
@@ -232,6 +233,71 @@ auto isProducer(const ListWalk& walk) -> bool {
     return once(*walk.cons->body);
 }
 
+// The call that walks `name`, its first argument, outside any function.
+auto consumerOf(Expr& e, const std::string& name) -> Call* {
+    if (auto* call = std::get_if<Call>(&e.node);
+        call && !call->args.empty() && isVar(call->args[0], name)) {
+        return call;
+    }
+    if (std::holds_alternative<Lambda>(e.node) || std::holds_alternative<LetRec>(e.node) ||
+        std::holds_alternative<Receive>(e.node) || std::holds_alternative<TryCatch>(e.node)) {
+        return nullptr;
+    }
+    Call* found = nullptr;
+    forEachChild(e, [&](ExprPtr& c) {
+        if (c && !found) {
+            found = consumerOf(*c, name);
+        }
+    });
+    return found;
+}
+
+// The copies nothing reaches any more, a fused function standing in: a
+// copy's call of itself keeps nothing alive.
+auto dropUnused(Module& mod) -> void {
+    std::map<std::pair<std::string, int>, const FunDef*> byName;
+    for (const auto& fn : mod.functions) {
+        byName[{fn.name, fn.arity}] = &fn;
+    }
+    std::set<std::pair<std::string, int>> reached;
+    std::vector<const FunDef*> work;
+    for (const auto& fn : mod.functions) {
+        if (!fn.pureCopy || fn.exported) {
+            if (reached.insert({fn.name, fn.arity}).second) {
+                work.push_back(&fn);
+            }
+        }
+    }
+    std::function<void(const Expr&)> follow = [&](const Expr& e) {
+        if (const auto* call = std::get_if<Call>(&e.node); call && call->module.empty()) {
+            if (const auto found = byName.find({call->name, call->arity});
+                found != byName.end() && reached.insert(found->first).second) {
+                work.push_back(found->second);
+            }
+        }
+        forEachChild(e, [&](const ExprPtr& c) {
+            if (c) {
+                follow(*c);
+            }
+        });
+    };
+    while (!work.empty()) {
+        const auto* fn = work.back();
+        work.pop_back();
+        for (const auto& clause : fn->clauses) {
+            if (clause.body) {
+                follow(*clause.body);
+            }
+            if (clause.guard && *clause.guard) {
+                follow(**clause.guard);
+            }
+        }
+    }
+    std::erase_if(mod.functions, [&](const FunDef& fn) {
+        return fn.pureCopy && !fn.exported && !reached.contains({fn.name, fn.arity});
+    });
+}
+
 class Fuser {
 public:
     explicit Fuser(Module& mod) : m_mod(mod) {}
@@ -258,14 +324,14 @@ public:
                 break;
             }
         }
-        dropUnused();
+        dropUnused(m_mod);
     }
 
 private:
     auto index() -> void {
         m_walks.clear();
         for (const auto& fn : m_mod.functions) {
-            if (auto walk = listWalk(fn)) {
+            if (auto walk = fn.pureCopy ? listWalk(fn) : std::nullopt) {
                 m_walks[{fn.name, fn.arity}] = *walk;
             }
         }
@@ -333,25 +399,6 @@ private:
             }
         });
         return changed;
-    }
-
-    // The call that walks `name`, its first argument, outside any function.
-    static auto consumerOf(Expr& e, const std::string& name) -> Call* {
-        if (auto* call = std::get_if<Call>(&e.node);
-            call && !call->args.empty() && isVar(call->args[0], name)) {
-            return call;
-        }
-        if (std::holds_alternative<Lambda>(e.node) || std::holds_alternative<LetRec>(e.node) ||
-            std::holds_alternative<Receive>(e.node) || std::holds_alternative<TryCatch>(e.node)) {
-            return nullptr;
-        }
-        Call* found = nullptr;
-        forEachChild(e, [&](ExprPtr& c) {
-            if (c && !found) {
-                found = consumerOf(*c, name);
-            }
-        });
-        return found;
     }
 
     // The function that walks P's list and hands each element P puts in its
@@ -506,52 +553,6 @@ private:
         return name;
     }
 
-    // The copies nothing reaches any more, a fused function standing in: a
-    // copy's call of itself keeps nothing alive.
-    auto dropUnused() -> void {
-        std::map<std::pair<std::string, int>, const FunDef*> byName;
-        for (const auto& fn : m_mod.functions) {
-            byName[{fn.name, fn.arity}] = &fn;
-        }
-        std::set<std::pair<std::string, int>> reached;
-        std::vector<const FunDef*> work;
-        for (const auto& fn : m_mod.functions) {
-            if (!fn.pureCopy || fn.exported) {
-                if (reached.insert({fn.name, fn.arity}).second) {
-                    work.push_back(&fn);
-                }
-            }
-        }
-        std::function<void(const Expr&)> follow = [&](const Expr& e) {
-            if (const auto* call = std::get_if<Call>(&e.node); call && call->module.empty()) {
-                if (const auto found = byName.find({call->name, call->arity});
-                    found != byName.end() && reached.insert(found->first).second) {
-                    work.push_back(found->second);
-                }
-            }
-            forEachChild(e, [&](const ExprPtr& c) {
-                if (c) {
-                    follow(*c);
-                }
-            });
-        };
-        while (!work.empty()) {
-            const auto* fn = work.back();
-            work.pop_back();
-            for (const auto& clause : fn->clauses) {
-                if (clause.body) {
-                    follow(*clause.body);
-                }
-                if (clause.guard && *clause.guard) {
-                    follow(**clause.guard);
-                }
-            }
-        }
-        std::erase_if(m_mod.functions, [&](const FunDef& fn) {
-            return fn.pureCopy && !fn.exported && !reached.contains({fn.name, fn.arity});
-        });
-    }
-
     Module& m_mod;
     std::map<std::pair<std::string, int>, ListWalk> m_walks;
     std::map<std::pair<std::string, std::string>, std::string> m_fused;
@@ -560,10 +561,188 @@ private:
     int m_counter = 0;
 };
 
+// `e` as a call of the runtime's `name` on a Binary.
+auto binaryCall(Expr& e, std::string_view name, std::size_t arity) -> Call* {
+    auto* call = std::get_if<Call>(&e.node);
+    return call && call->module == "kex_intrinsic_binary" && call->name == name &&
+                   call->args.size() == arity
+               ? call
+               : nullptr;
+}
+
+// The call a value's lets end in, when it takes a Binary's bytes as a list.
+auto bytesCall(Expr& e) -> Call* {
+    if (auto* let = std::get_if<Let>(&e.node)) {
+        return let->body ? bytesCall(*let->body) : nullptr;
+    }
+    return binaryCall(e, "bytes", 1);
+}
+
+class ByteFuser {
+public:
+    explicit ByteFuser(Module& mod) : m_mod(mod) {}
+
+    auto run() -> void {
+        for (const auto& fn : m_mod.functions) {
+            m_names.insert(fn.name);
+            if (auto walk = listWalk(fn)) {
+                m_walks[{fn.name, fn.arity}] = *walk;
+            }
+        }
+        for (auto& fn : m_mod.functions) {
+            for (auto& clause : fn.clauses) {
+                if (clause.body) {
+                    rewrite(*clause.body);
+                }
+            }
+        }
+        if (m_made.empty()) {
+            return;
+        }
+        for (auto& fn : m_made) {
+            m_mod.functions.push_back(std::move(fn));
+        }
+        dropUnused(m_mod);
+    }
+
+private:
+    // `let t = bytes(b) in ... Q(t, ...) ...`, `t` read nowhere else.
+    auto rewrite(Expr& e) -> void {
+        if (auto* let = std::get_if<Let>(&e.node); let && let->value && let->body) {
+            auto* bytes = bytesCall(*let->value);
+            auto* consumer = bytes && reads(*let->body, let->name) == 1
+                                 ? consumerOf(*let->body, let->name)
+                                 : nullptr;
+            const auto walk = consumer && consumer->module.empty()
+                                  ? m_walks.find({consumer->name, consumer->arity})
+                                  : m_walks.end();
+            if (walk != m_walks.end()) {
+                consumer->name = ofBytes(walk->second);
+                // A Binary is `{'Binary', Storage}`.
+                auto storage = fieldGet(std::move(bytes->args[0]), 2);
+                replaceTail(*let->value, std::move(storage));
+                let->proven = {};
+            }
+            sliceOnce(e);
+        }
+        forEachChild(e, [&](ExprPtr& c) {
+            if (c) {
+                rewrite(*c);
+            }
+        });
+    }
+
+    // `let d = drop(b, n) in take(d, m)`: `slice(b, n, m)`.
+    static auto sliceOnce(Expr& e) -> void {
+        auto& let = std::get<Let>(e.node);
+        auto* dropped = binaryCall(*let.value, "drop", 2);
+        auto* taken = dropped ? binaryCall(*let.body, "take", 2) : nullptr;
+        if (!taken || !isVar(taken->args[0], let.name) || isVar(taken->args[1], let.name)) {
+            return;
+        }
+        Call slice;
+        slice.module = taken->module;
+        slice.name = "slice";
+        slice.arity = 3;
+        slice.args.push_back(std::move(dropped->args[0]));
+        slice.args.push_back(std::move(dropped->args[1]));
+        slice.args.push_back(std::move(taken->args[1]));
+        slice.faultSite = taken->faultSite;
+        e.node = std::move(slice);
+    }
+
+    static auto replaceTail(Expr& e, ExprPtr with) -> void {
+        if (auto* let = std::get_if<Let>(&e.node)) {
+            replaceTail(*let->body, std::move(with));
+            return;
+        }
+        auto node = std::move(with->node);
+        e.node = std::move(node);
+    }
+
+    // The walk, over a Binary's storage in place of the list of its bytes.
+    auto ofBytes(const ListWalk& walk) -> std::string {
+        if (const auto made = m_of.find(walk.fn); made != m_of.end()) {
+            return made->second;
+        }
+        auto name = walk.fn->name + "__bytes";
+        while (!m_names.insert(name).second) {
+            name += "_";
+        }
+        m_of.emplace(walk.fn, name);
+
+        const auto& source = walk.fn->clauses.front();
+        const auto& sourceMatch = std::get<Match>(source.body->node);
+        const auto clauseOf = [&](const MatchClause& from) {
+            MatchClause clause;
+            clause.patterns.push_back(clonePattern(*from.patterns[0]));
+            clause.patterns[0]->ofBytes = true;
+            clause.body = cloneExpr(*from.body);
+            return clause;
+        };
+        Match match;
+        match.subjects.push_back(var(walk.list));
+        match.clauses.push_back(clauseOf(*walk.cons));
+        renameSelf(*match.clauses[0].body, *walk.fn, name);
+        auto none = clauseOf(*walk.empty);
+        // Its list, where the answer for no elements reads it: none.
+        if (reads(*none.body, walk.list) != 0) {
+            auto empty = std::make_unique<Expr>();
+            empty->node = MakeList{};
+            auto let = std::make_unique<Expr>();
+            let->node = Let{walk.list, std::move(empty), std::move(none.body)};
+            none.body = std::move(let);
+        }
+        match.clauses.push_back(std::move(none));
+        match.guards = sourceMatch.guards;
+        match.unmatchedAt = sourceMatch.unmatchedAt;
+
+        FunClause clause;
+        for (const auto& param : source.params) {
+            clause.params.push_back(clonePattern(*param));
+        }
+        // What the checker proved of the list is not so of the storage.
+        clause.params[0]->proven = {};
+        clause.result = source.result;
+        clause.body = std::make_unique<Expr>();
+        clause.body->node = std::move(match);
+        FunDef fn;
+        fn.name = name;
+        fn.arity = walk.fn->arity;
+        fn.exported = false;
+        fn.pureCopy = walk.fn->pureCopy;
+        fn.declaringModule = walk.fn->declaringModule;
+        fn.clauses.push_back(std::move(clause));
+        m_made.push_back(std::move(fn));
+        return name;
+    }
+
+    static auto renameSelf(Expr& e, const FunDef& fn, const std::string& name) -> void {
+        forEachChild(e, [&](ExprPtr& c) {
+            if (c) {
+                renameSelf(*c, fn, name);
+            }
+        });
+        if (isSelf(e, fn)) {
+            std::get<Call>(e.node).name = name;
+        }
+    }
+
+    Module& m_mod;
+    std::map<std::pair<std::string, int>, ListWalk> m_walks;
+    std::map<const FunDef*, std::string> m_of;
+    std::vector<FunDef> m_made;
+    std::set<std::string> m_names;
+};
+
 } // namespace
 
 auto fuseLists(Module& mod) -> void {
     Fuser(mod).run();
+}
+
+auto fuseBytes(Module& mod) -> void {
+    ByteFuser(mod).run();
 }
 
 } // namespace kex::ir

@@ -394,6 +394,10 @@ struct Pattern {
     // the checker decided (hir::Program::destructuresString). The elements
     // bind Chars, the tail the rest of the String.
     bool ofString = false;
+    // List: takes the storage of a Binary apart into its bytes, where the
+    // `fuse-bytes` pass made a walk of their list one of the Binary. Never
+    // serialized: only BEAM's emitter sees one.
+    bool ofBytes = false;
     // What the checker proved the value matched is. Beside its `type`, only on
     // a Var.
     Proven proven;

@@ -54,6 +54,42 @@ describe "Binary" do
     assert(Digest.sha256(data) == "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad")
   end
 
+  it "reads an unsigned integer" do
+    let data = Binary.fromBytes([1, 0, 255, 255, 255, 255, 255, 255, 255, 255])
+    assert(data.integerAt(0, 1) == Just(1))
+    assert(data.integerAt(0, 2) == Just(256))
+    assert(data.integerAt(2, 8) == Just(18446744073709551615))
+    assert(data.integerAt(-2, 2) == Just(65535))
+    assert(data.integerAt(3, 0) == Just(0))
+    assert(data.integerAt(10, 0) == Just(0))
+    assert(data.integerAt(9, 2) == None)
+    assert(data.integerAt(-11, 1) == None)
+    assert(data.integerAt(0, -1) == None)
+    assert(Binary.empty.integerAt(0, 1) == None)
+  end
+
+  it "slices within its bounds" do
+    let data = Binary.fromBytes([1, 2, 3, 4])
+    assert(data.slice(1, 2).bytes == [2, 3])
+    assert(data.slice(2, 99).bytes == [3, 4])
+    assert(data.slice(0, 0) == Binary.empty)
+    assert(data.slice(4, 1) == Binary.empty)
+    assert(data.slice(9, 1) == Binary.empty)
+    assert(data.slice(-1, 5).bytes == [4])
+    assert(data.slice(-9, 2) == Binary.empty)
+    assert(data.slice(1, -1) == Binary.empty)
+    assert(data.drop(-3).take(2).bytes == [1, 2])
+    assert(data.drop(1).take(-2) == Binary.empty)
+  end
+
+  it "walks its bytes" do
+    let data = Binary.fromBytes([1, 2, 3, 4])
+    assert(data.reduce(0) { |sum, byte| sum * 10 + byte } == 1234)
+    assert(Binary.empty.reduce(7) { |sum, byte| sum + byte } == 7)
+    var seen: [Byte] = []
+    data.each { |byte| seen = [byte, ...seen] }
+    assert(seen == [4, 3, 2, 1])
+  end
 
   it "keeps large payloads in binary storage" do
     let bytes: [Byte] = (0..65535).items.map { |n| (n % 256).to(Byte).or(0) }

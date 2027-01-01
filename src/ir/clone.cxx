@@ -33,6 +33,7 @@ struct Cloner {
             out->rest = pattern(*p.rest);
         }
         out->ofString = p.ofString;
+        out->ofBytes = p.ofBytes;
         out->alias = p.alias.empty() ? p.alias : renamed(p.alias);
         out->proven = p.proven;
         return out;
