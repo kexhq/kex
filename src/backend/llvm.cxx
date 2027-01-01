@@ -52,6 +52,11 @@ auto escaped(const std::string& text) -> std::string {
     return out;
 }
 
+// Whether the program makes one, which the runtime needs PCRE2 for.
+auto usesRegex(const WholeProgram& program) -> bool {
+    return program.shapes.contains({"Regex.Regex", 1});
+}
+
 // A small integer is kept as twice itself and one (kex_runtime.cxx).
 auto small(std::int64_t value) -> std::string {
     return std::to_string(static_cast<std::int64_t>(static_cast<std::uint64_t>(value) * 2 + 1));
@@ -93,6 +98,7 @@ public:
                 m_bareParams[name].push_back(isBare(param->proven.type));
             }
         }
+        m_libraries = usesRegex(program) ? " libpcre2-8" : "";
         for (const auto& function : program.functions) {
             emitFunction(function);
         }
@@ -117,8 +123,8 @@ public:
     auto text() const -> std::string {
         std::string out = "; Compile with: clang -O2 -std=c++20 -fno-exceptions "
                           "-Wno-override-module <this file> " +
-                          std::string(kFile) + " $(pkg-config --cflags --libs gmp) -lm\n\n" +
-                          m_globals + "\n";
+                          std::string(kFile) + " $(pkg-config --cflags --libs gmp" + m_libraries +
+                          ") -lm\n\n" + m_globals + "\n";
         for (const auto& declaration : m_declarations) {
             out += "declare " + declaration + "\n";
         }
@@ -1202,6 +1208,8 @@ private:
     bool m_bareResult = false;
     bool m_inLambda = false;
     std::size_t m_count = 0;
+    // Beside `gmp`, for pkg-config.
+    std::string m_libraries;
 };
 
 class Native : public Backend {
@@ -1214,7 +1222,9 @@ public:
         return defined;
     }
     auto emit(const WholeProgram& program, const std::string& stem) const -> Files override {
-        return {{stem + ".ll", Emitter(program).text()}, {kFile, kNativeRuntime}};
+        return {
+            {stem + ".ll", Emitter(program).text()},
+            {kFile, (usesRegex(program) ? kUsesPcre2 : "") + std::string(kNativeRuntime)}};
     }
 };
 

@@ -8,6 +8,7 @@
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
+#include <map>
 #include <set>
 #include <sstream>
 #include <string>
@@ -89,15 +90,35 @@ struct Runtime {
     std::string object;
 };
 
-// The native runtime, compiled once: each program is given the same one.
+// Whether the program has regular expressions, whose runtime needs PCRE2.
+auto usesPcre2(const std::string& source) -> bool {
+    std::ifstream file(source);
+    std::string first;
+    std::getline(file, first);
+    return first + "\n" == kex::backend::kUsesPcre2;
+}
+
+// The native runtime, compiled once with and once without regular expressions:
+// each program is given one of the two.
 auto compiledRuntime(const std::string& source) -> const Runtime& {
     static const Folder folder;
-    static const Runtime runtime = [&] {
-        const auto object = (folder.path / "kex_runtime.o").string();
-        return Runtime{
-            run(kClang + "-I\"" KEX_GMP_INCLUDE "\" -c " + source + " -o " + object), object};
-    }();
-    return runtime;
+    static std::map<bool, Runtime> runtimes;
+    const bool pcre2 = usesPcre2(source);
+    auto found = runtimes.find(pcre2);
+    if (found == runtimes.end()) {
+        const auto object =
+            (folder.path / (pcre2 ? "kex_runtime_pcre2.o" : "kex_runtime.o")).string();
+        found =
+            runtimes
+                .emplace(
+                    pcre2,
+                    Runtime{
+                        run(kClang + "-I\"" KEX_GMP_INCLUDE "\" -I\"" KEX_PCRE2_INCLUDE "\" -c " +
+                            source + " -o " + object),
+                        object})
+                .first;
+    }
+    return found->second;
 }
 
 auto throughLlvm(const std::string& file) -> Ran {
@@ -112,8 +133,12 @@ auto throughLlvm(const std::string& file) -> Ran {
         return runtime.ran;
     }
     const auto built =
-        run(kClang + folder + "/" + stem(file) + ".ll " + runtime.object +
-            " \"" KEX_GMP_LIB "\" -lm -o " + folder + "/program");
+        run(kClang + folder + "/" + stem(file) + ".ll " + runtime.object + " \"" KEX_GMP_LIB "\"" +
+            (usesPcre2(folder + "/kex_runtime.cxx")
+                 ? " \"" KEX_PCRE2_LIB "\" -Wl,-rpath," +
+                       std::filesystem::path(KEX_PCRE2_LIB).parent_path().string()
+                 : "") +
+            " -lm -o " + folder + "/program");
     return built.status == 0 ? run(folder + "/program") : built;
 }
 
@@ -2258,6 +2283,16 @@ end
                 "range.member/2",
                 "range.reverse/1",
                 "range.step/1",
+                "regex.compile/1",
+                "regex.matches/2",
+                "regex.matches?/2",
+                "regex.quote/1",
+                "regex.replace/3",
+                "regex.replace/4",
+                "regex.scan/2",
+                "regex.split/3",
+                "regex.tag/2",
+                "regex.validate/1",
                 "string.at/2",
                 "string.byteSize/1",
                 "string.byteSlice/3",
@@ -2500,6 +2535,71 @@ end
                 assertEqual(ran.output, expected, "native");
                 assertEqual(ran.status, 3, "native");
             }
+        });
+
+        it("match, take apart and replace by regular expressions", []() {
+            const Folder out;
+            prints(
+                out.write("regex.kex", R"KEX(using Regex
+
+main do
+  let text = "éa 12-34, 5-678 end"
+  let pair = regex`(?<low>\d+)-(\d+)`
+  IO.printLine(text.matches?(pair))
+  IO.printLine(text.scan(pair).map { |m| "${m.offset}:${m.get(:low, "?")}/${m.get(2, "?")}" })
+  IO.printLine(text.replace(pair, "<>"))
+  IO.printLine(Regex.replaceFirst(text, pair) { |m| m.get(2, "") })
+  IO.printLine("a1b22c".split(regex`\d+`))
+  IO.printLine("a, b,,c".split(regex`\s*,\s*`, trim: true))
+  IO.printLine("abc".split(regex`(b)`, 2))
+  IO.printLine("ac".matches(regex`(a)(b)?(x*)c`).map { |m| [m.get(1), m.get(2), m.get(3)] })
+  IO.printLine("٤٢ straße".scan(regex`\w+`).map(&.get(0, "")))
+  IO.printLine("a\nb\n".scan(regex`(?m)^.$`).count)
+  IO.printLine("a\nb\n".matches?(regex`b$`))
+  IO.printLine("😀😀".scan(regex`\B`).map(&.offset))
+  let dot = "a.c"
+  IO.printLine("abc a.c".replace(regex$`${dot}`, "!"))
+  match regex("é(b") do
+    Ok(_)    => IO.printLine("no mistake")
+    Error(e) => IO.printLine("${e.position}: ${e.message}")
+  end
+end
+)KEX"),
+                "true\n[\"3:12/34\", \"10:5/678\"]\néa <>, <> end\néa 34, 5-678 end\n"
+                "[\"a\", \"b\", \"c\"]\n[\"a\", \"b\", \"c\"]\n[\"a\", \"b\", \"c\"]\n"
+                "[Just(\"a\"), None, Just(\"\")]\n[\"٤٢\", \"straße\"]\n2\ntrue\n[0, 1, 2]\n"
+                "abc !\n3: missing closing parenthesis\n");
+        });
+
+        it("say so where a browser has no such regular expression", []() {
+            if (!has("node")) {
+                return;
+            }
+            const Folder out;
+            const auto file = out.write("only.kex", R"KEX(using Regex
+
+main do
+  ["(?>a+)b", "a++", "(?:a*)*", "((a)|b)+", "(a)?\\1", "a(?i)b"].each do |pattern|
+    match regex(pattern) do
+      Ok(_)    => IO.printLine("made")
+      Error(e) => IO.printLine(e.message)
+    end
+  end
+end
+)KEX");
+            const auto folder = out.path.string();
+            assertEqual(run(kKex + "-c -P browser -o " + folder + " " + file).status, 0, "");
+            assertEqual(
+                run("node " + folder + "/only.mjs").output,
+                std::string(
+                    "this kind of group cannot be used in a browser\n"
+                    "a quantifier that gives nothing back cannot be used in a browser\n"
+                    "a repeated part that may be empty cannot be used in a browser\n"
+                    "a repeated part with a group that not each round sets cannot be used "
+                    "in a browser\n"
+                    "a reference to a group that may be unset cannot be used in a browser\n"
+                    "ignoring case in a part of a pattern cannot be used in a browser\n"),
+                "JavaScript");
         });
 
         it("say what is wrong with a --platform", []() {
