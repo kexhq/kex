@@ -2421,23 +2421,43 @@ end
                 "io.stdout/0",
                 "process.alive?/1",
                 "process.await/2",
+                "process.cancelTimer/1",
+                "process.deliver/1",
+                "process.delivery/2",
                 "process.exit/2",
                 "process.expect/1",
+                "process.flatten_slot/1",
                 "process.hasMessage/0",
                 "process.message/0",
+                "process.mockTimer/1",
                 "process.register/2",
+                "process.reply/2",
                 "process.self/0",
                 "process.send/2",
+                "process.sendAfter/2",
                 "process.sendFrom/2",
+                "process.serve/4",
+                "process.serverProcess/1",
+                "process.server_call/4",
+                "process.server_cast/3",
                 "process.skip/0",
                 "process.take/0",
+                "process.timerId/1",
+                "process.unwatch/1",
+                "process.watch/3",
+                "process.watchSender/3",
                 "process.whereIs/1",
+                "shared.delete/1",
+                "shared.get/1",
+                "shared.named/1",
+                "shared.put/2",
                 "system.bitWidth/0",
                 "system.os/0",
                 "task.awaitAll/1",
                 "task.sleep/1",
                 "task.start/1",
                 "time.timeout_ms/1",
+                "value.get/1",
                 "value.spawn/1",
             };
             defines(kex::backend::Kind::JavaScript, both, onlyJavaScript);
@@ -2911,6 +2931,76 @@ end
             prints(
                 "main do\n  receive do\n    n => IO.printLine(n)\n  end\nend\n",
                 "Error: deadlock: no process is runnable\n", 1);
+        });
+
+        it("run servers that crash, are killed and do not start on native", []() {
+            if (!has("clang")) {
+                return;
+            }
+            const Folder out;
+            const auto path = out.write("servers.kex", R"KEX(record Box do
+  items : [Integer]
+end
+
+serving Box do
+  foul starting do
+    new.items = [10 / @items.first.or(1)]
+  end
+
+  slot divide(by: Integer) -> Integer = 10 / by
+
+  async slot add(n: Integer) do
+    new.items = [n | @items]
+  end
+
+  slot all -> [Integer] = @items
+
+  foul stopping(cause: StopCause) do
+    match cause do
+      Concluded => IO.printLine("concluded ${@items}")
+      Shutdown => IO.printLine("shut down ${@items}")
+      Crashed(_) => IO.printLine("crashed ${@items}")
+    end
+  end
+end
+
+record Plain do
+  n : Integer
+end
+
+serving Plain do
+  slot value -> Integer = @n
+end
+
+main do
+  let box = Process.spawn(Box { items: [] })
+  box.add(1)
+  IO.printLine(box.all)
+  IO.printLine(box.divide(0))
+  IO.printLine(box.all)
+
+  let plain = Process.spawn(Plain { n: 3 })
+  IO.printLine(plain.value)
+  plain.process.kill(:enough)
+  Task.sleep(5)
+  IO.printLine([plain.value.ok?, plain.alive?])
+
+  let other = Process.spawn(Box { items: [5] })
+  other.process.kill(:shutdown)
+  IO.printLine(other.all)
+  let started = Process.spawn(Box { items: [0] })
+  IO.printLine(started.all)
+end
+)KEX");
+            const auto ran = run(kKex + "-P native " + path);
+            assertEqual(
+                ran.output,
+                "[1, 10]\nError: " + path +
+                    ":10:46: runtime error: division by zero\ncrashed [1, 10]\n"
+                    "Error(ServerCrashed)\nError(NoProcess)\n3\n[false, false]\n[2]\nError: " +
+                    path + ":7:23: runtime error: division by zero\n",
+                "native");
+            assertEqual(ran.status, 1, ran.output);
         });
 
         it("say what is wrong with a --platform", []() {

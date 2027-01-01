@@ -101,6 +101,25 @@ const std::map<std::string, Tags> kMadeBy = {
     {"file.info", kFileReasons},
     {"process.await", {{"timeout", 0}, {"exit", 0}}},
     {"process.self", kProcess},
+    {"process.serve",
+     {{"Server", 2},
+      {"Process", 1},
+      {"Concluded", 0},
+      {"Shutdown", 0},
+      {"Crashed", 1},
+      {"Crash", 1}}},
+    {"process.server_call",
+     {{"Sender", 1},
+      {"MessageError.Timeout", 0},
+      {"MessageError.NoProcess", 0},
+      {"MessageError.ServerCrashed", 0}}},
+    {"process.flatten_slot", {{"SlotError.Refused", 1}, {"SlotError.Failed", 1}}},
+    {"process.delivery", {{"Delivery", 1}}},
+    {"process.sendAfter", {{"Timer", 1}}},
+    {"process.mockTimer", {{"Timer", 1}}},
+    {"process.watch", {{"Watch", 1}}},
+    {"process.watchSender", {{"Watch", 1}}},
+    {"shared.named", {{"Shared", 1}}},
     {"value.spawn", kProcess},
     {"task.start", {{"Process", 1}, {"Reference", 1}}},
     {"file.canonical", withReasons({{"FS.ReadFailed", 2}})},
@@ -168,10 +187,12 @@ auto intrinsicName(const std::string& module, const std::string& name) -> std::s
     return std::string(shown) + "." + name;
 }
 
+constexpr const char* kProcessModule = "kex_intrinsic_process";
+
 // The runtime's function `name` of processes, called with `args`.
 auto processCall(const std::string& name, std::vector<ExprPtr> args = {}) -> ExprPtr {
     Call call;
-    call.module = "kex_intrinsic_process";
+    call.module = kProcessModule;
     call.name = name;
     call.arity = static_cast<int>(args.size());
     call.args = std::move(args);
@@ -240,6 +261,9 @@ public:
         for (const auto& module : modules) {
             for (const auto& function : module.functions) {
                 m_own[{module.name, function.name, function.arity}] = &function;
+            }
+            for (const auto& [owner, hooks] : module.servingHooks) {
+                m_hooks[owner].insert(hooks.begin(), hooks.end());
             }
             for (const auto& shape : module.shapes) {
                 m_shapes.try_emplace({shape.tag, shape.arity}, Declared{&shape, true});
@@ -709,6 +733,11 @@ private:
             e = chosen(std::move(*call), "", true);
             return;
         }
+        if (call->module == kProcessModule && call->name == "spawnServing" &&
+            call->args.size() == 4) {
+            e = serving(std::move(*call));
+            return;
+        }
         const auto module = call->module.empty() ? m_module : call->module;
         const auto site = std::move(call->faultSite);
         e = resolved(module, call->name, std::move(call->args), call->tail && site.empty(), site);
@@ -889,6 +918,9 @@ private:
         if (call.name == "integer_to_binary" && arity == 1) {
             return intrinsic("integer.text", std::move(call.args), call.faultSite);
         }
+        if (call.name == "self" && arity == 0) {
+            return intrinsic("process.self", {}, {});
+        }
         // The message of a failure, put together of its parts.
         if (call.name == "iolist_to_binary" && arity == 1) {
             if (auto* parts = std::get_if<ir::MakeList>(&call.args[0]->node);
@@ -905,6 +937,141 @@ private:
             }
         }
         return intrinsic("value." + call.name, std::move(call.args), call.faultSite);
+    }
+
+    auto defines(const std::string& module, const std::string& name, int arity) const -> bool {
+        return m_own.contains({module, name, arity}) || m_library.function(module, name, arity);
+    }
+
+    // `module:name(args, context)`, without the context where the function takes
+    // none, or null where there is no such function.
+    auto withContext(
+        const std::string& module, const std::string& name, const std::vector<std::string>& args)
+        -> ExprPtr {
+        auto count = static_cast<int>(args.size());
+        const bool isPlain = defines(module, name, count);
+        if (!isPlain && !defines(module, name, ++count)) {
+            return nullptr;
+        }
+        std::vector<ExprPtr> given;
+        for (const auto& arg : args) {
+            given.push_back(ir::var(arg));
+        }
+        if (!isPlain) {
+            given.push_back(ir::var("context"));
+        }
+        return resolved(module, name, std::move(given), true, {});
+    }
+
+    // A server started with a state, the module of its slots, their names and a
+    // context. BEAM finds a slot by its name as a message comes; here the runtime
+    // is given a function that chooses one, and another for the hooks.
+    auto serving(Call call) -> ExprPtr {
+        const auto* module = atomText(call.args[1]);
+        const auto* slots = std::get_if<ir::MakeList>(&call.args[2]->node);
+        if (!module || !slots) {
+            return failure("a server whose module is worked out");
+        }
+        std::vector<ExprPtr> args;
+        args.push_back(std::move(call.args[0]));
+        args.push_back(slotChoice(*module, *slots));
+        args.push_back(hookChoice(*module));
+        args.push_back(std::move(call.args[3]));
+        return intrinsic("process.serve", std::move(args), call.faultSite);
+    }
+
+    // What a slot gives for the message `(name, arguments...)`.
+    auto slotChoice(const std::string& module, const ir::MakeList& slots) -> ExprPtr {
+        // More than any function takes.
+        constexpr int kMostParameters = 32;
+        ir::Match match;
+        match.subjects.push_back(ir::var("message"));
+        for (const auto& slot : slots.elements) {
+            const auto* name = atomText(slot);
+            for (int count = 0; name && count < kMostParameters; count++) {
+                auto message = std::make_unique<ir::Pattern>(ir::Pattern{ir::PatKind::Tuple});
+                message->args.push_back(ir::atomPattern(*name));
+                std::vector<std::string> args = {"state"};
+                for (int i = 0; i < count; i++) {
+                    args.push_back(argument(i));
+                    auto given = std::make_unique<ir::Pattern>(ir::Pattern{ir::PatKind::Var});
+                    given->name = args.back();
+                    message->args.push_back(std::move(given));
+                }
+                if (auto body = withContext(module, *name, args)) {
+                    match.clauses.push_back(clauseOf(std::move(message), std::move(body)));
+                }
+            }
+        }
+        match.clauses.push_back(clauseOf(wild(), failure("this message to a server")));
+        return choosing({"message", "state", "context"}, std::move(match));
+    }
+
+    // What the hook `starting` or `stopping` of the state's type gives, or `None`
+    // without one. For `stopping?`, whether it has that one.
+    auto hookChoice(const std::string& module) -> ExprPtr {
+        ir::Match match;
+        match.subjects.push_back(ir::var("hook"));
+        match.subjects.push_back(ir::var("state"));
+        const auto add = [&](const std::string& hook, const auto& shape, ExprPtr body) {
+            ir::MatchClause clause;
+            clause.patterns.push_back(ir::atomPattern(hook));
+            clause.patterns.push_back(ir::constructorPattern(shape.first, shape.second));
+            clause.body = std::move(body);
+            match.clauses.push_back(std::move(clause));
+        };
+        for (const auto& [type, hooks] : m_hooks[module]) {
+            for (const auto& [shape, _] : m_shapes) {
+                if (shape.first != type) {
+                    continue;
+                }
+                for (const auto& [hook, args] :
+                     std::vector<std::pair<std::string, std::vector<std::string>>>{
+                         {"starting", {"state"}},
+                         {"stopping", {"state"}},
+                         {"stopping", {"state", "cause"}}}) {
+                    if (!hooks.contains(hook + "/" + std::to_string(args.size() - 1))) {
+                        continue;
+                    }
+                    auto body = withContext(module, hook + "/" + type, args);
+                    if (!body) {
+                        body = withContext(module, hook, args);
+                    }
+                    if (!body) {
+                        continue;
+                    }
+                    add(hook, shape, std::move(body));
+                    if (hook == "stopping") {
+                        add("stopping?", shape, ir::lit(ir::LitKind::Atom, "true"));
+                    }
+                }
+            }
+        }
+        ir::MatchClause none;
+        none.patterns.push_back(wild());
+        none.patterns.push_back(wild());
+        none.body = ir::lit(ir::LitKind::None, "none");
+        match.clauses.push_back(std::move(none));
+        return choosing({"hook", "state", "cause", "context"}, std::move(match));
+    }
+
+    static auto wild() -> ir::PatternPtr {
+        return std::make_unique<ir::Pattern>(ir::Pattern{ir::PatKind::Wild});
+    }
+
+    static auto clauseOf(ir::PatternPtr pattern, ExprPtr body) -> ir::MatchClause {
+        ir::MatchClause clause;
+        clause.patterns.push_back(std::move(pattern));
+        clause.body = std::move(body);
+        return clause;
+    }
+
+    static auto choosing(std::vector<std::string> params, ir::Match match) -> ExprPtr {
+        ir::Lambda lambda;
+        lambda.params = std::move(params);
+        lambda.body = expr(std::move(match));
+        lambda.ownReturnScope = true;
+        return expr(std::move(lambda));
     }
 
     // A named function as a value.
@@ -927,6 +1094,8 @@ private:
     const std::set<std::string>& m_intrinsics;
     std::map<Key, const ir::FunDef*> m_own;
     std::set<Key> m_reached;
+    // The hooks of serving types, as ir::Module::servingHooks.
+    std::map<std::string, std::map<std::string, std::set<std::string>>> m_hooks;
     // The shapes of the types there are, and those of the program's values.
     std::map<std::pair<std::string, int>, Declared> m_shapes;
     std::map<Lookup, Choice> m_choices;
