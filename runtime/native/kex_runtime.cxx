@@ -31,8 +31,10 @@
 // A line `// intrinsic name/arity` says that the function below it implements
 // that intrinsic; the compiler reads them, and refuses a program that needs
 // another.
+#include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <ftw.h>
 #include <gmp.h>
 #include <math.h>
 #include <setjmp.h>
@@ -4995,6 +4997,498 @@ extern "C" auto kex_file_changeMode(Value path, Value mode) -> Value {
 extern "C" auto kex_file_symlink_(Value path) -> Value {
     const PathInfo entry(path, false);
     return truth(entry.isThere && S_ISLNK(entry.info.st_mode));
+}
+
+// intrinsic file.info/1
+// `Ok((kind, size, when it changed))`.
+extern "C" auto kex_file_info(Value path) -> Value {
+    const PathInfo entry(path, false);
+    if (!entry.isThere) {
+        return done(false);
+    }
+    const auto mode = entry.info.st_mode;
+    const auto found = kex_tuple(3);
+    partsOf(found)[0] = atomNamed(
+        S_ISREG(mode)   ? "file"
+        : S_ISDIR(mode) ? "directory"
+        : S_ISLNK(mode) ? "symlink"
+                        : "other");
+    partsOf(found)[1] = small(entry.info.st_size);
+    partsOf(found)[2] = small(entry.info.st_mtime);
+    return taggedOf(known.ok, found);
+}
+
+// intrinsic file.canonical/1
+extern "C" auto kex_file_canonical(Value path) -> Value {
+    const PathOf name(path);
+    auto* whole = name ? realpath(name.text(), nullptr) : nullptr;
+    if (!whole) {
+        return readFailed(path);
+    }
+    const auto string = stringOf(text(whole));
+    free(whole);
+    return taggedOf(known.ok, string);
+}
+
+// ── Folders ─────────────────────────────────────────────────────────────────
+
+// intrinsic directory.exists?/1
+extern "C" auto kex_directory_exists_(Value path) -> Value {
+    return kex_file_directory_(path);
+}
+
+// intrinsic directory.directory?/1
+extern "C" auto kex_directory_directory_(Value path) -> Value {
+    return kex_file_directory_(path);
+}
+
+// intrinsic directory.file?/1
+extern "C" auto kex_directory_file_(Value path) -> Value {
+    return kex_file_file_(path);
+}
+
+// intrinsic directory.create/1
+// With those it is in, and well if it is there already.
+extern "C" auto kex_directory_create(Value path) -> Value {
+    const PathOf name(path);
+    if (!name) {
+        return done(false);
+    }
+    auto* part = strdup(name.text());
+    if (!part) {
+        outOfMemory();
+    }
+    bool worked = true;
+    const auto count = text(part).count;
+    for (int64_t i = 1; worked && i <= count; i++) {
+        if (part[i] != '/' && part[i] != 0) {
+            continue;
+        }
+        const auto end = part[i];
+        part[i] = 0;
+        struct stat about;
+        worked = mkdir(part, 0777) == 0 || errno == EEXIST;
+        if (worked && stat(part, &about) == 0 && !S_ISDIR(about.st_mode)) {
+            errno = end == 0 ? EEXIST : ENOTDIR;
+            worked = false;
+        }
+        part[i] = end;
+    }
+    const auto why = errno;
+    free(part);
+    errno = why;
+    return done(worked);
+}
+
+// intrinsic directory.createPrivate/1
+extern "C" auto kex_directory_createPrivate(Value path) -> Value {
+    const PathOf name(path);
+    return done(name && mkdir(name.text(), S_IRWXU) == 0);
+}
+
+// intrinsic directory.delete/1
+extern "C" auto kex_directory_delete(Value path) -> Value {
+    const PathOf name(path);
+    const bool worked = name && rmdir(name.text()) == 0;
+    if (!worked && errno == EEXIST) {
+        errno = ENOTEMPTY;
+    }
+    return done(worked);
+}
+
+// intrinsic directory.deleteAll/1
+// Never what a link in it points at.
+extern "C" auto kex_directory_deleteAll(Value path) -> Value {
+    const PathInfo entry(path, false);
+    if (!entry.isDirectory()) {
+        errno = entry.isThere ? ENOTDIR : errno;
+        return done(false);
+    }
+    const PathOf name(path);
+    const auto deleteOne = [](const char* each, const struct stat*, int, struct FTW*) {
+        return remove(each);
+    };
+    return done(nftw(name.text(), deleteOne, 16, FTW_DEPTH | FTW_PHYS) == 0);
+}
+
+// The names in the folder that `keeps` says yes for, by its path for each.
+static auto entriesIn(Value path, Value (*keeps)(Value)) -> Value {
+    const PathOf name(path);
+    dirent** found = nullptr;
+    const auto count = name ? scandir(name.text(), &found, nullptr, nullptr) : -1;
+    if (count < 0) {
+        return done(false);
+    }
+    ListWriter names;
+    for (int i = 0; i < count; i++) {
+        const auto each = text(found[i]->d_name);
+        if (!sameText(each, text(".")) && !sameText(each, text("..")) &&
+            (!keeps || keeps(joined(textOf(path), text("/"), each, text(""))) == known.yes)) {
+            names.add(stringOf(each));
+        }
+        free(found[i]);
+    }
+    free(found);
+    return taggedOf(known.ok, kex_list_sort(names.before(known.nil)));
+}
+
+// intrinsic directory.list/1
+extern "C" auto kex_directory_list(Value path) -> Value {
+    return entriesIn(path, nullptr);
+}
+
+// intrinsic directory.files/1
+extern "C" auto kex_directory_files(Value path) -> Value {
+    return entriesIn(path, &kex_file_file_);
+}
+
+// intrinsic directory.directories/1
+extern "C" auto kex_directory_directories(Value path) -> Value {
+    return entriesIn(path, &kex_file_directory_);
+}
+
+// intrinsic directory.current/0
+extern "C" auto kex_directory_current() -> Value {
+    auto* path = getcwd(nullptr, 0);
+    const auto string = stringOf(text(path ? path : ""));
+    free(path);
+    return string;
+}
+
+// intrinsic directory.home/0
+extern "C" auto kex_directory_home() -> Value {
+    const auto* home = getenv("HOME");
+    return home ? justOf(stringOf(text(home))) : known.none;
+}
+
+// intrinsic directory.temporary/0
+extern "C" auto kex_directory_temporary() -> Value {
+    const char* const names[] = {"TMPDIR", "TEMP", "TMP"};
+    for (const auto* name : names) {
+        const auto* value = getenv(name);
+        if (value && *value) {
+            auto path = text(value);
+            while (path.count > 1 && path.bytes[path.count - 1] == '/') {
+                path.count--;
+            }
+            return stringOf(path);
+        }
+    }
+    return stringOf(text("/tmp"));
+}
+
+// ── Open files ──────────────────────────────────────────────────────────────
+//
+// A FileHandle holds the number its file has here and its path. The first three
+// are the standard streams, which stay open.
+
+struct Open {
+    FILE* file; // null once it is closed
+    bool wrote; // last, and did not read
+};
+static Open* opened = nullptr;
+static int64_t openedCount = 0;
+
+static auto handleFor(FILE* file, Value path) -> Value {
+    auto* more =
+        static_cast<Open*>(realloc(opened, static_cast<size_t>(openedCount + 1) * sizeof(Open)));
+    if (!more) {
+        outOfMemory();
+    }
+    opened = more;
+    opened[openedCount] = {file, false};
+    return taggedOf(atomNamed("FileHandle"), small(openedCount++), path);
+}
+
+static auto standardHandle(int64_t number) -> Value {
+    static Value handles[3];
+    if (openedCount == 0) {
+        handles[0] = handleFor(stdin, stringOf(text("<stdin>")));
+        handles[1] = handleFor(stdout, stringOf(text("<stdout>")));
+        handles[2] = handleFor(stderr, stringOf(text("<stderr>")));
+    }
+    return handles[number];
+}
+
+// intrinsic io.stdin/0
+extern "C" auto kex_io_stdin() -> Value {
+    return standardHandle(0);
+}
+
+// intrinsic io.stdout/0
+extern "C" auto kex_io_stdout() -> Value {
+    return standardHandle(1);
+}
+
+// intrinsic io.stderr/0
+extern "C" auto kex_io_stderr() -> Value {
+    return standardHandle(2);
+}
+
+static auto numberIn(Value handle) -> int64_t {
+    return numberOf(partsOf(handle)[1]);
+}
+
+static auto isStandard(Value handle) -> bool {
+    return numberIn(handle) < 3;
+}
+
+// The file to read from, or null; to write to for `writes`. C wants a seek
+// between the two.
+static auto fileOf(Value handle, bool writes) -> FILE* {
+    auto& open = opened[numberIn(handle)];
+    if (open.file && open.wrote != writes) {
+        if (!isStandard(handle)) {
+            fseek(open.file, 0, SEEK_CUR);
+        }
+        open.wrote = writes;
+    }
+    if (open.file == stdin) {
+        // What was asked for is seen before the answer is waited for.
+        fflush(stdout);
+    }
+    return open.file;
+}
+
+static auto readFailed() -> Value {
+    return taggedOf(known.error, atomNamed("ReadFailed"));
+}
+
+static auto nothingRead(FILE* file) -> Value {
+    return ferror(file) ? readFailed() : taggedOf(known.ok, known.none);
+}
+
+// `Ok(text)`, or `Ok(Just(text))` for a part of the file.
+static auto textRead(Text bytes, bool isPart) -> Value {
+    const auto wrong = notUtf8(bytes);
+    if (wrong >= 0) {
+        return taggedOf(known.error, taggedOf(atomNamed("InvalidUtf8"), small(wrong)));
+    }
+    const auto string = stringOf(bytes);
+    return taggedOf(known.ok, isPart ? justOf(string) : string);
+}
+
+static auto isOutput(Value handle) -> bool {
+    return numberIn(handle) == 1 || numberIn(handle) == 2;
+}
+
+// intrinsic file.open/2
+extern "C" auto kex_file_open(Value path, Value mode) -> Value {
+    const auto asked = textOf(mode);
+    const auto* how = sameText(asked, text("FS.Write"))       ? "w"
+                      : sameText(asked, text("FS.Append"))    ? "a"
+                      : sameText(asked, text("FS.ReadWrite")) ? "r+"
+                                                              : "r";
+    standardHandle(0);
+    const PathOf name(path);
+    auto* file = name ? fopen(name.text(), how) : nullptr;
+    struct stat about;
+    if (file && fstat(fileno(file), &about) == 0 && S_ISDIR(about.st_mode)) {
+        fclose(file);
+        file = nullptr;
+        errno = EISDIR;
+    }
+    if (file) {
+        fcntl(fileno(file), F_SETFD, FD_CLOEXEC);
+    }
+    return file
+               ? taggedOf(known.ok, handleFor(file, path))
+               : taggedOf(known.error, taggedOf(atomNamed("FS.OpenFailed"), path, reasonOf(errno)));
+}
+
+// intrinsic filehandle.readLine/1
+extern "C" auto kex_filehandle_readLine(Value handle) -> Value {
+    if (isOutput(handle)) {
+        return taggedOf(known.ok, known.none);
+    }
+    auto* file = fileOf(handle, false);
+    if (!file) {
+        return readFailed();
+    }
+    static char* line = nullptr;
+    static size_t size = 0;
+    auto count = getline(&line, &size, file);
+    if (count < 0) {
+        return nothingRead(file);
+    }
+    if (line[count - 1] == '\n') {
+        count--;
+        if (count > 0 && line[count - 1] == '\r') {
+            count--;
+        }
+    }
+    return textRead({line, count}, true);
+}
+
+// intrinsic filehandle.readChar/1
+extern "C" auto kex_filehandle_readChar(Value handle) -> Value {
+    if (isOutput(handle)) {
+        return taggedOf(known.ok, known.none);
+    }
+    auto* file = fileOf(handle, false);
+    if (!file) {
+        return readFailed();
+    }
+    const auto lead = getc(file);
+    if (lead == EOF) {
+        return nothingRead(file);
+    }
+    char bytes[4] = {static_cast<char>(lead)};
+    const int64_t width = lead >= 0xf0 ? 4 : lead >= 0xe0 ? 3 : lead >= 0xc2 ? 2 : 1;
+    int64_t count = 1;
+    while (count < width) {
+        const auto next = getc(file);
+        if (next == EOF) {
+            break;
+        }
+        bytes[count++] = static_cast<char>(next);
+    }
+    return textRead({bytes, count}, true);
+}
+
+// What is left of the file, or none.
+static auto restOf(Value handle) -> Value {
+    auto* file = isOutput(handle) ? nullptr : fileOf(handle, false);
+    if (!file) {
+        return known.none;
+    }
+    Writer out(Kind::String, 4096);
+    char part[65536];
+    for (;;) {
+        const auto count = fread(part, 1, sizeof part, file);
+        out.add({part, static_cast<int64_t>(count)});
+        if (count < sizeof part) {
+            return ferror(file) ? known.none : out.value();
+        }
+    }
+}
+
+// intrinsic filehandle.read/1
+extern "C" auto kex_filehandle_read(Value handle) -> Value {
+    const auto rest = restOf(handle);
+    return rest == known.none ? readFailed() : textRead(textOf(rest), false);
+}
+
+// intrinsic filehandle.readBytes/1
+extern "C" auto kex_filehandle_readBytes(Value handle) -> Value {
+    const auto rest = restOf(handle);
+    return rest == known.none ? readFailed() : taggedOf(known.ok, binaryOf(textOf(rest)));
+}
+
+// intrinsic filehandle.getChunk/2
+// At most `limit` bytes; of the standard input a line, so that none waits.
+extern "C" auto kex_filehandle_getChunk(Value handle, Value limit) -> Value {
+    auto* file = isOutput(handle) ? nullptr : fileOf(handle, false);
+    const auto most = howMany(limit);
+    if (!file || most <= 0) {
+        return readFailed();
+    }
+    Writer out(Kind::String, 4096);
+    int64_t count = 0;
+    while (count < most) {
+        const auto byte = getc(file);
+        if (byte == EOF) {
+            break;
+        }
+        const auto read = static_cast<char>(byte);
+        out.add({&read, 1});
+        count++;
+        if (file == stdin && read == '\n') {
+            break;
+        }
+    }
+    return count == 0 ? nothingRead(file)
+                      : taggedOf(known.ok, justOf(binaryOf(textOf(out.value()))));
+}
+
+// intrinsic filehandle.eof?/1
+extern "C" auto kex_filehandle_eof_(Value handle) -> Value {
+    if (isStandard(handle)) {
+        return known.no;
+    }
+    auto* file = fileOf(handle, false);
+    const auto next = file ? getc(file) : EOF;
+    if (next != EOF) {
+        ungetc(next, file);
+    } else if (file) {
+        clearerr(file);
+    }
+    return next == EOF ? known.yes : known.no;
+}
+
+// What is written is in the file at once, for whoever reads it. False with
+// `errno`.
+static auto writeThrough(Value handle, Text bytes) -> bool {
+    auto* file = fileOf(handle, true);
+    if (!file || file == stdin) {
+        errno = EBADF;
+        return false;
+    }
+    if (file == stderr) {
+        fflush(stdout);
+    }
+    write(bytes, file);
+    const bool worked = (file == stdout || fflush(file) == 0) && !ferror(file);
+    clearerr(file);
+    return worked;
+}
+
+// intrinsic filehandle.print/2
+extern "C" auto kex_filehandle_print(Value handle, Value content) -> Value {
+    writeThrough(handle, textOf(kex_kex_show(content)));
+    return known.voidValue;
+}
+
+// intrinsic filehandle.printLine/2
+extern "C" auto kex_filehandle_printLine(Value handle, Value content) -> Value {
+    writeThrough(
+        handle, textOf(joined(textOf(kex_kex_show(content)), text("\n"), text(""), text(""))));
+    return known.voidValue;
+}
+
+// intrinsic filehandle.put/2
+extern "C" auto kex_filehandle_put(Value handle, Value content) -> Value {
+    if (writeThrough(handle, textOf(isBinary(content) ? partsOf(content)[1] : content))) {
+        return taggedOf(known.ok, known.voidValue);
+    }
+    const auto why = !opened[numberIn(handle)].file ? text("closed")
+                     : errno == EBADF               ? text("ebadf")
+                     : errno == ENOSPC              ? text("enospc")
+                     : errno == EPIPE               ? text("epipe")
+                                                    : text("eio");
+    return taggedOf(known.error, taggedOf(atomNamed("WriteFailed"), stringOf(why)));
+}
+
+// intrinsic filehandle.seek/2
+extern "C" auto kex_filehandle_seek(Value handle, Value offset) -> Value {
+    auto* file = opened[numberIn(handle)].file;
+    if (isStandard(handle) || !file || !isSmall(offset) || numberOf(offset) < 0 ||
+        fseek(file, numberOf(offset), SEEK_SET) != 0) {
+        return readFailed();
+    }
+    return taggedOf(known.ok, known.voidValue);
+}
+
+// intrinsic filehandle.reset/1
+extern "C" auto kex_filehandle_reset(Value handle) -> Value {
+    return kex_filehandle_seek(handle, small(0));
+}
+
+// intrinsic filehandle.close/1
+extern "C" auto kex_filehandle_close(Value handle) -> Value {
+    auto& open = opened[numberIn(handle)];
+    if (!isStandard(handle) && open.file) {
+        fclose(open.file);
+        open.file = nullptr;
+    }
+    return known.voidValue;
+}
+
+// intrinsic io.prompt/2
+// Without the completions, which are for a line editor.
+extern "C" auto kex_io_prompt(Value prompt, Value) -> Value {
+    write(textOf(prompt), stdout);
+    return kex_filehandle_readLine(standardHandle(0));
 }
 
 // ── Output ──────────────────────────────────────────────────────────────────
