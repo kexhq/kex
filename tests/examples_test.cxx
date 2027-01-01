@@ -287,13 +287,9 @@ int main() {
         });
         it("monad.kex", []() { assertTrue(runFileOk("examples/monad.kex")); });
         it("brew.kex", []() {
-            // The last line has the time it took.
-            auto output = runFile("examples/brew.kex");
-            assertTrue(
-                output.starts_with(
-                    "latte after 300 ms\ntea after 100 ms\n"
-                    "mocha after 200 ms\nall three in "),
-                output);
+            assertEqual(
+                runFile("examples/brew.kex"),
+                "latte after 300 ms\ntea after 100 ms\nmocha after 200 ms\n", "");
         });
         it("shopping_list.kex", []() {
             assertEqual(
