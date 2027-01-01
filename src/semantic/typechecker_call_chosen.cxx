@@ -24,54 +24,6 @@ auto TypeChecker::retakeOnFirstValue(CallSite& site) -> std::optional<TypePtr> {
                 site.importedFunctions[selected - site.localSigCount]->sourceModule;
         }
     }
-    // `f(x, a)` is `x.f(a)` written another way (kexhq/kex#1588), after its module is recorded
-    // above, which the LSP documents it by. A function an import declares in a `make` block or a
-    // trait is reached through its first argument, and only the form `x.f(a)` records which one:
-    // lowered by its name, `to(clock, String)` went to the generic `to` where `clock.to(String)`
-    // went to Showable's, and printed the record's fields on BEAM instead of its own `showValue`.
-    // Checked as that form, the two are one call.
-    if (!site.dotCall && site.callExpr && site.sigs == &site.merged &&
-        !kex::mangle::hasScope(site.name)) {
-        const auto* call = std::get_if<ast::FunctionCall>(&site.callExpr->kind);
-        const auto selected = static_cast<size_t>(site.fullMatches[0] - site.merged.data());
-        const bool throughFirstArgument =
-            selected >= site.localSigCount &&
-            selected - site.localSigCount < site.importedFunctions.size() &&
-            site.importedFunctions[selected - site.localSigCount]->isReceiverFunction;
-        // Not where one of the program's own functions takes the call as well: written `f(x)`, it
-        // is the one that runs (spec/local_function_default_beside_prelude.kex), which the ranking
-        // of #1588 is to make the rule for both forms.
-        const auto userCandidates = site.localSigCount + site.importedFunctions.size();
-        const bool ownAlsoMatches = std::any_of(
-            site.fullMatches.begin(), site.fullMatches.end(), [&](const Signature* sig) {
-                return static_cast<size_t>(sig - site.merged.data()) >= userCandidates;
-            });
-        if (call && throughFirstArgument && !ownAlsoMatches && call->namedArgs.empty() &&
-            !call->args.empty()) {
-            std::vector<const ast::Expr*> values;
-            for (const auto& arg : call->args) {
-                values.push_back(arg.get());
-            }
-            if (call->block) {
-                values.push_back(call->block->get());
-            }
-            if (values.size() == site.argTypes.size()) {
-                const auto result =
-                    decideCallOnFirstValue(*site.callExpr, site.name, values, site.argTypes);
-                // The call as written is the one an editor asks about: what was selected for the
-                // form it was checked as.
-                if (const auto decided = m_letterReceiverCalls.find(site.callExpr);
-                    decided != m_letterReceiverCalls.end()) {
-                    if (const auto selection = m_selectedCallSignatures.find(decided->second);
-                        selection != m_selectedCallSignatures.end()) {
-                        m_selectedCallSignatures[site.callExpr] = selection->second;
-                    }
-                }
-
-                return result;
-            }
-        }
-    }
     return std::nullopt;
 }
 
@@ -155,35 +107,7 @@ auto TypeChecker::recordDotTarget(CallSite& site, const Signature& matched)
         // when they share a backend module — the checks above only notice ambiguity across modules.
         // Without this, `x.to(String)` on an unconstrained `x` bound it to Measure because
         // units.kex's `to` happened to sort first, and `let show(x) = x.to(String)` inferred as
-        // `Measure -> String`, rejecting `show(42)`. `x.route` on an unconstrained `x` is as much a
-        // read of some record's `route` FIELD as a call of this function, when a record in view
-        // declares one. Taking the function typed the receiver as the function's owner: a closure's
-        // `context.route` became a call on an unrelated record the moment that record gained a
-        // `route` function (kexhq/kex#476). Neither is evidence; leave both open.
-        if (receiverUnknown && isReceiver && site.argTypes.size() == 1 && !matched.params.empty()) {
-            const auto owner = typeToString(resolve(matched.params.front()));
-            const auto ownerBase = owner.substr(0, owner.find('<'));
-            auto inView = [&](const std::string& record) {
-                if (m_programRecords.count(record)) {
-                    return true;
-                }
-                auto imports = [&](const std::vector<ImportSelection>& list) {
-                    return std::any_of(
-                        list.begin(), list.end(), [&](const ImportSelection& import) {
-                            return record.rfind(import.module + ".", 0) == 0;
-                        });
-                };
-                if (imports(m_declarationImports)) {
-                    return true;
-                }
-                return std::any_of(m_importScopeStack.begin(), m_importScopeStack.end(), imports);
-            };
-            for (const auto& [record, fields] : m_recordFields) {
-                if (record != ownerBase && fields.count(site.name) && inView(record)) {
-                    return Type::unknown();
-                }
-            }
-        }
+        // `Measure -> String`, rejecting `show(42)`.
         if (!site.ambiguousReceiver && receiverUnknown && site.fullMatches.size() > 1) {
             std::string receiverType;
             for (const auto* candidate : site.fullMatches) {

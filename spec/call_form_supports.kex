@@ -1,0 +1,10 @@
+# `supports?(m, name)` is `m.supports?(name)`, as for any function
+# (kexhq/kex#1588). On its own, as not every backend describes a module.
+
+module Shapes do
+  let cube(n: Integer) -> Integer = n * n * n
+end
+
+main do
+  IO.printLine(supports?(Shapes.module, :cube))
+end

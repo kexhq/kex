@@ -1,0 +1,55 @@
+# `f(x, a)` and `x.f(a)` are one call, whatever `f` is (kexhq/kex#1588). The
+# program's own `make` functions were "undefined" in the first form, and an
+# overload was picked by the value on the BEAM, where a distinct type does not
+# show.
+
+distinct type UserId = String
+distinct type TeamId = String
+
+record Box do
+  size : Integer
+end
+
+make Box do
+  let find(id: UserId) -> String = "user"
+  let find(id: TeamId) -> String = "team"
+  let find(text: String) -> String = "text"
+
+  let titled(label: String, loud: Bool = false) -> String do
+    let text = "${label} ${@size}"
+    loud then text.upperCase else text
+  end
+
+  # Beside a plain `wrap` that takes another number of arguments.
+  let wrap(text: String) -> String = "{${text}}"
+  let wrapped -> String = wrap(this, "in")
+
+  # Another type's function of the name of one of this type's own.
+  let compare(other: Box) -> Ordering = compare(@size, other.size)
+end
+
+let kind(value: String | Integer) -> String = is?(value, String) then "text" else "number"
+
+let wrap(text: String) -> String = "[${text}]"
+
+main do
+  let box = Box { size: 1 }
+  IO.printLine(find(box, as("a", UserId)))
+  IO.printLine(find(box, as("a", TeamId)))
+  IO.printLine(find(box, "a"))
+
+  IO.printLine(titled(box, "box"))
+  IO.printLine(titled(box, "box", loud: true))
+  IO.printLine(compare(box, Box { size: 2 }))
+
+  IO.printLine("${box.wrapped} ${wrap(box, "out")} ${wrap("plain")}")
+
+  var seen = [1]
+  push!(seen, 2)
+  IO.printLine(seen)
+  IO.printLine("${kind("a")} ${kind(1)}")
+  IO.printLine(to(["1", "2"], [String]).or([]).map(&.length))
+
+  let power: Measure<Quantity.Power> = Units.SI.watt(11_111)
+  IO.printLine(to(power, String, in: Units.SI.kilo(Units.SI.Watt)).or("none"))
+end

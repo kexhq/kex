@@ -32,6 +32,8 @@ spec/binary_io.spec.kex	refused: fs.file/2
 spec/bits.spec.kex	refused: bits.and/2
 spec/bits_literal_positions.kex	refused: bits.and/2
 spec/block_scope_shadowing.kex	refused
+spec/call_form_slot.kex	refused: process.server_call/4
+spec/call_form_supports.kex	refused: module.describe/2
 spec/capabilities.kex	refused: process.self/0
 spec/capability_mock_files.spec.kex	refused: test.require_mocks_allowed/1
 spec/capability_time_clock.spec.kex	refused: process.self/0

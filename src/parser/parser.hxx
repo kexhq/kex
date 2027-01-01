@@ -64,6 +64,8 @@ private:
     auto peekNext() const -> const Token&;
     auto peekAt(int offset) const -> const Token&;
     auto toArgumentIsValue() const -> bool;
+    auto atConversionTarget() const -> bool;
+    auto parseConversionTarget(ast::TypeExprPtr& targetType) -> ast::ExprPtr;
     auto advance() -> const Token&;
     auto atEnd() const -> bool;
     auto check(TokenType type) const -> bool;

@@ -293,6 +293,9 @@ struct DotCall {
     SourceLocation nameLocation = {};
     // As FunctionCall::reifiedConstructor, for one written with its module.
     bool reifiedConstructor = false;
+    // Written `f(x, a)`: the same call, except that it never reads a field
+    // named `f` of `x` (TypeChecker::callOnFirstArgument, kexhq/kex#1588).
+    bool firstArgumentForm = false;
 };
 
 struct FunctionCall {
@@ -303,6 +306,8 @@ struct FunctionCall {
     // Set only by constant reification for a known ADT constructor. Source
     // calls still need an explicit `compiled do` declaration to be folded.
     bool reifiedConstructor = false;
+    // As DotCall::targetType, for `to(x, T)` and `as(x, T)`.
+    TypeExprPtr targetType = {};
 };
 
 // Kept distinct from FunctionCall until semantic analysis has resolved and

@@ -387,6 +387,7 @@ private:
                     type(kind.targetType);
                 } else if constexpr (std::is_same_v<T, ast::FunctionCall>) {
                     dotted(kind.name, true);
+                    type(kind.targetType);
                 } else if constexpr (std::is_same_v<T, ast::TaggedLiteral>) {
                     dotted(kind.tag, true);
                 } else if constexpr (std::is_same_v<T, ast::RecordConstruction>) {

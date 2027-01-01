@@ -1,0 +1,19 @@
+# A slot is called as any function is: `add(counter, 2)` is `counter.add(2)`
+# (kexhq/kex#1588). The first form was undefined in the interpreter.
+
+record Counter do
+  count : Integer = 0
+end
+
+serving Counter do
+  slot add(by: Integer) -> Integer do
+    new.count = @count + by
+    new.count
+  end
+end
+
+main do
+  let counter = Process.spawn(Counter {})
+  IO.printLine(add(counter, 2))
+  IO.printLine(add(counter, 3, within: 1000))
+end

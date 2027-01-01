@@ -63,7 +63,7 @@ src/semantic/type_unions.cxx 3
 src/semantic/typechecker.cxx 101
 src/semantic/typechecker_call.cxx 2
 src/semantic/typechecker_call_candidates.cxx 23
-src/semantic/typechecker_call_chosen.cxx 3
+src/semantic/typechecker_call_chosen.cxx 2
 src/semantic/typechecker_call_match.cxx 4
 src/semantic/typechecker_call_mismatch.cxx 3
 src/semantic/typechecker_definition.cxx 4

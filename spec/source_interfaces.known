@@ -63,8 +63,6 @@ error_measure_power_overload	output differs
 error_measure_products	[KEXET-0001]: Error, type mismatch: expected Measure<Time>, got Measure<Area>
 error_function_on_qualified_imported_type	output differs
 error_function_on_wrong_receiver	[KEXET-0491]: Error, `even?` expects argument 1 to be Integer, but got Result<Integer, NumberParseError<Integer>>
-error_function_outside_except_import	output differs
-error_function_outside_only_import	output differs
 error_named_retry_option	[KEXET-0491]: Error, `Control.Retry.Retry.run` expects argument 1 to be Block<A>, but got Float
 error_nested_stdlib_make_needs_using	[KEXET-0415]: Error, `<` is not defined for Integer and Measure<Length>
 error_never_equal	[KEXET-0494]: Error, `Result<Integer, NumberParseError<Integer>>` and `Integer` are never equal: compare with `Ok(value)`, or unwrap first (`.or(default)`, a `match`)
@@ -137,8 +135,6 @@ qualified_type_make_function	[KEXET-0472]: Error, `Complex.Complex.fromNumber` e
 regex_basics	[KEXET-0491]: Error, `split` expects argument 2 to be String, but got Regex.Regex
 regex_global_matches	[KEXET-0491]: Error, `split` expects argument 2 to be String, but got Regex.Regex
 regex_replace_after_matches	[KEXET-0491]: Error, `split` expects argument 2 to be String, but got Regex.Regex
-retry_constructor_scope	[KEXET-0491]: Error, `Control.Retry.Retry.run` expects argument 1 to be Block<A>, but got Integer
-retry_import_defaults	[KEXET-0491]: Error, `Control.Retry.Retry.run` expects argument 1 to be Block<A>, but got Integer
 serving_message_error_constructors	[KEXET-0001]: Error, type mismatch: expected MessageError, got MessageError.MessageError.NoProcess
 serving_timers.spec	[KEXET-0560]: Error, undefined function `fireAll` for `Mock.Timers`. `Mock.Timers` adds it: add `using Mock.Timers` to call it
 short_name_after_using	[KEXET-0560]: Error, undefined function `enqueue` for `Data.Queue.Queue<A>`. `Data.Queue.Queue` adds it: add `using Data.Queue.Queue` to call it
@@ -152,11 +148,7 @@ traverse_sequence	[KEXET-0491]: Error, `inspected` expects argument 1 to be Insp
 tuple_block_spread	[KEXET-0491]: Error, `eachIndexed` expects argument 2 to be A -> (Integer -> Void), but got (String, Integer, Bool) -> C -> D -> E -> Void
 type_construct_beam	[KEXET-0509]: Error, `showValue` doesn't work on every value an `Any` can hold: check the type first with a `match` (`n: Integer => ...`), or convert it with `.to(T)`
 type_construct	[KEXET-0509]: Error, `showValue` doesn't work on every value an `Any` can hold: check the type first with a `match` (`n: Integer => ...`), or convert it with `.to(T)`
-type_declarations	[KEXET-0570]: Error, `Date.parse` takes 1 parameter, and a bare name is a call: write `~Date.parse` for the function itself, or `Date.parse(...)` to call it
 type_name_monoid_identity	[KEXET-0570]: Error, `Integer.identity` takes 1 parameter, and a bare name is a call: write `~Integer.identity` for the function itself, or `Integer.identity(...)` to call it
-type_of_static	[KEXET-0570]: Error, `Date.parse` takes 1 parameter, and a bare name is a call: write `~Date.parse` for the function itself, or `Date.parse(...)` to call it
 type_parse_beam	[KEXET-0509]: Error, `showValue` doesn't work on every value an `Any` can hold: check the type first with a `match` (`n: Integer => ...`), or convert it with `.to(T)`
 type_parse	[KEXET-0509]: Error, `showValue` doesn't work on every value an `Any` can hold: check the type first with a `match` (`n: Integer => ...`), or convert it with `.to(T)`
 unary_operator	[KEXET-0420]: Error, unary '-' requires a number, got Complex.Complex
-uri_normalize_resolve_parity	[KEXET-0480]: Error, ambiguous imported receiver function 'error' is provided by both '' and 'Kex.Assert'
-uri_rejected_input_parity	[KEXET-0480]: Error, ambiguous imported receiver function 'error' is provided by both '' and 'Kex.Assert'
