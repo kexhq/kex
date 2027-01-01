@@ -37,7 +37,6 @@ spec/binary_io.spec.kex	refused: directory.temporary/0
 spec/bits.spec.kex	refused: bits.and/2
 spec/bits_literal_positions.kex	refused: bits.and/2
 spec/block_scope_shadowing.kex	refused
-spec/block_tuple_param.kex	refused: stream.generate/2
 spec/capabilities.kex	refused: process.self/0
 spec/capability_io.kex	refused: filehandle.readChar/1
 spec/capability_mock_files.spec.kex	refused: file.exists?/1
@@ -59,9 +58,9 @@ spec/errorable_stdlib_errors.kex	refused: ast.parse/1
 spec/evaluator_both_backends.kex	refused: evaluator.run/1
 spec/evaluator_embed.kex	refused: evaluator.run/2
 spec/evaluator_file_digest.kex	refused: evaluator.run/1
-spec/feed_owner.kex	refused: feed.elements/1
-spec/feed_reads_are_foul.kex	refused: feed.elements/1
-spec/file_feed_ends.kex	refused: feed.empty/0
+spec/feed_owner.kex	refused: process.await/2
+spec/feeds_of_files.kex	refused: file.delete/1
+spec/file_feed_ends.kex	refused: file.delete/1
 spec/file_open_block.spec.kex	refused: file.open/2
 spec/filehandle_seek_reset.spec.kex	refused: file.open/2
 spec/filehandle_seek_reset_beam.spec.kex	refused: file.open/2
@@ -79,7 +78,7 @@ spec/imported_constructor_type.kex	refused: type.constructorsOf/1
 spec/imported_constructor_type_beam.kex	refused: type.constructorsOf/1
 spec/inspect_literals.kex	refused: atom.from/1
 spec/inspect_opaque_runtime_values.kex	refused: process.self/0
-spec/io_ops.kex	refused: feed.empty/0
+spec/io_ops.kex	refused: file.append/2
 spec/io_process_parity.spec.kex	refused: directory.current/0
 spec/json_error_parity.kex	refused: json.decode/1
 spec/json_null_value.kex	refused: json.decode/1
@@ -173,8 +172,6 @@ spec/sized_integer_truncate.kex	refused: bits.and/2
 spec/slot_tail_patterns.kex	refused: process.server_call/4
 spec/spawn_copies_vars.kex	refused: process.self/0
 spec/stdlib_block_specialization.kex	refused
-spec/stream_block_spreads_tuple.kex	refused: stream.filter/2
-spec/streams.kex	refused: stream.drop/2
 spec/string_bytes_tuple_items.kex	refused: string.fromBytes/1
 spec/string_codepoint_parity.kex	refused: string.graphemeCount/1
 spec/string_graphemes.kex	refused: string.graphemeCount/1
