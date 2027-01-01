@@ -2101,6 +2101,7 @@ end
         // takes: it goes into a list of its own here, with the reason.
         it("have the intrinsics listed here", []() {
             const std::set<std::string> both{
+                "atom.from/1",
                 "atom.name/1",
                 "binary.at/2",
                 "binary.base64/1",
@@ -2114,6 +2115,18 @@ end
                 "binary.length/1",
                 "binary.render/1",
                 "binary.take/2",
+                "bits.and/2",
+                "bits.clear/2",
+                "bits.count/1",
+                "bits.not/1",
+                "bits.or/2",
+                "bits.set/2",
+                "bits.shiftLeft/2",
+                "bits.shiftRight/2",
+                "bits.test?/2",
+                "bits.toggle/2",
+                "bits.width/1",
+                "bits.xor/2",
                 "char.codepoint/1",
                 "char.is_alpha/1",
                 "char.is_digit/1",
@@ -2169,6 +2182,7 @@ end
                 "feed.toStream/1",
                 "float.formatFixed/2",
                 "float.fromDigits/1",
+                "float.scaleUnit/3",
                 "fun.applyIndexed/3",
                 "fun.applyItem/2",
                 "fun.convertTo/2",
@@ -2220,15 +2234,18 @@ end
                 "list.min/1",
                 "list.minBy/2",
                 "list.partition/2",
+                "list.product/1",
                 "list.push/2",
                 "list.reject/2",
                 "list.reverse/1",
                 "list.sort/1",
+                "list.sort/2",
                 "list.sortKeyed/1",
                 "list.sum/1",
                 "list.take/2",
                 "list.uniq/1",
                 "list.zip/2",
+                "lists.all/2",
                 "lists.append/2",
                 "map.count/1",
                 "map.delete/2",
@@ -2281,6 +2298,7 @@ end
                 "number.neq/2",
                 "number.pow/3",
                 "number.round/1",
+                "number.sqrt/1",
                 "number.sub/3",
                 "number.toInteger/1",
                 "prelude.==/2",
@@ -2322,7 +2340,9 @@ end
                 "process.whereIs/1",
                 "range.bounds/1",
                 "range.by/2",
+                "range.first/1",
                 "range.items/1",
+                "range.last/1",
                 "range.make/2",
                 "range.member/2",
                 "range.reverse/1",
@@ -2406,6 +2426,7 @@ end
                 "value.get/1",
                 "value.leave/2",
                 "value.spawn/1",
+                "value.tuple_to_list/1",
             };
             const std::set<std::string> onlyJavaScript{};
             // A page has no files.
@@ -3278,6 +3299,50 @@ end
                     ":10:32: runtime error: division by zero\nError(ServerCrashed)\n"
                     "book: Shutdown\n[true, true]\n1\n",
                 0);
+        });
+
+        it("calculate with bits, sort by a block and find atoms", []() {
+            programPrints(
+                R"KEX(foul tick(counter: Process.Shared<Integer>, a: Integer, b: Integer) -> Ordering do
+  Task.sleep(0)
+  counter.put(counter.get.or(0) + 1)
+  (a % 10).compare(b % 10)
+end
+
+main do
+  using Bits
+  let big = 2 ^ 70
+  IO.printLine([and(12, 10), or(12, 10), xor(12, 10), not(5), not(-1)])
+  IO.printLine([and(-1, big), or(big, 1), xor(-big, big), and(-12, 255)])
+  IO.printLine([shiftLeft(3, 70), shiftRight(big, 69), shiftRight(-5, 1), shiftRight(-5, 100), shiftLeft(-1, 3)])
+  IO.printLine([test?(5, 0), test?(5, 1), test?(-1, 200), test?(big, 70)])
+  IO.printLine([set(0, 65), clear(big + 1, 70), toggle(5, 0), clear(-1, 0)])
+  IO.printLine([count(0), count(255), count(big - 1), width(0), width(255), width(big)])
+  IO.printLine([31, 12, 21, 42, 11, 2].sort { |a, b| (a % 10).compare(b % 10) })
+  IO.printLine([3, 1, 2].sort { |a, b| b.compare(a) })
+  let counter = Process.Shared.named("asked")
+  IO.printLine([31, 12, 21, 42, 11, 2].sort { |a, b| tick(counter, a, b) })
+  IO.printLine(counter.get.or(0) > 5)
+  IO.printLine([2, 3, 2 ^ 40, 2 ^ 40].product)
+  IO.printLine([(1..9).first, (1..9).last, (1..9).by(3).last])
+  IO.printLine([("rea" + "dy").to(Atom), ("no such " + "atom").to(Atom)])
+  IO.printLine(:ready)
+end
+)KEX",
+                "[8, 14, 6, -6, 0]\n"
+                "[1180591620717411303424, 1180591620717411303425, -2361183241434822606848, 244]\n"
+                "[3541774862152233910272, 2, -3, -1, -8]\n"
+                "[true, false, true, true]\n"
+                "[36893488147419103232, 1, 4, -2]\n"
+                "[0, 8, 70, 0, 8, 71]\n"
+                "[31, 21, 11, 12, 42, 2]\n"
+                "[3, 2, 1]\n"
+                "[31, 21, 11, 12, 42, 2]\n"
+                "true\n"
+                "7253554917687775048237056\n"
+                "[Just(1), Just(9), Just(7)]\n"
+                "[Just(:ready), None]\n"
+                ":ready\n");
         });
 
         it("say what is wrong with a --platform", []() {

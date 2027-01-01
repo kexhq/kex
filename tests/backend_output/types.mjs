@@ -2,34 +2,34 @@
 function kex_types_main$0() {
   const _ir_T$1 = new kex.Tagged("Circle", [2]);
   const _ir_T$2 = new kex.Tagged("Box", [2, 3]);
-  const _ir_T$3 = new kex.Cons(kex.atom("Dot"), new kex.Cons(_ir_T$1, new kex.Cons(_ir_T$2, kex.nil)));
-  const outer_site_$4 = kex.value_enter("types.kex:22:47");
-  const placed_$5 = kex_types_map_List__block0$6(_ir_T$3);
-  const _ir_T$7 = kex.value_leave(outer_site_$4, placed_$5);
-  const _ir_T$8 = (arg0$9) => {
-    return kex.prelude_showValue(arg0$9);
+  const _ir_T$3 = new kex.Cons(atom_Dot$4, new kex.Cons(_ir_T$1, new kex.Cons(_ir_T$2, kex.nil)));
+  const outer_site_$5 = kex.value_enter("types.kex:22:47");
+  const placed_$6 = kex_types_map_List__block0$7(_ir_T$3);
+  const _ir_T$8 = kex.value_leave(outer_site_$5, placed_$6);
+  const _ir_T$9 = (arg0$10) => {
+    return kex.prelude_showValue(arg0$10);
   }
-  const _ir_T$10 = [_ir_T$8];
-  const outer_site_$11 = kex.value_enter("types.kex:22:15");
-  const placed_$12 = Kex_IO_printLine$13(_ir_T$7, _ir_T$10, kex.emptyMap);
-  const _ir_S$14 = kex.value_leave(outer_site_$11, placed_$12);
-  const _ir_T$15 = new kex.Tagged("Point", [1, 0]);
-  const _ir_T$16 = new kex.Cons(_ir_T$15, kex.nil);
-  const outer_site_$17 = kex.value_enter("types.kex:23:36");
-  const placed_$18 = kex_types_map_List__block1$19(_ir_T$16);
-  const _ir_T$20 = kex.value_leave(outer_site_$17, placed_$18);
-  const outer_site_$21 = kex.value_enter("types.kex:23:48");
-  const placed_$22 = kex_types_map_List__block2$23(_ir_T$20);
-  const _ir_T$24 = kex.value_leave(outer_site_$21, placed_$22);
-  const _ir_T$25 = (arg0$26) => {
-    return kex.prelude_showValue(arg0$26);
+  const _ir_T$11 = [_ir_T$9];
+  const outer_site_$12 = kex.value_enter("types.kex:22:15");
+  const placed_$13 = Kex_IO_printLine$14(_ir_T$8, _ir_T$11, kex.emptyMap);
+  const _ir_S$15 = kex.value_leave(outer_site_$12, placed_$13);
+  const _ir_T$16 = new kex.Tagged("Point", [1, 0]);
+  const _ir_T$17 = new kex.Cons(_ir_T$16, kex.nil);
+  const outer_site_$18 = kex.value_enter("types.kex:23:36");
+  const placed_$19 = kex_types_map_List__block1$20(_ir_T$17);
+  const _ir_T$21 = kex.value_leave(outer_site_$18, placed_$19);
+  const outer_site_$22 = kex.value_enter("types.kex:23:48");
+  const placed_$23 = kex_types_map_List__block2$24(_ir_T$21);
+  const _ir_T$25 = kex.value_leave(outer_site_$22, placed_$23);
+  const _ir_T$26 = (arg0$27) => {
+    return kex.prelude_showValue(arg0$27);
   }
-  const _ir_T$27 = [_ir_T$25];
-  const outer_site_$28 = kex.value_enter("types.kex:23:15");
-  const placed_$29 = Kex_IO_printLine$13(_ir_T$24, _ir_T$27, kex.emptyMap);
-  const _ir_R$30 = kex.value_leave(outer_site_$28, placed_$29);
-  const _ir_Sum$31 = kex.test_maybe_print_summary();
-  return _ir_R$30;
+  const _ir_T$28 = [_ir_T$26];
+  const outer_site_$29 = kex.value_enter("types.kex:23:15");
+  const placed_$30 = Kex_IO_printLine$14(_ir_T$25, _ir_T$28, kex.emptyMap);
+  const _ir_R$31 = kex.value_leave(outer_site_$29, placed_$30);
+  const _ir_Sum$32 = kex.test_maybe_print_summary();
+  return _ir_R$31;
 }
 
 // kex_types:map/List__block0/1
@@ -78,12 +78,12 @@ function kex_types_map_List__block2$0(a0) {
 
 // kex_types:area/1
 function kex_types_area$0(a0) {
-  if (a0 === kex.atom("Dot")) {
+  if (a0 === atom_Dot$1) {
     return 0;
   }
   if (kex.isTagged(a0, "Circle", 1)) {
-    const _ir_T$1 = kex.mul(3, a0.fields[0]);
-    return kex.mul(_ir_T$1, a0.fields[0]);
+    const _ir_T$2 = kex.mul(3, a0.fields[0]);
+    return kex.mul(_ir_T$2, a0.fields[0]);
   }
   if (kex.isTagged(a0, "Box", 2)) {
     return kex.mul(a0.fields[0], a0.fields[1]);

@@ -56,14 +56,14 @@ function kex_failures_map_List__block1$0(a0) {
 function kex_failures_quarter$0(a0) {
   const _ir_T$1 = kex_failures_half$2(a0);
   if (kex.isTagged(_ir_T$1, "Error", 1)) {
-    if (_ir_T$1.fields[0] === kex.atom("None")) {
-      return kex.atom("None");
+    if (_ir_T$1.fields[0] === atom_None$3) {
+      return atom_None$3;
     }
     return new kex.Tagged("Error", [_ir_T$1.fields[0]]);
   }
   if (kex.isTagged(_ir_T$1, "Ok", 1)) {
-    const first$3 = _ir_T$1.fields[0];
-    return kex_failures_half$2(first$3);
+    const first$4 = _ir_T$1.fields[0];
+    return kex_failures_half$2(first$4);
   }
   return kex.fun_patternMismatch("failures.kex:5:26: ", _ir_T$1);
 }

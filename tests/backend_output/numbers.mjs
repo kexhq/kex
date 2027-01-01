@@ -34,18 +34,18 @@ function kex_numbers_each_List__block0$0(p0) {
   self: for (;;) {
     const a0 = p0;
     if (a0 === kex.nil) {
-      return kex.atom("Kex.Unit");
+      return atom_Kex_Unit$1;
     }
     if (kex.isCons(a0)) {
-      const _ir_T_ir_B$1 = kex.add(a0.head, 1);
-      const _ir_T_ir_B$2 = kex.mul(a0.head, _ir_T_ir_B$1);
-      const _ir_T_ir_B$3 = (arg0$4) => {
-        return kex.prelude_showValue(arg0$4);
+      const _ir_T_ir_B$2 = kex.add(a0.head, 1);
+      const _ir_T_ir_B$3 = kex.mul(a0.head, _ir_T_ir_B$2);
+      const _ir_T_ir_B$4 = (arg0$5) => {
+        return kex.prelude_showValue(arg0$5);
       }
-      const _ir_T_ir_B$5 = [_ir_T_ir_B$3];
-      const outer_site_$6 = kex.value_enter("numbers.kex:18:33");
-      const placed_$7 = Kex_IO_printLine$8(_ir_T_ir_B$2, _ir_T_ir_B$5, kex.emptyMap);
-      const _ir_S$9 = kex.value_leave(outer_site_$6, placed_$7);
+      const _ir_T_ir_B$6 = [_ir_T_ir_B$4];
+      const outer_site_$7 = kex.value_enter("numbers.kex:18:33");
+      const placed_$8 = Kex_IO_printLine$9(_ir_T_ir_B$3, _ir_T_ir_B$6, kex.emptyMap);
+      const _ir_S$10 = kex.value_leave(outer_site_$7, placed_$8);
       p0 = a0.tail;
       continue self;
     }
@@ -58,19 +58,19 @@ function kex_numbers_each_List__block1$0(p0) {
   self: for (;;) {
     const a0 = p0;
     if (a0 === kex.nil) {
-      return kex.atom("Kex.Unit");
+      return atom_Kex_Unit$1;
     }
     if (kex.isCons(a0)) {
-      const t$1 = kex.floatValue(a0.head);
-      const _ir_T_ir_B$2 = kex_numbers_halfway$3(t$1, 2.5);
-      const _ir_T_ir_B$4 = (arg0$5) => {
-        return kex.prelude_showValue(arg0$5);
+      const t$2 = kex.floatValue(a0.head);
+      const _ir_T_ir_B$3 = kex_numbers_halfway$4(t$2, 2.5);
+      const _ir_T_ir_B$5 = (arg0$6) => {
+        return kex.prelude_showValue(arg0$6);
       }
-      const _ir_T_ir_B$6 = [_ir_T_ir_B$4];
-      const outer_site_$7 = kex.value_enter("numbers.kex:19:37");
-      const t$8 = new kex.Float(_ir_T_ir_B$2);
-      const placed_$9 = Kex_IO_printLine$10(t$8, _ir_T_ir_B$6, kex.emptyMap);
-      const _ir_S$11 = kex.value_leave(outer_site_$7, placed_$9);
+      const _ir_T_ir_B$7 = [_ir_T_ir_B$5];
+      const outer_site_$8 = kex.value_enter("numbers.kex:19:37");
+      const t$9 = new kex.Float(_ir_T_ir_B$3);
+      const placed_$10 = Kex_IO_printLine$11(t$9, _ir_T_ir_B$7, kex.emptyMap);
+      const _ir_S$12 = kex.value_leave(outer_site_$8, placed_$10);
       p0 = a0.tail;
       continue self;
     }
@@ -83,29 +83,29 @@ function kex_numbers_each_List__block2$0(p0) {
   self: for (;;) {
     const a0 = p0;
     if (a0 === kex.nil) {
-      return kex.atom("Kex.Unit");
+      return atom_Kex_Unit$1;
     }
     if (kex.isCons(a0)) {
-      let _ir_T_ir_B$1;
-      const t$2 = kex.atLeast(a0.head, 1);
-      chosen$3: {
-        if (t$2 === true) {
-          _ir_T_ir_B$1 = kex.less(a0.head, 10);
-          break chosen$3;
+      let _ir_T_ir_B$2;
+      const t$3 = kex.atLeast(a0.head, 1);
+      chosen$4: {
+        if (t$3 === true) {
+          _ir_T_ir_B$2 = kex.less(a0.head, 10);
+          break chosen$4;
         }
-        if (t$2 === false) {
-          _ir_T_ir_B$1 = false;
-          break chosen$3;
+        if (t$3 === false) {
+          _ir_T_ir_B$2 = false;
+          break chosen$4;
         }
         kex.noClause();
       }
-      const _ir_T_ir_B$4 = (arg0$5) => {
-        return kex.prelude_showValue(arg0$5);
+      const _ir_T_ir_B$5 = (arg0$6) => {
+        return kex.prelude_showValue(arg0$6);
       }
-      const _ir_T_ir_B$6 = [_ir_T_ir_B$4];
-      const outer_site_$7 = kex.value_enter("numbers.kex:20:34");
-      const placed_$8 = Kex_IO_printLine$9(_ir_T_ir_B$1, _ir_T_ir_B$6, kex.emptyMap);
-      const _ir_S$10 = kex.value_leave(outer_site_$7, placed_$8);
+      const _ir_T_ir_B$7 = [_ir_T_ir_B$5];
+      const outer_site_$8 = kex.value_enter("numbers.kex:20:34");
+      const placed_$9 = Kex_IO_printLine$10(_ir_T_ir_B$2, _ir_T_ir_B$7, kex.emptyMap);
+      const _ir_S$11 = kex.value_leave(outer_site_$8, placed_$9);
       p0 = a0.tail;
       continue self;
     }
@@ -147,7 +147,7 @@ function kex_numbers_sign$0(a0) {
           return 0;
         }
         if (t$4 === false) {
-          _ir_S$1 = kex.atom("Kex.Unit");
+          _ir_S$1 = atom_Kex_Unit$6;
           break chosen$5;
         }
         kex.noClause();

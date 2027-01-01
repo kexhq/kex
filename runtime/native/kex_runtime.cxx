@@ -973,6 +973,109 @@ extern "C" auto kex_pow(Value a, Value b, const char* site, int64_t count) -> Va
     return power(a, b, {site, count});
 }
 
+// ── Bits ────────────────────────────────────────────────────────────────────
+
+// intrinsic bits.and/2
+extern "C" auto kex_bits_and(Value a, Value b) -> Value {
+    return calculate(mpz_and, a, b);
+}
+
+// intrinsic bits.or/2
+extern "C" auto kex_bits_or(Value a, Value b) -> Value {
+    return calculate(mpz_ior, a, b);
+}
+
+// intrinsic bits.xor/2
+extern "C" auto kex_bits_xor(Value a, Value b) -> Value {
+    return calculate(mpz_xor, a, b);
+}
+
+// intrinsic bits.not/1
+extern "C" auto kex_bits_not(Value number) -> Value {
+    return subtract(small(-1), number, text(""));
+}
+
+// Where a bit is, for the function `name`.
+static auto placeOfBit(Value at, const char* name) -> mp_bitcnt_t {
+    if (!isSmall(at) ? mpz_sgn(Operand(at).number()) < 0 : numberOf(at) < 0) {
+        fail(textOf(joined(
+            text("Bits."), text(name), text(": bit position cannot be negative"), text(""))));
+    }
+    return isSmall(at) ? static_cast<mp_bitcnt_t>(numberOf(at)) : ~mp_bitcnt_t{0};
+}
+
+// A bit that is to be set takes this much room.
+static auto placeOfSetBit(Value at, const char* name) -> mp_bitcnt_t {
+    const auto place = placeOfBit(at, name);
+    constexpr auto kMostBits = mp_bitcnt_t{1} << 32;
+    if (place >= kMostBits) {
+        fail("the Integer is too large");
+    }
+    return place;
+}
+
+static auto shifted(void (*shift)(mpz_ptr, mpz_srcptr, mp_bitcnt_t), Value number, mp_bitcnt_t by)
+    -> Value {
+    mpz_t result;
+    mpz_init(result);
+    shift(result, Operand(number).number(), by);
+    return integerOf(result);
+}
+
+static auto bitAlone(Value at, const char* name) -> Value {
+    return shifted(mpz_mul_2exp, small(1), placeOfSetBit(at, name));
+}
+
+// intrinsic bits.shiftLeft/2
+extern "C" auto kex_bits_shiftLeft(Value number, Value by) -> Value {
+    return shifted(mpz_mul_2exp, number, placeOfSetBit(by, "shiftLeft"));
+}
+
+// intrinsic bits.shiftRight/2
+extern "C" auto kex_bits_shiftRight(Value number, Value by) -> Value {
+    return shifted(mpz_fdiv_q_2exp, number, placeOfBit(by, "shiftRight"));
+}
+
+// intrinsic bits.test?/2
+extern "C" auto kex_bits_test_(Value number, Value at) -> Value {
+    return truth(mpz_tstbit(Operand(number).number(), placeOfBit(at, "test?")) != 0);
+}
+
+// intrinsic bits.set/2
+extern "C" auto kex_bits_set(Value number, Value at) -> Value {
+    return kex_bits_or(number, bitAlone(at, "set"));
+}
+
+// intrinsic bits.clear/2
+extern "C" auto kex_bits_clear(Value number, Value at) -> Value {
+    return kex_bits_and(number, kex_bits_not(bitAlone(at, "clear")));
+}
+
+// intrinsic bits.toggle/2
+extern "C" auto kex_bits_toggle(Value number, Value at) -> Value {
+    return kex_bits_xor(number, bitAlone(at, "toggle"));
+}
+
+static auto failIfNegative(Value number, const char* message) -> void {
+    if (mpz_sgn(Operand(number).number()) < 0) {
+        fail(message);
+    }
+}
+
+// intrinsic bits.count/1
+extern "C" auto kex_bits_count(Value number) -> Value {
+    failIfNegative(number, "Bits.count is undefined for a negative Integer");
+    return small(static_cast<int64_t>(mpz_popcount(Operand(number).number())));
+}
+
+// intrinsic bits.width/1
+extern "C" auto kex_bits_width(Value number) -> Value {
+    failIfNegative(number, "Bits.width is undefined for a negative Integer");
+    return number == small(0)
+               ? number
+               : small(static_cast<int64_t>(mpz_sizeinbase(Operand(number).number(), 2)));
+}
+
 // intrinsic number.pow/3
 extern "C" auto kex_number_pow(Value a, Value b, Value site) -> Value {
     return power(a, b, textOf(site));
@@ -1003,6 +1106,11 @@ static auto mathNumber(Text what, Value value) -> double {
 
 static auto math(Text what, double (*operation)(double), Value value) -> Value {
     return mathResult(what, operation(mathNumber(what, value)));
+}
+
+// intrinsic number.sqrt/1
+extern "C" auto kex_number_sqrt(Value value) -> Value {
+    return math(text("sqrt"), sqrt, value);
 }
 
 // intrinsic math.sqrt/1
@@ -2347,6 +2455,12 @@ static auto addTypeName(Writer& out, Value value) -> void {
                                                   : text("Any"));
 }
 
+// intrinsic atom.from/1
+extern "C" auto kex_atom_from(Value value) -> Value {
+    const auto name = textOf(value);
+    return kex_atom(name.bytes, name.count);
+}
+
 // intrinsic atom.name/1
 extern "C" auto kex_atom_name(Value value) -> Value {
     return stringOf(textOf(value));
@@ -2560,6 +2674,16 @@ extern "C" auto kex_range_bounds(Value range) -> Value {
     parts[0] = partsOf(range)[1];
     parts[1] = partsOf(range)[2];
     return bounds;
+}
+
+// intrinsic range.first/1
+extern "C" auto kex_range_first(Value range) -> Value {
+    return partsOf(range)[1];
+}
+
+// intrinsic range.last/1
+extern "C" auto kex_range_last(Value range) -> Value {
+    return partsOf(range)[2];
 }
 
 // intrinsic range.step/1
@@ -2836,6 +2960,15 @@ extern "C" auto kex_list_sum(Value list) -> Value {
     return sum;
 }
 
+// intrinsic list.product/1
+extern "C" auto kex_list_product(Value list) -> Value {
+    auto product = small(1);
+    for (auto rest = elementsOf(list); isKind(rest, Kind::Cell); rest = partsOf(rest)[1]) {
+        product = multiply(product, partsOf(rest)[0], text(""));
+    }
+    return product;
+}
+
 // intrinsic list.map/2
 extern "C" auto kex_list_map(Value list, Value block) -> Value {
     ListWriter mapped;
@@ -2992,24 +3125,16 @@ extern "C" auto kex_list_get_3(Value list, Value index, Value otherwise) -> Valu
     return found == known.none ? otherwise : partsOf(found)[1];
 }
 
-static auto itself(Value value) -> Value {
-    return value;
-}
-
-static auto firstPart(Value pair) -> Value {
-    return partsOf(pair)[0];
-}
-
-// What an element is put in order by.
-using KeyOf = Value (*)(Value);
+// Whether `b` goes before `a`, which comes first as they are. `block` is what
+// the program orders them by, where it does.
+using GoesBefore = bool (*)(Value b, Value a, Value block);
 
 // Two lists in order as one, with equal elements of `first` before those of
 // `second`.
-static auto merged(Value first, Value second, KeyOf keyOf) -> Value {
+static auto merged(Value first, Value second, GoesBefore goesBefore, Value block) -> Value {
     ListWriter out;
     while (isKind(first, Kind::Cell) && isKind(second, Kind::Cell)) {
-        auto& from =
-            order(keyOf(partsOf(second)[0]), keyOf(partsOf(first)[0])) < 0 ? second : first;
+        auto& from = goesBefore(partsOf(second)[0], partsOf(first)[0], block) ? second : first;
         out.add(partsOf(from)[0]);
         from = partsOf(from)[1];
     }
@@ -3017,7 +3142,7 @@ static auto merged(Value first, Value second, KeyOf keyOf) -> Value {
 }
 
 // The first `count` elements of `list` in order.
-static auto sorted(Value list, int64_t count, KeyOf keyOf) -> Value {
+static auto sorted(Value list, int64_t count, GoesBefore goesBefore, Value block) -> Value {
     if (count == 0) {
         return known.nil;
     }
@@ -3026,24 +3151,47 @@ static auto sorted(Value list, int64_t count, KeyOf keyOf) -> Value {
     }
     const auto half = count / 2;
     return merged(
-        sorted(list, half, keyOf), sorted(kex_list_drop(list, small(half)), count - half, keyOf),
-        keyOf);
+        sorted(list, half, goesBefore, block),
+        sorted(kex_list_drop(list, small(half)), count - half, goesBefore, block), goesBefore,
+        block);
 }
 
-static auto allSorted(Value list, KeyOf keyOf) -> Value {
+static auto allSorted(Value list, GoesBefore goesBefore, Value block) -> Value {
     const auto elements = elementsOf(list);
-    return sorted(elements, numberOf(kex_list_length(elements)), keyOf);
+    return sorted(elements, numberOf(kex_list_length(elements)), goesBefore, block);
 }
 
 // intrinsic list.sort/1
-extern "C" auto kex_list_sort(Value list) -> Value {
-    return allSorted(list, itself);
+extern "C" auto kex_list_sort_1(Value list) -> Value {
+    return allSorted(list, [](Value b, Value a, Value) { return order(b, a) < 0; }, known.none);
+}
+
+// intrinsic list.sort/2
+// In the order a block gives, which keeps those it does not tell apart as they are.
+extern "C" auto kex_list_sort_2(Value list, Value block) -> Value {
+    return allSorted(
+        list,
+        [](Value b, Value a, Value by) { return isAtomNamed(kex_apply2(by, a, b), "Greater"); },
+        block);
 }
 
 // intrinsic list.sortKeyed/1
 // Pairs of a key and an element, in the order of the keys.
 extern "C" auto kex_list_sortKeyed(Value pairs) -> Value {
-    return allSorted(pairs, firstPart);
+    return allSorted(
+        pairs, [](Value b, Value a, Value) { return order(partsOf(b)[0], partsOf(a)[0]) < 0; },
+        known.none);
+}
+
+// intrinsic lists.all/2
+// Whether all elements are of a type, for a pattern.
+extern "C" auto kex_lists_all(Value test, Value list) -> Value {
+    for (auto rest = elementsOf(list); isKind(rest, Kind::Cell); rest = partsOf(rest)[1]) {
+        if (kex_apply1(test, partsOf(rest)[0]) != known.yes) {
+            return known.no;
+        }
+    }
+    return known.yes;
 }
 
 // intrinsic tuple.items/1
@@ -3058,6 +3206,11 @@ extern "C" auto kex_tuple_items(Value value) -> Value {
         }
     }
     return items.before(known.nil);
+}
+
+// intrinsic value.tuple_to_list/1
+extern "C" auto kex_value_tuple_to_list(Value value) -> Value {
+    return kex_tuple_items(value);
 }
 
 // intrinsic list.zip/2
@@ -4061,6 +4214,17 @@ extern "C" auto kex_integer_fromDigits(Value written, Value radix) -> Value {
     return isKind(written, Kind::String) && radixOf(radix) != 0
                ? integerIn(textOf(written), radixOf(radix))
                : known.none;
+}
+
+// intrinsic float.scaleUnit/3
+// The place between two Floats, both of them included, that `unit` is from 0 to 1.
+extern "C" auto kex_float_scaleUnit(Value low, Value high, Value unit) -> Value {
+    if (!isFloat(low) || !isFloat(high) || nearestFloat(low) > nearestFloat(high)) {
+        fail("Random.float: bounds must be finite and ascending");
+    }
+    const double place =
+        nearestFloat(low) * (1 - nearestFloat(unit)) + nearestFloat(high) * nearestFloat(unit);
+    return place > nearestFloat(high) ? high : place < nearestFloat(low) ? low : kex_float(place);
 }
 
 // intrinsic float.fromDigits/1
@@ -5419,7 +5583,7 @@ static auto entriesIn(Value path, Value (*keeps)(Value)) -> Value {
         free(found[i]);
     }
     free(found);
-    return taggedOf(known.ok, kex_list_sort(names.before(known.nil)));
+    return taggedOf(known.ok, kex_list_sort_1(names.before(known.nil)));
 }
 
 // intrinsic directory.list/1
