@@ -133,6 +133,9 @@ static auto write(Text text, FILE* file) -> void {
     fwrite(text.bytes, 1, static_cast<size_t>(text.count), file);
 }
 
+// The program's own output, which `Mock.IO` can take instead of the terminal.
+static auto say(Text text, FILE* file) -> void;
+
 // Where a `trying` goes on when something in it fails: C's `setjmp`, which the
 // emitted code calls with it. The code keeps it in 512 bytes of its frame.
 struct Handler {
@@ -2382,11 +2385,10 @@ extern "C" auto kex_type_ofValue(Value value) -> Value {
 
 // intrinsic io.inspectRendered/2
 extern "C" auto kex_io_inspectRendered(Value value, Value rendered) -> Value {
-    fflush(stdout);
-    write(textOf(rendered), stderr);
-    write(text(" : "), stderr);
-    write(typeNameOf(value), stderr);
-    write(text("\n"), stderr);
+    say(textOf(rendered), stderr);
+    say(text(" : "), stderr);
+    say(typeNameOf(value), stderr);
+    say(text("\n"), stderr);
     return value;
 }
 
@@ -4750,6 +4752,208 @@ extern "C" auto kex_regex_split(Value subject, Value separator, Value limit) -> 
 
 #endif
 
+// ── Mocks ───────────────────────────────────────────────────────────────────
+//
+// What `Mock.*` puts in place of the files, the environment and the console,
+// for tests. All of it is in maps of Kex's, so a test's are undone by putting
+// back the ones from before it.
+
+struct Mocks {
+    Value files;     // what is in each, by its path
+    Value places;    // how far an open one is read
+    Value folders;   // by their paths
+    Value onRead;    // the block asked before `files`, or none
+    Value variables; // `Just` what each is, or none where it is not set
+};
+static Mocks mocks;
+
+static struct {
+    bool isMocked;
+    Value output;
+    Value input; // the lines left
+} console;
+
+static bool mocksAllowed = false;
+
+// The emitted code of a spec calls it, or of a program with `--allow-mocks`.
+extern "C" auto kex_allow_mocks() -> void {
+    mocksAllowed = true;
+}
+
+static auto needMocks(Text what) -> void {
+    if (!mocksAllowed) {
+        failWith(
+            what, text(
+                      " is test-only — Mock.* runs in spec files (*.spec.kex), the REPL, or with "
+                      "--allow-mocks"));
+    }
+}
+
+// intrinsic test.require_mocks_allowed/1
+extern "C" auto kex_test_require_mocks_allowed(Value what) -> Value {
+    needMocks(textOf(what));
+    return known.voidValue;
+}
+
+// What the mocked file at `path` holds, or none where there is none.
+static auto mockedAt(Value path) -> Value {
+    if (mocks.onRead == known.none) {
+        return kex_map_getWithDefault(mocks.files, path, known.none);
+    }
+    const auto found = kex_apply1(mocks.onRead, path);
+    return isKind(found, Kind::Tagged, 2) && partsOf(found)[0] == known.just
+               ? kex_kex_show(partsOf(found)[1])
+               : found;
+}
+
+static auto isMockedFolder(Value path) -> bool {
+    return kex_map_has_(mocks.folders, path) == known.yes;
+}
+
+// The names of those of `mocked` that are in the mocked folder at `path`.
+static auto mockedIn(Value path, Value mocked) -> Value {
+    const auto folder = joined(textOf(path), text("/"), text(""), text(""));
+    const auto start = textOf(folder);
+    ListWriter names;
+    eachEntry(mocked, [&](const Entry& entry) {
+        const auto each = textOf(entry.key);
+        if (each.count > start.count && sameText({each.bytes, start.count}, start) &&
+            offsetOf(after(each, start.count), text("/")) < 0) {
+            names.add(stringOf(after(each, start.count)));
+        }
+    });
+    return names.before(known.nil);
+}
+
+static auto mockFile(Value path, Value content) -> void {
+    mocks.files = kex_map_put(mocks.files, path, kex_kex_show(content));
+    mocks.places = kex_map_put(mocks.places, path, small(0));
+}
+
+// intrinsic fs.file/2
+extern "C" auto kex_fs_file(Value path, Value content) -> Value {
+    needMocks(text("Mock.FS.File"));
+    mockFile(path, content);
+    return known.voidValue;
+}
+
+// intrinsic fs.files/1
+extern "C" auto kex_fs_files(Value entries) -> Value {
+    needMocks(text("Mock.FS.files"));
+    eachEntry(entries, [](const Entry& entry) { mockFile(entry.key, entry.value); });
+    return known.voidValue;
+}
+
+// intrinsic fs.directory/1
+extern "C" auto kex_fs_directory(Value path) -> Value {
+    needMocks(text("Mock.FS.Directory"));
+    mocks.folders = kex_map_put(mocks.folders, path, known.yes);
+    return known.voidValue;
+}
+
+// intrinsic fs.onRead/1
+extern "C" auto kex_fs_onRead(Value block) -> Value {
+    needMocks(text("Mock.FS.onRead"));
+    mocks.onRead = block;
+    return known.voidValue;
+}
+
+// intrinsic fs.clear/0
+extern "C" auto kex_fs_clear() -> Value {
+    needMocks(text("Mock.FS.clear"));
+    mocks.files = known.emptyMap;
+    mocks.places = known.emptyMap;
+    mocks.folders = known.emptyMap;
+    mocks.onRead = known.none;
+    return known.voidValue;
+}
+
+// intrinsic env.mockSet/2
+extern "C" auto kex_env_mockSet(Value name, Value value) -> Value {
+    needMocks(text("Mock.ENV.set"));
+    mocks.variables = kex_map_put(mocks.variables, name, justOf(value));
+    return known.voidValue;
+}
+
+// intrinsic env.mockVars/1
+extern "C" auto kex_env_mockVars(Value entries) -> Value {
+    eachEntry(entries, [](const Entry& entry) { kex_env_mockSet(entry.key, entry.value); });
+    return known.voidValue;
+}
+
+// intrinsic env.mockUnset/1
+extern "C" auto kex_env_mockUnset(Value name) -> Value {
+    needMocks(text("Mock.ENV.unset"));
+    mocks.variables = kex_map_put(mocks.variables, name, known.none);
+    return known.voidValue;
+}
+
+// intrinsic env.mockClear/0
+extern "C" auto kex_env_mockClear() -> Value {
+    needMocks(text("Mock.ENV.clear"));
+    mocks.variables = known.emptyMap;
+    return known.voidValue;
+}
+
+static auto say(Text bytes, FILE* file) -> void {
+    if (console.isMocked) {
+        console.output = joined(textOf(console.output), bytes, text(""), text(""));
+        return;
+    }
+    if (file == stderr) {
+        fflush(stdout);
+    }
+    write(bytes, file);
+}
+
+// intrinsic io.ioMockClear/0
+extern "C" auto kex_io_ioMockClear() -> Value {
+    needMocks(text("Mock.IO.clear"));
+    console.output = stringOf(text(""));
+    console.input = known.nil;
+    return known.voidValue;
+}
+
+// intrinsic io.ioMockStart/0
+extern "C" auto kex_io_ioMockStart() -> Value {
+    needMocks(text("Mock.IO.start"));
+    console.isMocked = true;
+    return kex_io_ioMockClear();
+}
+
+// intrinsic io.ioMockStop/0
+extern "C" auto kex_io_ioMockStop() -> Value {
+    needMocks(text("Mock.IO.stop"));
+    console.isMocked = false;
+    return known.voidValue;
+}
+
+// intrinsic io.ioMockOutput/0
+extern "C" auto kex_io_ioMockOutput() -> Value {
+    needMocks(text("Mock.IO.output"));
+    return console.isMocked ? console.output : stringOf(text(""));
+}
+
+// intrinsic io.ioMockInput/1
+extern "C" auto kex_io_ioMockInput(Value lines) -> Value {
+    needMocks(text("Mock.IO.input"));
+    if (console.isMocked) {
+        console.input =
+            kex_lists_append(console.input, isList(lines) ? lines : kex_cons(lines, known.nil));
+    }
+    return known.voidValue;
+}
+
+// The next of the lines the console was given, or none.
+static auto mockedLine() -> Value {
+    if (!isKind(console.input, Kind::Cell)) {
+        return known.none;
+    }
+    const auto line = partsOf(console.input)[0];
+    console.input = partsOf(console.input)[1];
+    return kex_kex_show(line);
+}
+
 // ── Files ───────────────────────────────────────────────────────────────────
 
 // Why the system refused something, as a FileErrorReason.
@@ -4863,6 +5067,9 @@ private:
 
 // The bytes of the file at `path` as a String, or none with `errno`.
 static auto bytesIn(Value path) -> Value {
+    if (const auto mocked = mockedAt(path); mocked != known.none) {
+        return mocked;
+    }
     Writer bytes(Kind::String, 4096);
     const File file(path, O_RDONLY);
     return file && file.readAll(bytes) ? bytes.value() : known.none;
@@ -4891,6 +5098,10 @@ extern "C" auto kex_file_readBytes(Value path) -> Value {
 }
 
 static auto writeTo(Value path, Text bytes) -> Value {
+    if (mockedAt(path) != known.none) {
+        mocks.files = kex_map_put(mocks.files, path, stringOf(bytes));
+        return done(true);
+    }
     const File file(path, O_WRONLY | O_CREAT | O_TRUNC);
     if (file && file.writeAll(bytes)) {
         return done(true);
@@ -4910,6 +5121,11 @@ extern "C" auto kex_file_writeBytes(Value path, Value content) -> Value {
 
 // intrinsic file.append/2
 extern "C" auto kex_file_append(Value path, Value content) -> Value {
+    if (const auto mocked = mockedAt(path); mocked != known.none) {
+        return writeTo(
+            path,
+            textOf(joined(textOf(mocked), textOf(kex_kex_show(content)), text(""), text(""))));
+    }
     const File file(path, O_WRONLY | O_CREAT | O_APPEND);
     return done(file && file.writeAll(textOf(kex_kex_show(content))));
 }
@@ -4933,7 +5149,7 @@ struct PathInfo {
 
 // intrinsic file.exists?/1
 extern "C" auto kex_file_exists_(Value path) -> Value {
-    return truth(PathInfo(path).isFile());
+    return truth(mockedAt(path) != known.none || PathInfo(path).isFile());
 }
 
 // intrinsic file.file?/1
@@ -4943,11 +5159,14 @@ extern "C" auto kex_file_file_(Value path) -> Value {
 
 // intrinsic file.directory?/1
 extern "C" auto kex_file_directory_(Value path) -> Value {
-    return truth(PathInfo(path).isDirectory());
+    return truth(isMockedFolder(path) || PathInfo(path).isDirectory());
 }
 
 // intrinsic file.size/1
 extern "C" auto kex_file_size(Value path) -> Value {
+    if (const auto mocked = mockedAt(path); mocked != known.none) {
+        return taggedOf(known.ok, small(textOf(mocked).count));
+    }
     const PathInfo entry(path);
     if (entry.isDirectory()) {
         errno = EISDIR;
@@ -4958,6 +5177,10 @@ extern "C" auto kex_file_size(Value path) -> Value {
 
 // intrinsic file.delete/1
 extern "C" auto kex_file_delete(Value path) -> Value {
+    if (mockedAt(path) != known.none) {
+        mocks.files = kex_map_delete(mocks.files, path);
+        return done(true);
+    }
     if (PathInfo(path, false).isDirectory()) {
         errno = EISDIR;
         return done(false);
@@ -4968,6 +5191,10 @@ extern "C" auto kex_file_delete(Value path) -> Value {
 
 // intrinsic file.copy/2
 extern "C" auto kex_file_copy(Value from, Value to) -> Value {
+    if (const auto mocked = mockedAt(from); mocked != known.none) {
+        mockFile(to, mocked);
+        return done(true);
+    }
     const auto bytes = bytesIn(from);
     if (bytes == known.none) {
         return done(false);
@@ -4978,6 +5205,10 @@ extern "C" auto kex_file_copy(Value from, Value to) -> Value {
 
 // intrinsic file.rename/2
 extern "C" auto kex_file_rename(Value from, Value to) -> Value {
+    if (const auto mocked = mockedAt(from); mocked != known.none) {
+        mockFile(to, mocked);
+        return kex_file_delete(from);
+    }
     const PathOf source(from);
     const PathOf target(to);
     return done(source && target && rename(source.text(), target.text()) == 0);
@@ -4989,6 +5220,9 @@ extern "C" auto kex_file_changeMode(Value path, Value mode) -> Value {
     if (!isSmall(mode) || numberOf(mode) < 0 || numberOf(mode) > 07777) {
         errno = EINVAL;
         return done(false);
+    }
+    if (mockedAt(path) != known.none) {
+        return done(true);
     }
     return done(name && chmod(name.text(), static_cast<mode_t>(numberOf(mode))) == 0);
 }
@@ -5050,6 +5284,9 @@ extern "C" auto kex_directory_file_(Value path) -> Value {
 // intrinsic directory.create/1
 // With those it is in, and well if it is there already.
 extern "C" auto kex_directory_create(Value path) -> Value {
+    if (isMockedFolder(path)) {
+        return done(true);
+    }
     const PathOf name(path);
     if (!name) {
         return done(false);
@@ -5088,6 +5325,10 @@ extern "C" auto kex_directory_createPrivate(Value path) -> Value {
 
 // intrinsic directory.delete/1
 extern "C" auto kex_directory_delete(Value path) -> Value {
+    if (isMockedFolder(path)) {
+        mocks.folders = kex_map_delete(mocks.folders, path);
+        return done(true);
+    }
     const PathOf name(path);
     const bool worked = name && rmdir(name.text()) == 0;
     if (!worked && errno == EEXIST) {
@@ -5134,16 +5375,26 @@ static auto entriesIn(Value path, Value (*keeps)(Value)) -> Value {
 
 // intrinsic directory.list/1
 extern "C" auto kex_directory_list(Value path) -> Value {
+    if (isMockedFolder(path)) {
+        return taggedOf(
+            known.ok, kex_lists_append(mockedIn(path, mocks.files), mockedIn(path, mocks.folders)));
+    }
     return entriesIn(path, nullptr);
 }
 
 // intrinsic directory.files/1
 extern "C" auto kex_directory_files(Value path) -> Value {
+    if (isMockedFolder(path)) {
+        return taggedOf(known.ok, mockedIn(path, mocks.files));
+    }
     return entriesIn(path, &kex_file_file_);
 }
 
 // intrinsic directory.directories/1
 extern "C" auto kex_directory_directories(Value path) -> Value {
+    if (isMockedFolder(path)) {
+        return taggedOf(known.ok, mockedIn(path, mocks.folders));
+    }
     return entriesIn(path, &kex_file_directory_);
 }
 
@@ -5180,7 +5431,7 @@ extern "C" auto kex_directory_temporary() -> Value {
 // ── Open files ──────────────────────────────────────────────────────────────
 //
 // A FileHandle holds the number its file has here and its path. The first three
-// are the standard streams, which stay open.
+// are the standard streams, which stay open. A mocked file's is kMocked.
 
 struct Open {
     FILE* file; // null once it is closed
@@ -5229,8 +5480,41 @@ static auto numberIn(Value handle) -> int64_t {
     return numberOf(partsOf(handle)[1]);
 }
 
+constexpr int64_t kMocked = -1;
+
+static auto isMocked(Value handle) -> bool {
+    return numberIn(handle) == kMocked;
+}
+
 static auto isStandard(Value handle) -> bool {
-    return numberIn(handle) < 3;
+    return numberIn(handle) < 3 && !isMocked(handle);
+}
+
+// Whether what it reads are the lines given to the console.
+static auto isGiven(Value handle) -> bool {
+    return console.isMocked && numberIn(handle) == 0;
+}
+
+// What is left to read of a mocked file.
+static auto mockedRest(Value handle) -> Text {
+    const auto path = partsOf(handle)[2];
+    const auto content = mockedAt(path);
+    const auto bytes = content == known.none ? text("") : textOf(content);
+    const auto place = numberOf(kex_map_getWithDefault(mocks.places, path, small(0)));
+    return place < bytes.count ? after(bytes, place) : text("");
+}
+
+static auto seekMocked(Value handle, int64_t place) -> void {
+    mocks.places = kex_map_put(mocks.places, partsOf(handle)[2], small(place));
+}
+
+// The first `count` bytes of what is left, which are then read.
+static auto takeMocked(Value handle, int64_t count) -> Text {
+    const auto rest = mockedRest(handle);
+    const auto place = kex_map_getWithDefault(mocks.places, partsOf(handle)[2], small(0));
+    const Text taken = {rest.bytes, count < rest.count ? count : rest.count};
+    seekMocked(handle, numberOf(place) + taken.count);
+    return taken;
 }
 
 // The file to read from, or null; to write to for `writes`. C wants a seek
@@ -5292,6 +5576,14 @@ static auto openedFile(Value path, const char* how) -> FILE* {
 // intrinsic file.open/2
 extern "C" auto kex_file_open(Value path, Value mode) -> Value {
     const auto asked = textOf(mode);
+    if (const auto mocked = mockedAt(path); mocked != known.none) {
+        const auto handle = taggedOf(atomNamed("FileHandle"), small(kMocked), path);
+        if (sameText(asked, text("FS.Write"))) {
+            mocks.files = kex_map_put(mocks.files, path, stringOf(text("")));
+        }
+        seekMocked(handle, sameText(asked, text("FS.Append")) ? textOf(mocked).count : 0);
+        return taggedOf(known.ok, handle);
+    }
     const auto* how = sameText(asked, text("FS.Write"))       ? "w"
                       : sameText(asked, text("FS.Append"))    ? "a"
                       : sameText(asked, text("FS.ReadWrite")) ? "r+"
@@ -5320,8 +5612,30 @@ static auto lineRead(FILE* file, Text& read) -> bool {
     return true;
 }
 
+// The next line of a mocked file, or of the console's; false if there is none.
+static auto mockedLineRead(Value handle, Text& read) -> bool {
+    if (isGiven(handle)) {
+        const auto line = mockedLine();
+        read = line == known.none ? text("") : textOf(line);
+        return line != known.none;
+    }
+    const auto rest = mockedRest(handle);
+    const auto end = offsetOf(rest, text("\n"));
+    read = {rest.bytes, end < 0 ? rest.count : end};
+    takeMocked(handle, read.count + 1);
+    return rest.count > 0;
+}
+
+static auto isPretend(Value handle) -> bool {
+    return isMocked(handle) || isGiven(handle);
+}
+
 // intrinsic filehandle.readLine/1
 extern "C" auto kex_filehandle_readLine(Value handle) -> Value {
+    Text line;
+    if (isPretend(handle)) {
+        return mockedLineRead(handle, line) ? textRead(line, true) : taggedOf(known.ok, known.none);
+    }
     if (isOutput(handle)) {
         return taggedOf(known.ok, known.none);
     }
@@ -5329,12 +5643,42 @@ extern "C" auto kex_filehandle_readLine(Value handle) -> Value {
     if (!file) {
         return readFailed();
     }
-    Text line;
     return lineRead(file, line) ? textRead(line, true) : nothingRead(file);
+}
+
+// How many bytes the character has that starts with this one.
+static auto widthAfter(unsigned char lead) -> int64_t {
+    return lead >= 0xf0 ? 4 : lead >= 0xe0 ? 3 : lead >= 0xc2 ? 2 : 1;
+}
+
+static auto mockedCharacter(Value handle) -> Value {
+    if (!isGiven(handle)) {
+        const auto rest = mockedRest(handle);
+        return rest.count == 0
+                   ? taggedOf(known.ok, known.none)
+                   : textRead(
+                         takeMocked(handle, widthAfter(static_cast<unsigned char>(rest.bytes[0]))),
+                         true);
+    }
+    for (auto line = mockedLine(); line != known.none; line = mockedLine()) {
+        const auto bytes = textOf(line);
+        if (bytes.count == 0) {
+            continue;
+        }
+        const auto width = widthAfter(static_cast<unsigned char>(bytes.bytes[0]));
+        if (width < bytes.count) {
+            console.input = kex_cons(stringOf(after(bytes, width)), console.input);
+        }
+        return textRead({bytes.bytes, width < bytes.count ? width : bytes.count}, true);
+    }
+    return taggedOf(known.ok, known.none);
 }
 
 // intrinsic filehandle.readChar/1
 extern "C" auto kex_filehandle_readChar(Value handle) -> Value {
+    if (isPretend(handle)) {
+        return mockedCharacter(handle);
+    }
     if (isOutput(handle)) {
         return taggedOf(known.ok, known.none);
     }
@@ -5347,7 +5691,7 @@ extern "C" auto kex_filehandle_readChar(Value handle) -> Value {
         return nothingRead(file);
     }
     char bytes[4] = {static_cast<char>(lead)};
-    const int64_t width = lead >= 0xf0 ? 4 : lead >= 0xe0 ? 3 : lead >= 0xc2 ? 2 : 1;
+    const auto width = widthAfter(static_cast<unsigned char>(lead));
     int64_t count = 1;
     while (count < width) {
         const auto next = getc(file);
@@ -5361,6 +5705,17 @@ extern "C" auto kex_filehandle_readChar(Value handle) -> Value {
 
 // What is left of the file, or none.
 static auto restOf(Value handle) -> Value {
+    if (isMocked(handle)) {
+        return stringOf(takeMocked(handle, mockedRest(handle).count));
+    }
+    if (isGiven(handle)) {
+        Writer given(Kind::String, kShownRoom);
+        for (Text line; mockedLineRead(handle, line);) {
+            given.add(line);
+            given.add(text("\n"));
+        }
+        return given.value();
+    }
     auto* file = isOutput(handle) ? nullptr : fileOf(handle, false);
     if (!file) {
         return known.none;
@@ -5391,6 +5746,18 @@ extern "C" auto kex_filehandle_readBytes(Value handle) -> Value {
 // intrinsic filehandle.getChunk/2
 // At most `limit` bytes; of the standard input a line, so that none waits.
 extern "C" auto kex_filehandle_getChunk(Value handle, Value limit) -> Value {
+    if (isPretend(handle) && howMany(limit) > 0) {
+        Text part;
+        if (isGiven(handle)) {
+            return mockedLineRead(handle, part)
+                       ? taggedOf(
+                             known.ok,
+                             justOf(binaryOf(textOf(joined(part, text("\n"), text(""), text(""))))))
+                       : taggedOf(known.ok, known.none);
+        }
+        part = takeMocked(handle, howMany(limit));
+        return taggedOf(known.ok, part.count == 0 ? known.none : justOf(binaryOf(part)));
+    }
     auto* file = isOutput(handle) ? nullptr : fileOf(handle, false);
     const auto most = howMany(limit);
     if (!file || most <= 0) {
@@ -5419,6 +5786,9 @@ extern "C" auto kex_filehandle_eof_(Value handle) -> Value {
     if (isStandard(handle)) {
         return known.no;
     }
+    if (isMocked(handle)) {
+        return truth(mockedRest(handle).count == 0);
+    }
     auto* file = fileOf(handle, false);
     const auto next = file ? getc(file) : EOF;
     if (next != EOF) {
@@ -5432,6 +5802,18 @@ extern "C" auto kex_filehandle_eof_(Value handle) -> Value {
 // What is written is in the file at once, for whoever reads it. False with
 // `errno`.
 static auto writeThrough(Value handle, Text bytes) -> bool {
+    if (isMocked(handle)) {
+        const auto path = partsOf(handle)[2];
+        const auto content = mockedAt(path);
+        mocks.files = kex_map_put(
+            mocks.files, path,
+            joined(content == known.none ? text("") : textOf(content), bytes, text(""), text("")));
+        return true;
+    }
+    if (console.isMocked && isOutput(handle)) {
+        say(bytes, stdout);
+        return true;
+    }
     auto* file = fileOf(handle, true);
     if (!file || file == stdin) {
         errno = EBADF;
@@ -5474,6 +5856,13 @@ extern "C" auto kex_filehandle_put(Value handle, Value content) -> Value {
 
 // intrinsic filehandle.seek/2
 extern "C" auto kex_filehandle_seek(Value handle, Value offset) -> Value {
+    if (isMocked(handle) && isSmall(offset) && numberOf(offset) >= 0) {
+        seekMocked(handle, numberOf(offset));
+        return taggedOf(known.ok, known.voidValue);
+    }
+    if (isMocked(handle)) {
+        return readFailed();
+    }
     auto* file = opened[numberIn(handle)].file;
     if (isStandard(handle) || !file || !isSmall(offset) || numberOf(offset) < 0 ||
         fseek(file, numberOf(offset), SEEK_SET) != 0) {
@@ -5489,6 +5878,9 @@ extern "C" auto kex_filehandle_reset(Value handle) -> Value {
 
 // intrinsic filehandle.close/1
 extern "C" auto kex_filehandle_close(Value handle) -> Value {
+    if (isMocked(handle)) {
+        return known.voidValue;
+    }
     auto& open = opened[numberIn(handle)];
     if (!isStandard(handle) && open.file) {
         fclose(open.file);
@@ -5500,7 +5892,7 @@ extern "C" auto kex_filehandle_close(Value handle) -> Value {
 // intrinsic io.prompt/2
 // Without the completions, which are for a line editor.
 extern "C" auto kex_io_prompt(Value prompt, Value) -> Value {
-    write(textOf(prompt), stdout);
+    say(textOf(prompt), stdout);
     return kex_filehandle_readLine(standardHandle(0));
 }
 
@@ -5572,9 +5964,10 @@ static auto pull(Value feed, Value& element) -> bool {
             }
             break;
         case Step::Lines: {
-            auto* file = fileOf(place[1], false);
             Text line;
-            if (file && lineRead(file, line)) {
+            auto* file = isMocked(place[1]) ? nullptr : fileOf(place[1], false);
+            if (isMocked(place[1]) ? mockedLineRead(place[1], line)
+                                   : file && lineRead(file, line)) {
                 element = stringOf(line);
                 return true;
             }
@@ -5786,6 +6179,16 @@ extern "C" auto kex_filehandle_feed(Value handle) -> Value {
 
 // intrinsic file.feed/1
 extern "C" auto kex_file_feed(Value path) -> Value {
+    if (mockedAt(path) != known.none) {
+        const auto handle = taggedOf(atomNamed("FileHandle"), small(kMocked), path);
+        ListWriter lines;
+        seekMocked(handle, 0);
+        for (Text line; mockedLineRead(handle, line);) {
+            lines.add(stringOf(line));
+        }
+        seekMocked(handle, 0);
+        return taggedOf(known.ok, kex_feed_elements(lines.before(known.nil)));
+    }
     auto* file = openedFile(path, "r");
     return file ? taggedOf(known.ok, feedOf(Step::Lines, handleFor(file, path), known.yes))
                 : taggedOf(known.error, reasonOf(errno));
@@ -5794,14 +6197,14 @@ extern "C" auto kex_file_feed(Value path) -> Value {
 
 // intrinsic io.print/1
 extern "C" auto kex_io_print(Value value) -> Value {
-    write(textOf(kex_kex_show(value)), stdout);
+    say(textOf(kex_kex_show(value)), stdout);
     return known.voidValue;
 }
 
 // intrinsic io.printLine/1
 extern "C" auto kex_io_printLine(Value value) -> Value {
     kex_io_print(value);
-    write(text("\n"), stdout);
+    say(text("\n"), stdout);
     return known.voidValue;
 }
 
@@ -5920,6 +6323,7 @@ static auto attemptBefore(const TestHooks* hooks) -> Attempt {
 
 // intrinsic test.it/3
 extern "C" auto kex_test_it(Value name, Value block, Value) -> Value {
+    const auto outerMocks = mocks;
     auto result = attemptBefore(testHooks);
     if (!result.failed) {
         result = attempt(block, "test body");
@@ -5928,6 +6332,7 @@ extern "C" auto kex_test_it(Value name, Value block, Value) -> Value {
         const auto after = attemptAll(hooks->after);
         result = result.failed ? result : after;
     }
+    mocks = outerMocks;
     (result.failed ? tests.failed : tests.passed)++;
     indentTest();
     print(textOf(result.failed ? kex_console_Red() : kex_console_Green()));
@@ -6088,6 +6493,7 @@ extern "C" auto kex_start() -> void {
     known.just = atomNamed("Just");
     known.ok = atomNamed("Ok");
     known.error = atomNamed("Error");
+    mocks = {known.emptyMap, known.emptyMap, known.emptyMap, known.none, known.emptyMap};
     known.less = atomNamed("Less");
     known.equal = atomNamed("Equal");
     known.greater = atomNamed("Greater");
@@ -6111,6 +6517,12 @@ extern "C" auto kex_io_env_map() -> Value {
         if (name > 0) {
             map = kex_map_put(map, stringOf({entry.bytes, name}), stringOf(after(entry, name + 1)));
         }
+    }
+    for (auto rest = kex_map_entries(mocks.variables); isKind(rest, Kind::Cell);
+         rest = partsOf(rest)[1]) {
+        const auto entry = partsOf(partsOf(rest)[0]);
+        map = entry[1] == known.none ? kex_map_delete(map, entry[0])
+                                     : kex_map_put(map, entry[0], partsOf(entry[1])[1]);
     }
     return map;
 }
@@ -6150,6 +6562,25 @@ extern "C" auto kex_env_entries() -> Value {
     return kex_map_entries(kex_io_env_map());
 }
 
+// intrinsic env.set/2
+// For this program and those it starts.
+extern "C" auto kex_env_set(Value name, Value value) -> Value {
+    const PathOf variable(name);
+    const PathOf content(value);
+    if (variable && content) {
+        setenv(variable.text(), content.text(), 1);
+    }
+    return known.voidValue;
+}
+
+// intrinsic env.unset/1
+extern "C" auto kex_env_unset(Value name) -> Value {
+    if (const PathOf variable(name); variable) {
+        unsetenv(variable.text());
+    }
+    return known.voidValue;
+}
+
 // intrinsic env.each/1
 extern "C" auto kex_env_each(Value block) -> Value {
     return kex_list_each(kex_env_entries(), block);
@@ -6157,9 +6588,8 @@ extern "C" auto kex_env_each(Value block) -> Value {
 
 // intrinsic io.printError/1
 extern "C" auto kex_io_printError(Value value) -> Value {
-    fflush(stdout);
-    write(textOf(kex_kex_show(value)), stderr);
-    write(text("\n"), stderr);
+    say(textOf(kex_kex_show(value)), stderr);
+    say(text("\n"), stderr);
     return known.voidValue;
 }
 
@@ -6170,6 +6600,34 @@ extern "C" [[noreturn]] auto kex_system_die(Value message) -> Value {
     write(textOf(kex_kex_show(message)), stderr);
     write(text("\n"), stderr);
     exit(1);
+}
+
+// intrinsic system.os/0
+extern "C" auto kex_system_os() -> Value {
+#if defined(__APPLE__)
+    return atomNamed("macos");
+#elif defined(__linux__)
+    return atomNamed("linux");
+#elif defined(__FreeBSD__)
+    return atomNamed("freebsd");
+#elif defined(__OpenBSD__)
+    return atomNamed("openbsd");
+#elif defined(__NetBSD__)
+    return atomNamed("netbsd");
+#else
+    return atomNamed("unknown");
+#endif
+}
+
+// intrinsic system.bitWidth/0
+extern "C" auto kex_system_bitWidth() -> Value {
+    return small(static_cast<int64_t>(sizeof(void*)) * 8);
+}
+
+// intrinsic system.stop/1
+extern "C" [[noreturn]] auto kex_system_stop(Value status) -> Value {
+    fflush(stdout);
+    exit(static_cast<int>(howMany(status)));
 }
 
 // intrinsic system.exit/1

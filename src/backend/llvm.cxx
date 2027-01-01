@@ -109,9 +109,13 @@ public:
         if (takesArguments) {
             m_declarations.insert("i64 @kex_arguments(i32, ptr)");
         }
+        if (program.allowsMocks) {
+            m_declarations.insert("void @kex_allow_mocks()");
+        }
         m_functions +=
             "\ndefine i32 @main(i32 %argc, ptr %argv) {\n"
             "  call void @kex_start()\n" +
+            std::string(program.allowsMocks ? "  call void @kex_allow_mocks()\n" : "") +
             constantSetup() +
             (takesArguments ? "  %args = call i64 @kex_arguments(i32 %argc, ptr %argv)\n" : "") +
             "  %result = call tailcc " + Value{"", m_bareResults.at(main)}.type() + " " + main +

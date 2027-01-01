@@ -68,6 +68,9 @@ public:
             emitFunction(function);
         }
         m_out += "\n" + shapes(program);
+        if (program.allowsMocks) {
+            m_out += "kex.allowMocks();\n";
+        }
         m_out += "kex.start(" + m_functions.at(key(program.main, program.mainArity)) + ");\n";
     }
 
