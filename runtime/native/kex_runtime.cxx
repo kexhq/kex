@@ -5272,6 +5272,23 @@ static auto isOutput(Value handle) -> bool {
     return numberIn(handle) == 1 || numberIn(handle) == 2;
 }
 
+// The file, or null and why not in `errno`.
+static auto openedFile(Value path, const char* how) -> FILE* {
+    standardHandle(0);
+    const PathOf name(path);
+    auto* file = name ? fopen(name.text(), how) : nullptr;
+    struct stat about;
+    if (file && fstat(fileno(file), &about) == 0 && S_ISDIR(about.st_mode)) {
+        fclose(file);
+        errno = EISDIR;
+        return nullptr;
+    }
+    if (file) {
+        fcntl(fileno(file), F_SETFD, FD_CLOEXEC);
+    }
+    return file;
+}
+
 // intrinsic file.open/2
 extern "C" auto kex_file_open(Value path, Value mode) -> Value {
     const auto asked = textOf(mode);
@@ -5279,21 +5296,28 @@ extern "C" auto kex_file_open(Value path, Value mode) -> Value {
                       : sameText(asked, text("FS.Append"))    ? "a"
                       : sameText(asked, text("FS.ReadWrite")) ? "r+"
                                                               : "r";
-    standardHandle(0);
-    const PathOf name(path);
-    auto* file = name ? fopen(name.text(), how) : nullptr;
-    struct stat about;
-    if (file && fstat(fileno(file), &about) == 0 && S_ISDIR(about.st_mode)) {
-        fclose(file);
-        file = nullptr;
-        errno = EISDIR;
-    }
-    if (file) {
-        fcntl(fileno(file), F_SETFD, FD_CLOEXEC);
-    }
+    auto* file = openedFile(path, how);
     return file
                ? taggedOf(known.ok, handleFor(file, path))
                : taggedOf(known.error, taggedOf(atomNamed("FS.OpenFailed"), path, reasonOf(errno)));
+}
+
+// The next line without its end, until the next is read; false if there is none.
+static auto lineRead(FILE* file, Text& read) -> bool {
+    static char* line = nullptr;
+    static size_t size = 0;
+    auto count = getline(&line, &size, file);
+    if (count < 0) {
+        return false;
+    }
+    if (line[count - 1] == '\n') {
+        count--;
+        if (count > 0 && line[count - 1] == '\r') {
+            count--;
+        }
+    }
+    read = {line, count};
+    return true;
 }
 
 // intrinsic filehandle.readLine/1
@@ -5305,19 +5329,8 @@ extern "C" auto kex_filehandle_readLine(Value handle) -> Value {
     if (!file) {
         return readFailed();
     }
-    static char* line = nullptr;
-    static size_t size = 0;
-    auto count = getline(&line, &size, file);
-    if (count < 0) {
-        return nothingRead(file);
-    }
-    if (line[count - 1] == '\n') {
-        count--;
-        if (count > 0 && line[count - 1] == '\r') {
-            count--;
-        }
-    }
-    return textRead({line, count}, true);
+    Text line;
+    return lineRead(file, line) ? textRead(line, true) : nothingRead(file);
 }
 
 // intrinsic filehandle.readChar/1
@@ -5491,6 +5504,292 @@ extern "C" auto kex_io_prompt(Value prompt, Value) -> Value {
     return kex_filehandle_readLine(standardHandle(0));
 }
 
+// ── Feeds and streams ───────────────────────────────────────────────────────
+//
+// Both hold one tuple that is written to: which of the steps below comes next,
+// and the two values it needs. A feed has one such place, so reading it moves
+// it on. A stream has one for each element, which keeps what it worked out.
+
+enum class Step {
+    End,      // nothing more
+    Known,    // the element, and the stream after it
+    Listed,   // the list that is left
+    Lines,    // the handle to read; closed at the end if the second is true
+    Start,    // the first element, and the block that makes the next of one
+    After,    // the element before, and that block
+    Mapped,   // where to take from, and the block
+    Filtered, // the same
+    Taken,    // the stream, or the feed, to take from
+};
+
+static auto stepping(const char* tag, Step step, Value a, Value b) -> Value {
+    const auto place = kex_tuple(3);
+    partsOf(place)[0] = small(static_cast<int64_t>(step));
+    partsOf(place)[1] = a;
+    partsOf(place)[2] = b;
+    return taggedOf(atomNamed(tag), place);
+}
+
+static auto feedOf(Step step, Value a, Value b) -> Value {
+    return stepping("Feed", step, a, b);
+}
+
+static auto streamOf(Step step, Value a, Value b) -> Value {
+    return stepping("Stream", step, a, b);
+}
+
+static auto placeIn(Value source) -> Parts {
+    return partsOf(partsOf(source)[1]);
+}
+
+static auto stepOf(Value source) -> Step {
+    return static_cast<Step>(numberOf(placeIn(source)[0]));
+}
+
+static auto become(Value source, Step step, Value a, Value b) -> void {
+    const auto place = placeIn(source);
+    place[0] = small(static_cast<int64_t>(step));
+    place[1] = a;
+    place[2] = b;
+}
+
+static auto endHere(Value source) -> void {
+    become(source, Step::End, known.nil, known.nil);
+}
+
+// The first element and the stream after it; false at the end.
+static auto split(Value stream, Value& element, Value& rest) -> bool;
+
+// The next element of a feed, which is then past it; false at the end.
+static auto pull(Value feed, Value& element) -> bool {
+    const auto place = placeIn(feed);
+    switch (stepOf(feed)) {
+        case Step::Listed:
+            if (isKind(place[1], Kind::Cell)) {
+                element = partsOf(place[1])[0];
+                place[1] = partsOf(place[1])[1];
+                return true;
+            }
+            break;
+        case Step::Lines: {
+            auto* file = fileOf(place[1], false);
+            Text line;
+            if (file && lineRead(file, line)) {
+                element = stringOf(line);
+                return true;
+            }
+            if (place[2] == known.yes) {
+                kex_filehandle_close(place[1]);
+            }
+            break;
+        }
+        case Step::Mapped:
+            if (pull(place[1], element)) {
+                element = kex_apply1(place[2], element);
+                return true;
+            }
+            break;
+        case Step::Filtered:
+            while (pull(place[1], element)) {
+                if (isTruthy(kex_apply1(place[2], element))) {
+                    return true;
+                }
+            }
+            break;
+        case Step::Taken:
+            if (Value rest = known.nil; split(place[1], element, rest)) {
+                place[1] = rest;
+                return true;
+            }
+            break;
+        default: break;
+    }
+    endHere(feed);
+    return false;
+}
+
+static auto split(Value stream, Value& element, Value& rest) -> bool {
+    const auto place = placeIn(stream);
+    const auto a = place[1];
+    const auto b = place[2];
+    switch (stepOf(stream)) {
+        case Step::Known: break;
+        case Step::Start: become(stream, Step::Known, a, streamOf(Step::After, a, b)); break;
+        case Step::After: {
+            const auto next = kex_apply1(b, a);
+            become(stream, Step::Known, next, streamOf(Step::After, next, b));
+            break;
+        }
+        case Step::Mapped:
+            if (split(a, element, rest)) {
+                const auto mapped = kex_apply1(b, element);
+                become(stream, Step::Known, mapped, streamOf(Step::Mapped, rest, b));
+            } else {
+                endHere(stream);
+            }
+            break;
+        case Step::Filtered: {
+            auto from = a;
+            auto found = false;
+            while (!found && split(from, element, rest)) {
+                found = isTruthy(kex_apply1(b, element));
+                from = rest;
+            }
+            if (found) {
+                become(stream, Step::Known, element, streamOf(Step::Filtered, rest, b));
+            } else {
+                endHere(stream);
+            }
+            break;
+        }
+        case Step::Taken:
+            if (pull(a, element)) {
+                become(stream, Step::Known, element, streamOf(Step::Taken, a, known.nil));
+            } else {
+                endHere(stream);
+            }
+            break;
+        default: endHere(stream);
+    }
+    if (stepOf(stream) == Step::End) {
+        return false;
+    }
+    element = place[1];
+    rest = place[2];
+    return true;
+}
+
+// intrinsic feed.empty/0
+extern "C" auto kex_feed_empty() -> Value {
+    return feedOf(Step::End, known.nil, known.nil);
+}
+
+// intrinsic feed.elements/1
+extern "C" auto kex_feed_elements(Value list) -> Value {
+    return feedOf(Step::Listed, elementsOf(list), known.nil);
+}
+
+// intrinsic feed.pull/1
+extern "C" auto kex_feed_pull(Value feed) -> Value {
+    Value element = known.nil;
+    return pull(feed, element) ? justOf(element) : known.none;
+}
+
+// intrinsic feed.spent?/1
+extern "C" auto kex_feed_spent_(Value feed) -> Value {
+    return truth(stepOf(feed) == Step::End);
+}
+
+// intrinsic feed.take/2
+extern "C" auto kex_feed_take(Value feed, Value count) -> Value {
+    ListWriter taken;
+    Value element = known.nil;
+    for (auto left = howMany(count); left > 0 && pull(feed, element); left--) {
+        taken.add(element);
+    }
+    return taken.before(known.nil);
+}
+
+// intrinsic feed.drop/2
+extern "C" auto kex_feed_drop(Value feed, Value count) -> Value {
+    Value element = known.nil;
+    for (auto left = howMany(count); left > 0 && pull(feed, element); left--) {}
+    return feed;
+}
+
+// intrinsic feed.map/2
+extern "C" auto kex_feed_map(Value feed, Value block) -> Value {
+    return feedOf(Step::Mapped, feed, block);
+}
+
+// intrinsic feed.filter/2
+extern "C" auto kex_feed_filter(Value feed, Value block) -> Value {
+    return feedOf(Step::Filtered, feed, block);
+}
+
+// intrinsic feed.each/2
+extern "C" auto kex_feed_each(Value feed, Value block) -> Value {
+    for (Value element = known.nil; pull(feed, element);) {
+        kex_apply1(block, element);
+    }
+    return known.voidValue;
+}
+
+// intrinsic feed.collect/1
+extern "C" auto kex_feed_collect(Value feed) -> Value {
+    ListWriter collected;
+    for (Value element = known.nil; pull(feed, element);) {
+        collected.add(element);
+    }
+    return collected.before(known.nil);
+}
+
+// intrinsic feed.toStream/1
+extern "C" auto kex_feed_toStream(Value feed) -> Value {
+    return streamOf(Step::Taken, feed, known.nil);
+}
+
+// intrinsic stream.empty/0
+extern "C" auto kex_stream_empty() -> Value {
+    return streamOf(Step::End, known.nil, known.nil);
+}
+
+// intrinsic stream.generate/2
+extern "C" auto kex_stream_generate(Value first, Value block) -> Value {
+    return streamOf(Step::Start, first, block);
+}
+
+// intrinsic stream.take/2
+extern "C" auto kex_stream_take(Value stream, Value count) -> Value {
+    ListWriter taken;
+    Value element = known.nil;
+    for (auto left = howMany(count); left > 0 && split(stream, element, stream); left--) {
+        taken.add(element);
+    }
+    return taken.before(known.nil);
+}
+
+// intrinsic stream.drop/2
+extern "C" auto kex_stream_drop(Value stream, Value count) -> Value {
+    Value element = known.nil;
+    for (auto left = howMany(count); left > 0 && split(stream, element, stream); left--) {}
+    return stream;
+}
+
+// intrinsic stream.map/2
+extern "C" auto kex_stream_map(Value stream, Value block) -> Value {
+    return streamOf(Step::Mapped, stream, block);
+}
+
+// intrinsic stream.filter/2
+extern "C" auto kex_stream_filter(Value stream, Value block) -> Value {
+    return streamOf(Step::Filtered, stream, block);
+}
+
+// intrinsic stream.each/2
+extern "C" auto kex_stream_each(Value stream, Value block) -> Value {
+    for (Value element = known.nil; split(stream, element, stream);) {
+        kex_apply1(block, element);
+    }
+    return known.voidValue;
+}
+
+// intrinsic stream.toFeed/1
+extern "C" auto kex_stream_toFeed(Value stream) -> Value {
+    return feedOf(Step::Taken, stream, known.nil);
+}
+
+// intrinsic filehandle.feed/1
+extern "C" auto kex_filehandle_feed(Value handle) -> Value {
+    return isStandard(handle) ? known.none : justOf(feedOf(Step::Lines, handle, known.no));
+}
+
+// intrinsic file.feed/1
+extern "C" auto kex_file_feed(Value path) -> Value {
+    auto* file = openedFile(path, "r");
+    return file ? taggedOf(known.ok, feedOf(Step::Lines, handleFor(file, path), known.yes))
+                : taggedOf(known.error, reasonOf(errno));
+}
 // ── Output ──────────────────────────────────────────────────────────────────
 
 // intrinsic io.print/1

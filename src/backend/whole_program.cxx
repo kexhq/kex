@@ -50,6 +50,8 @@ auto withReasons(Tags tags) -> Tags {
 }
 
 const Tags kHandle = {{"FileHandle", 2}};
+const Tags kFeed = {{"Feed", 1}};
+const Tags kStream = {{"Stream", 1}};
 const Tags kReadErrors = {{"ReadFailed", 0}, {"InvalidUtf8", 1}};
 
 // What an intrinsic makes of the library's, which no code of the program does.
@@ -81,6 +83,20 @@ const std::map<std::string, Tags> kMadeBy = {
     {"filehandle.put", {{"WriteFailed", 1}}},
     {"filehandle.seek", {{"ReadFailed", 0}}},
     {"filehandle.reset", {{"ReadFailed", 0}}},
+    {"feed.empty", kFeed},
+    {"feed.elements", kFeed},
+    {"feed.map", kFeed},
+    {"feed.filter", kFeed},
+    {"feed.drop", kFeed},
+    {"feed.toStream", kStream},
+    {"stream.empty", kStream},
+    {"stream.generate", kStream},
+    {"stream.map", kStream},
+    {"stream.filter", kStream},
+    {"stream.drop", kStream},
+    {"stream.toFeed", kFeed},
+    {"filehandle.feed", kFeed},
+    {"file.feed", withReasons({{"Feed", 1}})},
     {"file.info", kFileReasons},
     {"file.canonical", withReasons({{"FS.ReadFailed", 2}})},
     {"directory.create", kFileReasons},

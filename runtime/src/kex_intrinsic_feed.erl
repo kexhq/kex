@@ -140,6 +140,9 @@ drop({'Feed', Pid} = F, N) ->
     end;
 drop(F, _) -> F.
 
+%% A tuple is spread across a block of as many parameters, as for a stream.
+apply_block(F, V) -> kex_intrinsic_fun:applyItem(F, V).
+
 map(F, Fun) ->
     Source = feed_source(F),
     start(map_source(Source, Fun)).
@@ -148,7 +151,7 @@ map_source(Source, Fun) ->
     fun() ->
         case Source() of
             done      -> done;
-            {V, Next} -> {Fun(V), map_source(Next, Fun)}
+            {V, Next} -> {apply_block(Fun, V), map_source(Next, Fun)}
         end
     end.
 
@@ -163,7 +166,7 @@ scan(Source, Pred) ->
     case Source() of
         done -> done;
         {V, Next} ->
-            case Pred(V) of
+            case apply_block(Pred, V) of
                 true  -> {V, filter_source(Next, Pred)};
                 false -> scan(Next, Pred)
             end
@@ -172,7 +175,7 @@ scan(Source, Pred) ->
 each({'Feed', Pid} = F, Fun) ->
     case ask(Pid, pull) of
         done    -> 'unit';
-        {ok, V} -> Fun(V), each(F, Fun)
+        {ok, V} -> apply_block(Fun, V), each(F, Fun)
     end;
 each(_, _) -> 'unit'.
 
