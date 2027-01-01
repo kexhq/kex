@@ -1,0 +1,34 @@
+# A feed of a file's lines ends with the file, and one of an open file shares
+# its position.
+
+using FS
+using Stream
+
+main do
+  let path = "/tmp/kex_spec_feeds_of_files.txt"
+  FS.File.write(path, "one\ntwo\r\n\nárvíz\nlast")
+  match FS.File.feed(path) do
+    Ok(lines) => do
+      IO.printLine(lines.take(2))
+      IO.printLine(lines.items)
+      IO.printLine(lines.spent?)
+    end
+    Error(reason) => IO.printLine(reason)
+  end
+  IO.printLine(FS.File.feed("/nowhere/at/all").map(&.items))
+  IO.printLine(FS.File.feed("/tmp").map(&.items))
+  match FS.File.open(path, Read) do
+    Ok(handle) => do
+      IO.printLine(handle.readLine)
+      let rest = handle.feed.or(Feed.empty)
+      IO.printLine(rest.pull)
+      IO.printLine(handle.readLine)
+      handle.close
+      IO.printLine(rest.items)
+    end
+    Error(_) => IO.printLine("cannot open")
+  end
+  let twice = FS.File.feed(path).or(Feed.empty).toStream
+  IO.printLine([twice.take(2), twice.take(2)])
+  FS.File.delete(path)
+end

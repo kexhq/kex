@@ -361,6 +361,26 @@ jobs:
     runs-on: macos-latest
     steps: *test-steps
 
+  # The specs and examples through the backends beside BEAM: as JavaScript with
+  # Node, and as native programs with clang. spec/<backend>.known lists what
+  # does not work yet.
+  backend:
+    name: backend (${{ matrix.backend }})
+    needs: [changes, native-build-linux]
+    if: needs.changes.outputs.extension-only != 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        backend: [browser, native]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/restore-native
+
+      - name: Specs and examples
+        run: make -o build spec-${{ matrix.backend }}
+
   # Differential fuzzer (tools/fuzz.kex via `make fuzz-differential`): generates
   # correct-by-construction programs and fails on any walker/BEAM
   # disagreement. On main too: two pull requests that each passed can still
@@ -897,7 +917,7 @@ jobs:
   all-checks:
     name: all checks
     needs:
-      [changes, extension, format, vim-runtime, native-build-linux, test-linux, fuzz, alpine, tey, wasm]
+      [changes, extension, format, vim-runtime, native-build-linux, test-linux, backend, fuzz, alpine, tey, wasm]
     if: always()
     runs-on: ubuntu-latest
     steps:

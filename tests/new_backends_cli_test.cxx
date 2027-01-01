@@ -1468,25 +1468,17 @@ main do
   end
   IO.printLine("${found} ${evens}")
   IO.printLine(Math.pow(2, 10))
-  IO.printLine(Math.pow(2, 0.5))
-  IO.printLine(Math.exp(1))
-  IO.printLine(Math.log(10))
-  IO.printLine(Math.log(8, 2))
-  IO.printLine(Math.log2(8))
-  IO.printLine(Math.log10(1000))
-  IO.printLine(Math.log(10 ^ 400))
-  IO.printLine(Math.log10(10 ^ 400))
   IO.printLine(Math.hypot(3, 4))
   IO.printLine(Math.hypot(1.0e200, 1.0e200))
-  IO.printLine(Math.cbrt(27))
-  IO.printLine(Math.asin(1))
-  IO.printLine(Math.acos(0.5))
-  IO.printLine(Math.atan(1))
-  IO.printLine(Math.atan2(1, -1))
-  IO.printLine(Math.tan(1))
-  IO.printLine(Math.sinh(1))
-  IO.printLine(Math.cosh(1))
-  IO.printLine(Math.tanh(1))
+  # Mathematics libraries differ in the last digit.
+  [
+    Math.pow(2, 0.5), Math.exp(1), Math.log(10),
+    Math.log(8, 2), Math.log2(8), Math.log10(1000),
+    Math.log(10 ^ 400), Math.log10(10 ^ 400), Math.cbrt(27),
+    Math.asin(1), Math.acos(0.5), Math.atan(1),
+    Math.atan2(1, -1), Math.tan(1), Math.sinh(1),
+    Math.cosh(1), Math.tanh(1)
+  ].each { |n| IO.printLine(n.to(String, Number.format`#0.000000000`).or("")) }
 end
 )KEX",
                 "Integer []\n"
@@ -1515,25 +1507,25 @@ end
                 "a2 b3 2\n"
                 "[6, 8] 2\n"
                 "1024.0\n"
-                "1.4142135623730951\n"
-                "2.718281828459045\n"
-                "2.302585092994046\n"
-                "3.0\n"
-                "3.0\n"
-                "3.0\n"
-                "921.0340371976183\n"
-                "400.0\n"
                 "5.0\n"
                 "1.414213562373095e200\n"
-                "3.0\n"
-                "1.5707963267948966\n"
-                "1.0471975511965979\n"
-                "0.7853981633974483\n"
-                "2.356194490192345\n"
-                "1.5574077246549023\n"
-                "1.1752011936438014\n"
-                "1.5430806348152437\n"
-                "0.7615941559557649\n");
+                "1.414213562\n"
+                "2.718281828\n"
+                "2.302585093\n"
+                "3.000000000\n"
+                "3.000000000\n"
+                "3.000000000\n"
+                "921.034037198\n"
+                "400.000000000\n"
+                "3.000000000\n"
+                "1.570796327\n"
+                "1.047197551\n"
+                "0.785398163\n"
+                "2.356194490\n"
+                "1.557407725\n"
+                "1.175201194\n"
+                "1.543080635\n"
+                "0.761594156\n");
         });
 
         it("write a number by a pattern", []() {
@@ -2160,6 +2152,17 @@ end
                 "env.has?/1",
                 "env.keys/0",
                 "env.values/0",
+                "feed.collect/1",
+                "feed.drop/2",
+                "feed.each/2",
+                "feed.elements/1",
+                "feed.empty/0",
+                "feed.filter/2",
+                "feed.map/2",
+                "feed.pull/1",
+                "feed.spent?/1",
+                "feed.take/2",
+                "feed.toStream/1",
                 "float.formatFixed/2",
                 "float.fromDigits/1",
                 "fun.applyIndexed/3",
@@ -2293,6 +2296,14 @@ end
                 "regex.split/3",
                 "regex.tag/2",
                 "regex.validate/1",
+                "stream.drop/2",
+                "stream.each/2",
+                "stream.empty/0",
+                "stream.filter/2",
+                "stream.generate/2",
+                "stream.map/2",
+                "stream.take/2",
+                "stream.toFeed/1",
                 "string.at/2",
                 "string.byteSize/1",
                 "string.byteSlice/3",
@@ -2342,10 +2353,54 @@ end
             const std::set<std::string> onlyJavaScript{};
             // A page has no files.
             const std::set<std::string> onlyNative{
-                "file.append/2",     "file.changeMode/2", "file.copy/2",  "file.delete/1",
-                "file.directory?/1", "file.exists?/1",    "file.file?/1", "file.read/1",
-                "file.readBytes/1",  "file.rename/2",     "file.size/1",  "file.symlink?/1",
-                "file.write/2",      "file.writeBytes/2",
+                "directory.create/1",
+                "directory.createPrivate/1",
+                "directory.current/0",
+                "directory.delete/1",
+                "directory.deleteAll/1",
+                "directory.directories/1",
+                "directory.directory?/1",
+                "directory.exists?/1",
+                "directory.file?/1",
+                "directory.files/1",
+                "directory.home/0",
+                "directory.list/1",
+                "directory.temporary/0",
+                "file.append/2",
+                "file.canonical/1",
+                "file.changeMode/2",
+                "file.copy/2",
+                "file.delete/1",
+                "file.directory?/1",
+                "file.exists?/1",
+                "file.feed/1",
+                "file.file?/1",
+                "file.info/1",
+                "file.open/2",
+                "file.read/1",
+                "file.readBytes/1",
+                "file.rename/2",
+                "file.size/1",
+                "file.symlink?/1",
+                "file.write/2",
+                "file.writeBytes/2",
+                "filehandle.close/1",
+                "filehandle.eof?/1",
+                "filehandle.feed/1",
+                "filehandle.getChunk/2",
+                "filehandle.print/2",
+                "filehandle.printLine/2",
+                "filehandle.put/2",
+                "filehandle.read/1",
+                "filehandle.readBytes/1",
+                "filehandle.readChar/1",
+                "filehandle.readLine/1",
+                "filehandle.reset/1",
+                "filehandle.seek/2",
+                "io.prompt/2",
+                "io.stderr/0",
+                "io.stdin/0",
+                "io.stdout/0",
             };
             defines(kex::backend::Kind::JavaScript, both, onlyJavaScript);
             defines(kex::backend::Kind::Native, both, onlyNative);
@@ -2602,6 +2657,93 @@ end
                 "JavaScript");
         });
 
+        it("open files and read the standard input on native", []() {
+            if (!has("clang")) {
+                return;
+            }
+            const Folder out;
+            const auto path = (out.path / "lines.txt").string();
+            const auto file = out.write("handles.kex", R"KEX(main(args) do
+  let path = args.first.or("")
+  let opened = FS.File.open(path, FS.Write) do |out|
+    IO.printLine(out.write("één\r\n"))
+    out.writeLine(12)
+    out.print("end")
+  end
+  IO.printLine(opened)
+  match FS.File.open(path, FS.ReadWrite) do
+    Ok(both) => do
+      IO.printLine([both.readChar, both.readLine])
+      IO.printLine(both.eof?)
+      IO.printLine(both.write("AB"))
+      IO.printLine([both.readLine, both.readLine])
+      IO.printLine([both.eof?, both.seek(1).ok?, both.reset.ok?])
+      IO.printLine(both.read)
+      both.close
+      IO.printLine(both.readLine)
+      IO.printLine(both.write("x"))
+    end
+    Error(e) => IO.printLine(e)
+  end
+  IO.printLine(FS.File.open("${path}/none", FS.Read).ok?)
+  IO.printLine(IO.readLine)
+  IO.printLine(IO.readChar)
+  IO.printLine(IO.prompt("> "))
+  IO.printLine(IO.in.read)
+  IO.printLine(IO.readLine)
+  IO.out.printLine("done")
+end
+)KEX");
+            const auto folder = out.path.string();
+            const auto built = run(kKex + "-c -P native -o " + folder + " " + file);
+            assertEqual(built.status, 0, built.output);
+            const auto ran = run(
+                "printf 'one\\r\\n\\303\\251a\\ntwo\\nthree\\n' | " + folder + "/handles " + path);
+            assertEqual(
+                ran.output,
+                std::string(
+                    "()\n()\n[Ok(Just(\"é\")), Ok(Just(\"én\"))]\nfalse\n()\n"
+                    "[Ok(Just(\"\")), Ok(Just(\"end\"))]\n[true, true, true]\n"
+                    "één\r\nAB\nend\nError(ReadFailed)\nError(WriteFailed(\"closed\"))\n"
+                    "false\none\né\n> a\ntwo\nthree\n\n\ndone\n"),
+                "native");
+        });
+
+        it("make, list and delete folders on native", []() {
+            if (!has("clang")) {
+                return;
+            }
+            const Folder out;
+            const auto file = out.write("folders.kex", R"KEX(main(args) do
+  let root = args.first.or("")
+  let at = { |name| FS.Path.join(root, name) }
+  IO.printLine(FS.Directory.create(at("a/b")))
+  IO.printLine(FS.Directory.create(at("a/b")))
+  IO.printLine(FS.File.write(at("B.txt"), "hello"))
+  IO.printLine(FS.Directory.create(at("B.txt/c")).ok?)
+  IO.printLine(FS.Directory.list(root))
+  IO.printLine([FS.Directory.files(root), FS.Directory.directories(root)])
+  IO.printLine(FS.Directory.list(at("none")).ok?)
+  IO.printLine(FS.Directory.delete(at("a")).ok?)
+  IO.printLine(FS.Directory.deleteAll(at("B.txt")).ok?)
+  IO.printLine(FS.File.info(at("B.txt")).map { |i| [i.kind, i.size].join(" ") })
+  IO.printLine(FS.File.canonical(at("a/../B.txt")) == FS.File.canonical(at("B.txt")))
+  IO.printLine(FS.Directory.deleteAll(root))
+  IO.printLine(FS.Directory.exists?(root))
+end
+)KEX");
+            const auto folder = out.path.string();
+            const auto built = run(kKex + "-c -P native -o " + folder + " " + file);
+            assertEqual(built.status, 0, built.output);
+            assertEqual(
+                run(folder + "/folders " + folder + "/made").output,
+                std::string(
+                    "()\n()\n()\nfalse\n[\"B.txt\", \"a\"]\n"
+                    "[Ok([\"B.txt\"]), Ok([\"a\"])]\nfalse\nfalse\nfalse\n:file 5\ntrue\n"
+                    "()\nfalse\n"),
+                "native");
+        });
+
         it("say what is wrong with a --platform", []() {
             const Folder out;
             const auto file = out.write("say.kex", "main do\n  IO.printLine(1)\nend\n");
@@ -2623,7 +2765,6 @@ end
         it("refuse what they cannot compile, and write nothing", []() {
             refuses("main do\n  IO.printLine(\"a\".graphemeCount)\nend\n", "", "KEXEB-0041");
             refuses("main do\n  IO.printLine(\"a b\".graphemes)\nend\n", "", "graphemes");
-            refuses("main do\n  IO.printLine(IO.readLine)\nend\n", "", "io.stdin/0");
             refuses("main do\n  IO.printLine(1 + \"a\")\nend\n", "", "KEXET-");
             refuses("main do\n  IO.printLine(1)\nend\n", "--no-check", "--no-check cannot be used");
         });

@@ -1,0 +1,10 @@
+["one", "two"]
+["", "árvíz", "last"]
+true
+Error(ReadFailed("/nowhere/at/all", NotFound))
+Error(ReadFailed("/tmp", IsDirectory))
+one
+two
+
+[]
+[["one", "two"], ["one", "two"]]

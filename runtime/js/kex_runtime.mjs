@@ -1685,6 +1685,182 @@ export function binary_fromBase64(text) {
 // intrinsic binary.render/1
 export const binary_render = (value) => `#Binary<${contentOf(value).length} bytes>`;
 
+// ── Feeds and streams ───────────────────────────────────────────────────────
+
+/** Reading it moves it on. `source` has the next element, or undefined at the end. */
+class Feed extends Tagged {
+  /** @param {() => Value | undefined} source */
+  constructor(source) {
+    super("Feed", [source]);
+    this.source = source;
+    this.spent = false;
+  }
+
+  /** @returns {Value | undefined} */
+  next() {
+    const element = this.spent ? undefined : this.source();
+    if (element === undefined) this.spent = true;
+    return element;
+  }
+}
+
+/** `source` has the first element and the stream after it, or undefined at the end; it is asked once. */
+class Stream extends Tagged {
+  /** @param {() => [Value, Stream] | undefined} source */
+  constructor(source) {
+    super("Stream", [source]);
+    this.source = source;
+    this.isKnown = false;
+    /** @type {[Value, Stream] | undefined} */
+    this.parts = undefined;
+  }
+
+  split() {
+    if (!this.isKnown) {
+      this.parts = this.source();
+      this.isKnown = true;
+    }
+    return this.parts;
+  }
+}
+
+// intrinsic feed.empty/0
+export const feed_empty = () => new Feed(() => undefined);
+
+// intrinsic feed.elements/1
+export function feed_elements(list) {
+  let rest = asList(list);
+  return new Feed(() => {
+    if (!(rest instanceof Cons)) return undefined;
+    const { head } = rest;
+    rest = rest.tail;
+    return head;
+  });
+}
+
+// intrinsic feed.pull/1
+export function feed_pull(feed) {
+  const element = feed.next();
+  return element === undefined ? atom("None") : just(element);
+}
+
+// intrinsic feed.spent?/1
+export const feed_spent_ = (feed) => feed.spent;
+
+// intrinsic feed.take/2
+export function feed_take(feed, count) {
+  const taken = [];
+  while (taken.length < count) {
+    const element = feed.next();
+    if (element === undefined) break;
+    taken.push(element);
+  }
+  return listOf(taken);
+}
+
+// intrinsic feed.drop/2
+export function feed_drop(feed, count) {
+  for (let left = count; left > 0 && feed.next() !== undefined; left--);
+  return feed;
+}
+
+// intrinsic feed.map/2
+export const feed_map = (feed, block) =>
+  new Feed(() => {
+    const element = feed.next();
+    return element === undefined ? undefined : apply(block, element);
+  });
+
+// intrinsic feed.filter/2
+export const feed_filter = (feed, block) =>
+  new Feed(() => {
+    let element = feed.next();
+    while (element !== undefined && !isTruthy(apply(block, element))) element = feed.next();
+    return element;
+  });
+
+// intrinsic feed.each/2
+export function feed_each(feed, block) {
+  for (let element = feed.next(); element !== undefined; element = feed.next()) apply(block, element);
+  return voidValue;
+}
+
+// intrinsic feed.collect/1
+export const feed_collect = (feed) => feed_take(feed, Infinity);
+
+// intrinsic feed.toStream/1
+export const feed_toStream = (feed) =>
+  new Stream(() => {
+    const element = feed.next();
+    return element === undefined ? undefined : [element, feed_toStream(feed)];
+  });
+
+// intrinsic stream.empty/0
+export const stream_empty = () => new Stream(() => undefined);
+
+const generatedBy = (valueOf, block) =>
+  new Stream(() => {
+    const value = valueOf();
+    return [value, generatedBy(() => apply(block, value), block)];
+  });
+
+// intrinsic stream.generate/2
+export const stream_generate = (first, block) => generatedBy(() => first, block);
+
+// intrinsic stream.take/2
+export function stream_take(stream, count) {
+  const taken = [];
+  while (taken.length < count) {
+    const parts = stream.split();
+    if (!parts) break;
+    taken.push(parts[0]);
+    stream = parts[1];
+  }
+  return listOf(taken);
+}
+
+// intrinsic stream.drop/2
+export function stream_drop(stream, count) {
+  for (let left = count; left > 0; left--) {
+    const parts = stream.split();
+    if (!parts) break;
+    stream = parts[1];
+  }
+  return stream;
+}
+
+// intrinsic stream.map/2
+export const stream_map = (stream, block) =>
+  new Stream(() => {
+    const parts = stream.split();
+    return parts && [apply(block, parts[0]), stream_map(parts[1], block)];
+  });
+
+// intrinsic stream.filter/2
+export const stream_filter = (stream, block) =>
+  new Stream(() => {
+    let parts = stream.split();
+    while (parts && !isTruthy(apply(block, parts[0]))) parts = parts[1].split();
+    return parts && [parts[0], stream_filter(parts[1], block)];
+  });
+
+// intrinsic stream.each/2
+export function stream_each(stream, block) {
+  for (let parts = stream.split(); parts; parts = parts[1].split()) apply(block, parts[0]);
+  return voidValue;
+}
+
+// intrinsic stream.toFeed/1
+export function stream_toFeed(stream) {
+  let rest = stream;
+  return new Feed(() => {
+    const parts = rest.split();
+    if (!parts) return undefined;
+    rest = parts[1];
+    return parts[0];
+  });
+}
+
 // ── Regular expressions ─────────────────────────────────────────────────────
 //
 // A pattern is PCRE's, as on the other backends, and JavaScript's own differ:
