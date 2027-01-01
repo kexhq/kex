@@ -87,6 +87,21 @@ struct Signature {
     // The clause it was made from, for a signature of a FunctionDef: lowering
     // places a call's arguments into it (hir::Program::selectedSignatureOf).
     const ast::FunctionClause* clause = nullptr;
+
+    // Whether a call with `given` arguments is one for it: any parameter with a default may be
+    // left out.
+    auto takes(std::size_t given) const -> bool {
+        return given >= requiredParams.value_or(params.size()) && given <= params.size();
+    }
+
+    // For each parameter after the first `receivers`, whether it has a default.
+    auto defaulted(std::size_t receivers) const -> std::vector<bool> {
+        std::vector<bool> result;
+        for (auto i = receivers; i < params.size(); ++i) {
+            result.push_back(i >= requiredParams.value_or(params.size()));
+        }
+        return result;
+    }
 };
 
 // Decision 4 of docs/typechecker-hm-plan.md: a bare `Number` written as the

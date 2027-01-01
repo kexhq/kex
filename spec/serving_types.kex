@@ -24,7 +24,7 @@ end
 foul read(server: Server<Counter>) -> Result<Integer, MessageError> = server.get
 foul readQuickly(server: Server<Counter>) -> Result<Integer, MessageError> = server.get(within: 250)
 foul readLater(server: Server<Counter>) -> Integer or! MessageError = server.later
-foul touch(server: Server<Counter>) -> Void or! MessageError = server.touch
-foul reset(server: Server<Counter>) -> Void = server.reset
+foul touchNow(server: Server<Counter>) -> Void or! MessageError = server.touch
+foul resetNow(server: Server<Counter>) -> Void = server.reset
 
 let configured(server: Server<Counter>) -> Server<Counter> = server.within(10_000)

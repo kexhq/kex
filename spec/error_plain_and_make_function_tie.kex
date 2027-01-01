@@ -1,0 +1,19 @@
+# kex: check-only
+# A plain function and one of a `make` that fit as well as each other: the
+# form it is declared in gives neither priority, so a call means neither.
+record Bag do
+  label : String
+end
+
+let get(bag: Bag, name: String) -> String = "plain ${name}"
+
+make Bag do
+  let get(name: String) -> String = "bag ${name}"
+end
+
+main do
+  let bag = Bag { label: "b" }
+  IO.printLine(get(bag, "a"))
+  IO.printLine(bag.get("a"))
+  IO.printLine(get(bag, 1))
+end

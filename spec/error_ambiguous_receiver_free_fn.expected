@@ -6,3 +6,11 @@ spec/error_ambiguous_receiver_free_fn.kex:7:1: note: the other definition is her
   |
 7 | let tag(s) = "free/String"
   | ---
+spec/error_ambiguous_receiver_free_fn.kex:14:23: [KEXET-0486]: Error, ambiguous overload for `tag`; candidates:
+
+tag : String -> String  (from a `make`)
+
+tag : String -> String  (a plain function)
+   |
+14 |   IO.printLine("x".tag)
+   |                ^^^^^^^

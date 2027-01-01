@@ -4097,6 +4097,17 @@ auto Evaluator::evalNode(const ast::Expr& expr) -> ValuePtr {
                     args.push_back(eval(**node.block));
                 }
                 const auto selectedOverload = selectOverload(expr);
+                // `size(1)` inside `make Bag`, the checker says, is `this.size(1)`.
+                if (const auto& target = m_programs.targetOf(node); target.onThis) {
+                    const auto self = m_env->get("this");
+                    if (auto own = ownFunctionName(
+                            target.owner.substr(0, target.owner.find('<')), node.name);
+                        self && !own.empty()) {
+                        args.insert(args.begin(), self);
+                        return callFunction(
+                            own, std::move(args), std::move(namedArgs), expr.location);
+                    }
+                }
                 return callFunction(
                     node.name, std::move(args), std::move(namedArgs), expr.location);
             } else if constexpr (std::is_same_v<T, ast::TaggedLiteral>) {

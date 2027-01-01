@@ -1,0 +1,25 @@
+spec/error_plain_and_make_function_tie.kex:16:16: [KEXET-0486]: Error, ambiguous overload for `get`; candidates:
+
+get : Bag -> String -> String  (from a `make`)
+
+get : Bag -> String -> String  (a plain function)
+   |
+16 |   IO.printLine(get(bag, "a"))
+   |                ^^^^^^^^^^^^^
+spec/error_plain_and_make_function_tie.kex:17:23: [KEXET-0486]: Error, ambiguous overload for `get`; candidates:
+
+get : Bag -> String -> String  (from a `make`)
+
+get : Bag -> String -> String  (a plain function)
+   |
+17 |   IO.printLine(bag.get("a"))
+   |                ^^^^^^^^^^^^
+spec/error_plain_and_make_function_tie.kex:18:25: [KEXET-0491]: Error, `get` expects argument 2 to be String, but got Integer
+
+get : Bag -> String -> String
+   |
+11 |   let get(name: String) -> String = "bag ${name}"
+   |                 ------ expected because of this parameter
+  ...
+18 |   IO.printLine(get(bag, 1))
+   |                         ^ this has type Integer

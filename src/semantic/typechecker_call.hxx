@@ -66,13 +66,11 @@ struct TypeChecker::CallSite {
     std::vector<Signature> visibleUserSignatures;
     const std::vector<Signature>* userSignatures = nullptr;
     bool hasUser = false;
+    bool hidesLibrary = false;
     std::unordered_map<std::string, std::vector<Signature>>::const_iterator functionIt;
     bool hasLocalFunctions = false;
     bool hasReceiverRefinementConflict = false;
     std::vector<const ImportedFunction*> importedFunctions;
-    // Of those, how many a bare call reaches only as functions of a type, through UFCS (`even?(x)`
-    // for `x.even?`).
-    std::size_t throughReceiverOnly = 0;
     std::vector<Signature> importedSigs;
 
     // Every candidate: the first `localSigCount` are of a `make` here, then the imported ones, then

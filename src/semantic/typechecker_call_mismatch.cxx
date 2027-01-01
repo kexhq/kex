@@ -51,19 +51,6 @@ auto TypeChecker::reportArityMismatch(CallSite& site) -> TypePtr {
             return Type::unknown();
         }
     }
-    // A bare call whose only candidates are other types' functions, offered through UFCS, none
-    // taking its first argument as their receiver: no function of that name is in scope.
-    // `printLine("a")` was blamed for its argument count against a type's two-parameter
-    // `printLine`.
-    if (!site.isDotCall && !site.argTypes.empty() && !kex::mangle::hasScope(site.name) &&
-        !site.hasUser && site.throughReceiverOnly == site.sigs->size() &&
-        std::none_of(site.sigs->begin(), site.sigs->end(), [&](const Signature& signature) {
-            return !signature.params.empty() &&
-                   argMatchesParam(resolve(site.argTypes.front()), signature.params.front());
-        })) {
-        error(diag::Code::UndefinedFunction, site.loc, {{"name", sourceName(site.name)}});
-        return Type::unknown();
-    }
     error(
         diag::Code::WrongArgumentCount, site.loc,
         {{"name", sourceName(site.name)},
@@ -333,10 +320,7 @@ auto TypeChecker::reportMismatch(CallSite& site) -> TypePtr {
         // Bool`, and printing that under a 2-argument error told the reader to consider a function
         // taking three (kexhq/kex#143). A CONCRETE overload at another arity still earns its line —
         // `split : String -> [String]` is worth seeing even when the call passed two arguments.
-        const std::size_t requiredParams = sig.requiredParams.value_or(sig.params.size());
-        const bool arityCannotMatch =
-            site.argTypes.size() < requiredParams || site.argTypes.size() > sig.params.size();
-        if (arityCannotMatch &&
+        if (!sig.takes(site.argTypes.size()) &&
             std::any_of(sig.params.begin(), sig.params.end(), mentionsUnknownParam)) {
             continue;
         }

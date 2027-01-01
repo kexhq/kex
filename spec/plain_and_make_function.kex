@@ -1,0 +1,74 @@
+# A plain function and one of a `make` with one name: whichever fits the
+# arguments best is called, written `f(a, b)` or `a.f(b)` (kexhq/kex#1588).
+# `get(bag, "a")` passed the checker, and then ran the plain `get` with a Bag
+# for its String.
+
+record Bag do
+  label : String
+end
+
+let get(path: String, handler: String) -> String = "route ${path} ${handler}"
+let take(bag: Bag, count: Showable) -> String = "plain ${count}"
+let pick(value, name) -> String = "any ${name}"
+let size(text: String, extra: Integer) -> String = "plain ${extra}"
+let twice(n: Integer, f: Integer -> Integer) -> Integer = f(f(n))
+let show(n: Integer, unit: String = "px", loud: Bool = false) -> String = "${n}${unit} ${loud}"
+
+make Bag do
+  let get(name: String) -> String = "bag ${@label} ${name}"
+  let take(name: String) -> String = "bag ${name}"
+  let pick(name: String) -> String = "bag ${name}"
+  let twice(f: String -> String) -> String = f(f(@label))
+  let show(unit: String) -> String = "${@label}${unit}"
+
+  # `size(1)` leaves out `this`.
+  let size(extra: Integer) -> String = "bag ${extra}"
+  let sizes -> String = "${size(1)}, ${size("a", 2)}, ${size(this, 3)}"
+end
+
+# What the values are is known only when it runs.
+let called(x, y) -> String = get(x, y)
+let dotted(x, y) -> String = x.get(y)
+
+module Dsl do
+  let find(path: String, name: String) -> String = "route ${path} ${name}"
+end
+
+module Headers do
+  record Head do
+    label : String
+  end
+
+  make Head do
+    let find(name: String) -> String = "head ${name}"
+  end
+end
+
+using Dsl
+using Headers
+
+main do
+  let bag = Bag { label: "b" }
+  IO.printLine("${get(bag, "a")} | ${bag.get("a")}")
+  IO.printLine("${get("/p", "h")} | ${"/p".get("h")}")
+
+  # The `make` one takes a String and no Integer; the plain one takes both.
+  IO.printLine("${take(bag, "a")} | ${bag.take("a")}")
+  IO.printLine("${take(bag, 1)} | ${bag.take(1)}")
+
+  # The plain one takes anything.
+  IO.printLine("${pick(bag, "a")} | ${bag.pick("a")}")
+  IO.printLine("${pick(1, "a")} | ${1.pick("a")}")
+
+  IO.printLine(twice(bag) { |text| text + "!" })
+  IO.printLine("${twice(3) { |n| n * 2 }} | ${3.twice { |n| n * 2 }}")
+
+  IO.printLine("${show(bag, "x")} | ${show(4, loud: true)} | ${4.show(loud: true)} | ${4.show("em")}")
+  IO.printLine(bag.sizes)
+
+  IO.printLine("${called(bag, "a")} | ${called("/p", "h")}")
+  IO.printLine("${dotted(bag, "a")} | ${dotted("/p", "h")}")
+
+  let head = Head { label: "h" }
+  IO.printLine("${find(head, "a")} | ${head.find("a")} | ${find("/p", "a")}")
+end

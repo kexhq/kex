@@ -74,10 +74,18 @@ auto TypeChecker::placeNamedArguments(CallSite& site) -> std::optional<TypePtr> 
                 }
             }
         }
+        // The names labels can take: a plain function's list the receiver too.
+        const auto namesAfterReceiver = [&](const Signature& sig) {
+            auto names = sig.paramNames;
+            if (throughReceiver && !names.empty() && names.size() == sig.params.size()) {
+                names.erase(names.begin());
+            }
+            return names;
+        };
         std::vector<const Signature*> layouts;
         for (const auto& sig : *site.sigs) {
             if (sig.paramNames.empty() ||
-                sig.paramNames.size() + receiverSlots != sig.params.size()) {
+                namesAfterReceiver(sig).size() + receiverSlots != sig.params.size()) {
                 continue;
             }
             // A receiver not yet known (a block's parameter) takes any.
@@ -93,15 +101,16 @@ auto TypeChecker::placeNamedArguments(CallSite& site) -> std::optional<TypePtr> 
             }
             layouts.push_back(&sig);
         }
-        const bool uniform = !layouts.empty() &&
-                             (throughReceiver || layouts.size() == site.sigs->size()) &&
-                             std::all_of(layouts.begin(), layouts.end(), [&](const Signature* sig) {
-                                 return sig->paramNames == layouts.front()->paramNames &&
-                                        sig->params.size() == layouts.front()->params.size() &&
-                                        sig->requiredParams == layouts.front()->requiredParams;
-                             });
+        const bool uniform =
+            !layouts.empty() && (throughReceiver || layouts.size() == site.sigs->size()) &&
+            std::all_of(layouts.begin(), layouts.end(), [&](const Signature* sig) {
+                return namesAfterReceiver(*sig) == namesAfterReceiver(*layouts.front()) &&
+                       sig->params.size() == layouts.front()->params.size() &&
+                       sig->requiredParams == layouts.front()->requiredParams;
+            });
         if (named && !named->empty() && uniform) {
             const auto& layout = *layouts.front();
+            const auto paramNames = namesAfterReceiver(layout);
             const auto positionalCount =
                 functionCall ? functionCall->args.size() : site.dotCall->args.size();
             const bool hasBlock =
@@ -124,13 +133,12 @@ auto TypeChecker::placeNamedArguments(CallSite& site) -> std::optional<TypePtr> 
                 place(0, 0);
             }
             for (size_t i = 0; valid && i < named->size(); ++i) {
-                const auto it = std::find(
-                    layout.paramNames.begin(), layout.paramNames.end(), (*named)[i].first);
-                if (it == layout.paramNames.end()) {
+                const auto it = std::find(paramNames.begin(), paramNames.end(), (*named)[i].first);
+                if (it == paramNames.end()) {
                     valid = false;
                     break;
                 }
-                const auto slot = receiverSlots + std::distance(layout.paramNames.begin(), it);
+                const auto slot = receiverSlots + std::distance(paramNames.begin(), it);
                 if (ordered[slot]) {
                     valid = false;
                     break;
@@ -154,7 +162,7 @@ auto TypeChecker::placeNamedArguments(CallSite& site) -> std::optional<TypePtr> 
                     if (!ordered[i] && i < required) {
                         error(
                             diag::Code::MissingRequiredArgument, site.loc,
-                            {{"param", layout.paramNames[i - receiverSlots]},
+                            {{"param", paramNames[i - receiverSlots]},
                              {"name", sourceName(site.name)}});
                         return Type::unknown();
                     }
@@ -320,8 +328,7 @@ auto TypeChecker::typeBeforeMatching(CallSite& site) -> std::optional<TypePtr> {
             // the 2-argument call — writing through a read-only handle stopped being an error the
             // moment any such stand-in existed (kexhq/kex#143). Same range the overload match below
             // uses.
-            const std::size_t requiredParams = sig.requiredParams.value_or(sig.params.size());
-            if (site.argTypes.size() < requiredParams || site.argTypes.size() > sig.params.size()) {
+            if (!sig.takes(site.argTypes.size())) {
                 continue;
             }
             if (!sig.params.empty()) {
@@ -523,24 +530,16 @@ auto TypeChecker::matchCandidates(CallSite& site) -> void {
                                        label) != candidate.paramNames.end();
                         });
                 });
-            const auto required = sig.requiredParams.value_or(sig.params.size());
-            std::vector<bool> defaulted(names.size(), false);
-            for (std::size_t i = required > receiverSlots ? required - receiverSlots : 0;
-                 i < defaulted.size(); ++i) {
-                defaulted[i] = true;
-            }
             const auto positional = functionCall
                                         ? functionCall->args.size() + bool(functionCall->block)
                                         : site.dotCall->args.size() + bool(site.dotCall->block);
-            if (labelsKnown && !namedArgumentsFit(names, defaulted, labels, positional)) {
+            if (labelsKnown &&
+                !namedArgumentsFit(names, sig.defaulted(receiverSlots), labels, positional)) {
                 continue;
             }
         }
 
-        // A trailing parameter with a default may be omitted, so the accepted range is
-        // [requiredParams, params.size()] rather than one number.
-        const std::size_t required = sig.requiredParams.value_or(sig.params.size());
-        if (site.argTypes.size() < required || site.argTypes.size() > sig.params.size()) {
+        if (!sig.takes(site.argTypes.size())) {
             continue;
         }
         site.arityMatches.push_back(&sig);
@@ -719,10 +718,26 @@ auto TypeChecker::chooseMatch(CallSite& site) -> std::optional<TypePtr> {
                 typedCandidates = typedCandidates || (saysMore(a, b) && saysMore(b, a));
             }
         }
-        if (distinct.size() > 1 && concreteArguments && typedCandidates) {
+        // A plain function and one of a `make` that fit as well as each other: `get(bag, name)`
+        // means neither.
+        const auto from = [&](CandidateOrigin origin) {
+            return std::ranges::find(undominated, origin, [&](const Signature* candidate) {
+                return candidateOrigin(site, *candidate);
+            });
+        };
+        const auto plain = from(CandidateOrigin::Plain);
+        const auto made = from(CandidateOrigin::Make);
+        const bool plainAndMade = plain != undominated.end() && made != undominated.end();
+        if (plainAndMade) {
+            distinct = {*made, *plain};
+        }
+        if (distinct.size() > 1 && concreteArguments && (typedCandidates || plainAndMade)) {
             std::string signatures;
             for (const auto* candidate : distinct) {
                 signatures += "\n\n" + displaySignature(site.name, *candidate);
+                if (plainAndMade) {
+                    signatures += candidate == *made ? "  (from a `make`)" : "  (a plain function)";
+                }
             }
             error(
                 diag::Code::AmbiguousOverload, site.loc,

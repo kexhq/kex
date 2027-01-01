@@ -95,7 +95,7 @@ auto Lowering::lowerFunctionCall(const ast::Expr& e, const ast::FunctionCall& n)
             }
         }
         auto it = fnParamNames.find(n.name);
-        std::string emittedName = n.name;
+        std::string emittedName = prefixSymbol(n.name);
         // The import this scope names, ahead of the scan below, which
         // takes whichever module happens to declare the name first.
         if (it == fnParamNames.end()) {

@@ -1,5 +1,6 @@
 #include "hir.hxx"
 
+#include "../ast/call_form.hxx"
 #include "../ast/walk.hxx"
 #include "../semantic/analyzer.hxx"
 #include "../common/well_known.hxx"
@@ -90,6 +91,13 @@ Program::Program(const ast::Program& ast, const semantic::Analyzer& analysis)
       m_parameterTypes(&analysis.checker().parameterTypes()),
       m_boundPatternTypes(&analysis.checker().boundPatternTypes()),
       m_clauseTypes(&analysis.checker().clauseTypes()) {
+    // A plain function called `x.f(a)`: from here on `f(x, a)`, the form that names it. The caller
+    // holds the Program mutably, as for the checker's own notes on the tree.
+    for (const auto& [expr, _] : analysis.checker().calledFunctions()) {
+        if (std::holds_alternative<ast::DotCall>(expr->kind)) {
+            ast::callPlainFunction(const_cast<ast::Expr&>(*expr));
+        }
+    }
     // An imported target names the function; what else the checker decided
     // fills in the rest. Keyed by node and by expression alike.
     const auto record = [&](const ast::Expr& expr, Target target) {

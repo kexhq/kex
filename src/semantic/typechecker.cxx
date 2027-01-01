@@ -1536,8 +1536,7 @@ auto TypeChecker::sameNameModuleFitting(
     const auto given = call.args.size() + call.namedArgs.size() + (call.block ? 1 : 0);
     const auto fits = [&](const std::string& module) {
         for (const auto* signature : signaturesOf(module)) {
-            const auto required = signature->requiredParams.value_or(signature->params.size());
-            if (given > signature->params.size() || given < required) {
+            if (!signature->takes(given)) {
                 continue;
             }
             const bool labelled =
@@ -7536,8 +7535,7 @@ auto TypeChecker::hiddenMakeTaking(const std::string& name, const std::vector<Ty
             function.params.empty()) {
             continue;
         }
-        const auto required = function.requiredParams.value_or(function.params.size());
-        if (argTypes.size() < required || argTypes.size() > function.params.size()) {
+        if (!function.takes(argTypes.size())) {
             continue;
         }
         // A make for its module's own type travels with that type's values.
@@ -7698,8 +7696,7 @@ auto TypeChecker::rejectRedefinedImport(
         if (signature.params.empty()) {
             continue;
         }
-        const auto least = signature.requiredParams.value_or(signature.params.size());
-        if (arity < least || arity > signature.params.size()) {
+        if (!signature.takes(arity)) {
             continue;
         }
         if (receiverHead(resolve(signature.params.front())) != head) {
@@ -9155,9 +9152,7 @@ auto TypeChecker::takenOnThis(const std::string& name, std::size_t given) -> boo
     const auto functions = m_receiverSignatures.find(name);
     return m_inMakeBlock && functions != m_receiverSignatures.end() &&
            std::ranges::any_of(functions->second, [&](const Signature& function) {
-               const auto required = function.requiredParams.value_or(function.params.size());
-               return given + 1 >= required && given + 1 <= function.params.size() &&
-                      takesThis(function);
+               return function.takes(given + 1) && takesThis(function);
            });
 }
 
@@ -9237,9 +9232,7 @@ auto TypeChecker::reportHiddenImport(
     // Whether `signature` takes the arguments, the first `skipped` of its
     // parameters given by the call itself (`this`).
     const auto takes = [&](const Signature& signature, std::size_t skipped) {
-        const auto required = signature.requiredParams.value_or(signature.params.size());
-        if (argTypes.size() + skipped < required ||
-            argTypes.size() + skipped > signature.params.size()) {
+        if (!signature.takes(argTypes.size() + skipped)) {
             return false;
         }
         // Named arguments are not in the order of the parameters.

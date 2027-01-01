@@ -517,6 +517,8 @@ public:
     auto registerDeclaredAliases(const ast::Program& program) -> void;
     // The declaration each `make` function is made for, and the record each
     // named record pattern names.
+    // Of a call written `x.f(a)` only where it is the plain `f` while a function called on a value
+    // has the name too: it runs as `f(x, a)` (ast::callPlainFunction).
     auto calledFunctions() const -> const std::unordered_map<const ast::Expr*, std::string>& {
         return m_calledFunctions;
     }
@@ -1338,8 +1340,6 @@ private:
         const WrittenArgs& written,
         bool isDotCall,
         HintFor hintFor = HintFor::Block) -> std::vector<TypePtr>;
-    // Whether a plain call of `name` can only be the call on its first argument.
-    auto onlyOnReceiver(const std::string& name) const -> bool;
     // Like resolveBlockHints but for an inline lambda at a specific arg index.
     // Returns the FuncType param hints for that position, applying generic substitution
     // from the other (already-known) arg types.
@@ -1453,6 +1453,13 @@ private:
     auto typeFromReceiver(CallSite& site) -> std::optional<TypePtr>;
     auto typeFromScope(CallSite& site) -> std::optional<TypePtr>;
     auto findUserFunctions(CallSite& site) -> std::optional<TypePtr>;
+    // Where a candidate is from: a plain function in scope, or a `make` not of the library's.
+    enum class CandidateOrigin { Plain, Make, Other };
+    auto candidateOrigin(const CallSite& site, const Signature& signature) const -> CandidateOrigin;
+    // That the call runs the plain function of its name in `module`, "" for the top level.
+    auto noteCalledFunction(const CallSite& site, const std::string& module) -> void;
+    // Whether the standard library declares it.
+    auto fromLibrary(const Signature& signature) const -> bool;
     auto typeOfField(CallSite& site) -> std::optional<TypePtr>;
     auto findImportedFunctions(CallSite& site) -> void;
     auto narrowImportedFunctions(CallSite& site) -> std::optional<TypePtr>;
@@ -1463,8 +1470,7 @@ private:
     auto matchCandidates(CallSite& site) -> void;
     auto narrowMatches(CallSite& site) -> void;
     auto chooseMatch(CallSite& site) -> std::optional<TypePtr>;
-    auto retakeOnFirstValue(CallSite& site) -> std::optional<TypePtr>;
-    auto recordDotTarget(CallSite& site, const Signature& matched) -> std::optional<TypePtr>;
+    auto recordDotTarget(CallSite& site, const Signature& matched) -> void;
     auto bindArguments(CallSite& site, const Signature& matched) -> void;
     auto bindLetters(CallSite& site, const Signature& matched) -> std::unordered_map<int, TypePtr>;
     auto applyLetters(

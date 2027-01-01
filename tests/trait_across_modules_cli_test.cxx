@@ -135,6 +135,25 @@ main do
 end
 )KEX";
 
+// A plain function and one of a `make` with one name, each in its own module (kexhq/kex#1588).
+const char* const ROUTES = R"KEX(module Routes do
+  let find(path: String, name: String) -> String = "route ${path} ${name}"
+  let tie(head: Heads.Head, name: String) -> String = "plain"
+end
+)KEX";
+
+const char* const HEADS = R"KEX(module Heads do
+  record Head do
+    label : String
+  end
+
+  make Head do
+    let find(name: String) -> String = "head ${name}"
+    let tie(name: String) -> String = "made"
+  end
+end
+)KEX";
+
 struct Project {
     std::filesystem::path root;
 
@@ -145,6 +164,8 @@ struct Project {
         write("plugs.kex", PLUGS);
         write("middle.kex", MIDDLE);
         write("solo.kex", SOLO);
+        write("routes.kex", ROUTES);
+        write("heads.kex", HEADS);
     }
 
     ~Project() {
@@ -230,6 +251,23 @@ end
 
 const char* const THROUGH_OUTPUT = "[\"#quiet\", \"#loud 3\"]\ntext via\ntext via\n";
 
+const char* const BEST_FIT = R"KEX(using Routes
+using Heads
+
+main do
+  let head = Head { label: "h" }
+  IO.printLine("${find(head, "a")} | ${head.find("a")} | ${find("/p", "a")} | ${"/p".find("a")}")
+end
+)KEX";
+
+const char* const TIE = R"KEX(using Routes
+using Heads
+
+main do
+  IO.printLine(Head { label: "h" }.tie("a"))
+end
+)KEX";
+
 auto prints(const std::string& mode, const char* program, const std::string& expected) -> void {
     const auto [status, text] = Project().run(mode, program);
     assertTrue(status == 0, "the program failed: " + text);
@@ -250,6 +288,18 @@ int main() {
                [mode]() { prints(mode, THROUGH, THROUGH_OUTPUT); });
             it("do not take one type's implementation for another's" + backend,
                [mode]() { prints(mode, BESIDE, "[2]\n[7]\n[200]\n[true]\n[3]\n"); });
+        }
+    });
+    describe("a plain function and one of a `make`, each in its own module", []() {
+        for (const std::string mode : {"", "-R"}) {
+            const auto backend = mode.empty() ? std::string(" on BEAM") : " in the walker";
+            it("are chosen by what fits, in either form" + backend,
+               [mode]() { prints(mode, BEST_FIT, "head a | head a | route /p a | route /p a\n"); });
+            it("are ambiguous where both fit as well" + backend, [mode]() {
+                const auto [status, text] = Project().run(mode, TIE);
+                assertTrue(status != 0, "the program ran: " + text);
+                assertTrue(text.find("ambiguous") != std::string::npos, "unexpected: " + text);
+            });
         }
     });
     return runAll();
