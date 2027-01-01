@@ -24,17 +24,17 @@ function kex_strings_each_List__block0$0(p0) {
   self: for (;;) {
     const a0 = p0;
     if (a0 === kex.nil) {
-      return kex.atom("Kex.Unit");
+      return atom_Kex_Unit$1;
     }
     if (kex.isCons(a0)) {
-      const _ir_T_ir_B$1 = kex_strings_greeting$2(a0.head, 7);
-      const _ir_T_ir_B$3 = (arg0$4) => {
-        return kex.prelude_showValue(arg0$4);
+      const _ir_T_ir_B$2 = kex_strings_greeting$3(a0.head, 7);
+      const _ir_T_ir_B$4 = (arg0$5) => {
+        return kex.prelude_showValue(arg0$5);
       }
-      const _ir_T_ir_B$5 = [_ir_T_ir_B$3];
-      const outer_site_$6 = kex.value_enter("strings.kex:11:47");
-      const placed_$7 = Kex_IO_printLine$8(_ir_T_ir_B$1, _ir_T_ir_B$5, kex.emptyMap);
-      const _ir_S$9 = kex.value_leave(outer_site_$6, placed_$7);
+      const _ir_T_ir_B$6 = [_ir_T_ir_B$4];
+      const outer_site_$7 = kex.value_enter("strings.kex:11:47");
+      const placed_$8 = Kex_IO_printLine$9(_ir_T_ir_B$2, _ir_T_ir_B$6, kex.emptyMap);
+      const _ir_S$10 = kex.value_leave(outer_site_$7, placed_$8);
       p0 = a0.tail;
       continue self;
     }

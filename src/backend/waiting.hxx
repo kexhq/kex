@@ -65,8 +65,8 @@ private:
     std::set<std::string> m_callers;
     // Those that wait whatever they are given.
     std::set<std::string> m_always;
-    // Those given a block that waits somewhere.
-    std::set<std::string> m_given;
+    // Those given a block that waits somewhere, and as which argument.
+    std::set<std::pair<std::string, std::size_t>> m_given;
     // Blocks given such a block themselves.
     std::unordered_set<const ir::Lambda*> m_fed[2];
     // Whether a block that waits is kept in a value, so that any may be one.

@@ -145,13 +145,14 @@ auto bindNames(const ir::Pattern& pattern, const std::function<void(const std::s
 auto Waiting::walk(const ir::FunDef& function, bool waiting) -> bool {
     m_inWaiting = waiting;
     const auto key = keyOf(function.name, static_cast<std::size_t>(function.arity));
-    const bool mayBeGiven = m_isKept || (waiting && m_given.contains(key));
     bool waits = false;
     for (const auto& clause : function.clauses) {
         Names names;
-        for (const auto& param : clause.params) {
-            bindNames(
-                *param, [&](const std::string& name) { names[name] = {mayBeGiven, nullptr}; });
+        for (std::size_t i = 0; i < clause.params.size(); i++) {
+            const bool mayBeGiven = m_isKept || (waiting && m_given.contains({key, i}));
+            bindNames(*clause.params[i], [&](const std::string& name) {
+                names[name] = {mayBeGiven, nullptr};
+            });
         }
         if (clause.guard && *clause.guard) {
             waits = walk(**clause.guard, names) || waits;
@@ -205,7 +206,11 @@ auto Waiting::walkCall(const ir::Call& call, const Names& names) -> bool {
         return false;
     }
     if (isGiven) {
-        m_changed = m_given.insert(called).second || m_changed;
+        for (std::size_t i = 0; i < call.args.size(); i++) {
+            if (known(*call.args[i], names).waits) {
+                m_changed = m_given.insert({called, i}).second || m_changed;
+            }
+        }
         if (!m_callers.contains(called)) {
             m_changed = m_changed || !m_isKept;
             m_isKept = true;

@@ -86,7 +86,8 @@ public:
     }
 
     auto text() const -> std::string {
-        return "import * as kex from \"./" + std::string(kFile) + "\";\n" + m_out;
+        return "import * as kex from \"./" + std::string(kFile) + "\";\n" +
+               (m_atomsMade.empty() ? "" : "\n" + m_atomsMade) + m_out;
     }
 
 private:
@@ -416,14 +417,20 @@ private:
         }
     }
 
-    static auto atom(const std::string& name) -> std::string {
+    // Each atom is made once, before the program starts.
+    auto atom(const std::string& name) -> std::string {
         if (name == "true" || name == "false") {
             return name;
         }
-        return "kex.atom(" + quoted(name) + ")";
+        const auto [found, isNew] = m_atoms.try_emplace(name);
+        if (isNew) {
+            found->second = fresh("atom_" + name);
+            m_atomsMade += "const " + found->second + " = kex.atom(" + quoted(name) + ");\n";
+        }
+        return found->second;
     }
 
-    static auto literal(const ir::Lit& l) -> std::string {
+    auto literal(const ir::Lit& l) -> std::string {
         switch (l.kind) {
             case LitKind::Int: return integer(l.text);
             case LitKind::String: return quoted(l.text);
@@ -439,7 +446,7 @@ private:
     }
 
     // A literal as a value that says what it is.
-    static auto boxed(const ir::Lit& l) -> std::string {
+    auto boxed(const ir::Lit& l) -> std::string {
         return l.kind == LitKind::Float ? "new kex.Float(" + literal(l) + ")" : literal(l);
     }
 
@@ -932,6 +939,9 @@ private:
     bool m_inWaiting = false;
     Names<std::string> m_names;
     std::vector<Local*> m_locals;
+    // The names of the program's atoms, and the lines that make them.
+    std::map<std::string, std::string> m_atoms;
+    std::string m_atomsMade;
     std::string m_out;
     std::size_t m_depth = 0;
     // Whether nothing reaches what is written next.

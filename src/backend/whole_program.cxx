@@ -921,6 +921,16 @@ private:
         if (call.name == "integer_to_binary" && arity == 1) {
             return intrinsic("integer.text", std::move(call.args), call.faultSite);
         }
+        static const std::map<std::pair<std::string, std::size_t>, std::string> kBits = {
+            {{names::kErlangBitAnd, 2}, "bits.and"},
+            {{names::kErlangBitOr, 2}, "bits.or"},
+            {{names::kErlangBitXor, 2}, "bits.xor"},
+            {{names::kErlangBitNot, 1}, "bits.not"},
+            {{names::kErlangShiftLeft, 2}, "bits.shiftLeft"},
+            {{names::kErlangShiftRight, 2}, "bits.shiftRight"}};
+        if (const auto bits = kBits.find({call.name, arity}); bits != kBits.end()) {
+            return intrinsic(bits->second, std::move(call.args), call.faultSite);
+        }
         if (call.name == "self" && arity == 0) {
             return intrinsic("process.self", {}, {});
         }

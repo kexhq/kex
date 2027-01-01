@@ -440,6 +440,46 @@ export function rem(a, b) {
 /** With the sign of `b`, where `rem` has that of `a`. */
 export const integer_modulo = (a, b) => rem(add(rem(a, b), b), b);
 
+// ── Bits ────────────────────────────────────────────────────────────────────
+
+const bits = (operation) => (a, b) => normal(operation(BigInt(a), BigInt(b)));
+
+// intrinsic bits.and/2
+export const bits_and = bits((a, b) => a & b);
+// intrinsic bits.or/2
+export const bits_or = bits((a, b) => a | b);
+// intrinsic bits.xor/2
+export const bits_xor = bits((a, b) => a ^ b);
+// intrinsic bits.not/1
+export const bits_not = (a) => sub(-1, a, "");
+
+const shifted = (name, operation) => (number, by) =>
+  by < 0 ? fail(`Bits.${name}: bit position cannot be negative`) : normal(operation(BigInt(number), BigInt(by)));
+
+// intrinsic bits.shiftLeft/2
+export const bits_shiftLeft = shifted("shiftLeft", (number, by) => number << by);
+// intrinsic bits.shiftRight/2
+export const bits_shiftRight = shifted("shiftRight", (number, by) => number >> by);
+
+const isSet = shifted("test?", (number, at) => (number >> at) & 1n);
+
+// intrinsic bits.test?/2
+export const bits_test_ = (number, at) => isSet(number, at) === 1;
+// intrinsic bits.set/2
+export const bits_set = shifted("set", (number, at) => number | (1n << at));
+// intrinsic bits.clear/2
+export const bits_clear = shifted("clear", (number, at) => number & ~(1n << at));
+// intrinsic bits.toggle/2
+export const bits_toggle = shifted("toggle", (number, at) => number ^ (1n << at));
+
+const inBinary = (name, number) =>
+  number < 0 ? fail(`Bits.${name} is undefined for a negative Integer`) : number === 0 ? "" : number.toString(2);
+
+// intrinsic bits.count/1
+export const bits_count = (number) => inBinary("count", number).replaceAll("0", "").length;
+// intrinsic bits.width/1
+export const bits_width = (number) => inBinary("width", number).length;
+
 // intrinsic number.pow/3
 export function number_pow(a, b, site) {
   if (isInteger(a) && isInteger(b) && b >= 0) return normal(BigInt(a) ** BigInt(b));
@@ -464,6 +504,13 @@ function mathNumber(what, value) {
 }
 
 const math = (what, operation, value) => mathResult(what, operation(mathNumber(what, value)));
+
+// intrinsic number.sqrt/1
+export function number_sqrt(value) {
+  const number = nearestFloat(value);
+  if (!Number.isFinite(number)) return fail("sqrt: the Integer is too large for a Float");
+  return number < 0 ? fail("sqrt: undefined result (NaN)") : new Float(Math.sqrt(number));
+}
 
 // intrinsic math.sqrt/1
 export const math_sqrt = (value) => math("sqrt", Math.sqrt, value);
@@ -936,6 +983,12 @@ export function range_by(range, step) {
 // intrinsic range.bounds/1
 export const range_bounds = (range) => [range.fields[0], range.fields[1]];
 
+// intrinsic range.first/1
+export const range_first = (range) => range.fields[0];
+
+// intrinsic range.last/1
+export const range_last = (range) => range.fields[1];
+
 // intrinsic range.step/1
 export const range_step = (range) => (range.fields.length === 3 ? range.fields[2] : 1);
 
@@ -1089,6 +1142,9 @@ export function list_drop(list, count) {
 // intrinsic list.sum/1
 export const list_sum = (list) => elementsOf(list).reduce((sum, element) => add(sum, element, ""), 0);
 
+// intrinsic list.product/1
+export const list_product = (list) => elementsOf(list).reduce((product, element) => mul(product, element, ""), 1);
+
 // intrinsic list.map/2
 export const list_map = (list, block) => listOf(elementsOf(list).map((item) => apply(block, item)));
 
@@ -1233,7 +1289,35 @@ export function list_get_3(list, index, otherwise) {
 }
 
 // intrinsic list.sort/1
-export const list_sort = (list) => listOf(elementsOf(list).sort(order));
+export const list_sort_1 = (list) => listOf(elementsOf(list).sort(order));
+
+/**
+ * In the order a block gives, which keeps those it does not tell apart as they are.
+ * `Array.sort` may ask of two the other way round, and cannot wait.
+ */
+function* sorted(items, block) {
+  if (items.length < 2) return items;
+  const half = items.length >> 1;
+  const left = yield* sorted(items.slice(0, half), block);
+  const right = yield* sorted(items.slice(half), block);
+  const merged = [];
+  let [l, r] = [0, 0];
+  while (l < left.length && r < right.length) {
+    const isAfter = (yield* apply$waiting(block, left[l], right[r])) === atom("Greater");
+    merged.push(isAfter ? right[r++] : left[l++]);
+  }
+  return [...merged, ...left.slice(l), ...right.slice(r)];
+}
+
+// intrinsic list.sort/2
+export const list_sort_2 = (list, block) => listOf(sorted(elementsOf(list), block).next().value);
+
+// blocks list.sort/2
+export function* list_sort_2$waiting(list, block) { return listOf(yield* sorted(elementsOf(list), block)); }
+
+// intrinsic lists.all/2
+/** Whether all elements are of a type, for a pattern. */
+export const lists_all = (test, list) => elementsOf(list).every((item) => test(item) === true);
 
 // intrinsic list.sortKeyed/1
 /** Pairs of a key and an element, in the order of the keys. */
@@ -1241,6 +1325,9 @@ export const list_sortKeyed = (pairs) => listOf(elementsOf(pairs).sort((a, b) =>
 
 // intrinsic tuple.items/1
 export const tuple_items = (value) => (Array.isArray(value) ? listOf(value) : isList(value) ? value : nil);
+
+// intrinsic value.tuple_to_list/1
+export const value_tuple_to_list = tuple_items;
 
 // intrinsic list.uniq/1
 export function list_uniq(list) {
@@ -2630,6 +2717,16 @@ const unsigned = (text) => (/^\+[^+-]/.test(text) ? text.slice(1) : text);
 export const integer_fromDigits = (text, radix) =>
   typeof text === "string" && isRadix(radix) ? integerOf(text, radix) : atom("None");
 
+// intrinsic float.scaleUnit/3
+/** The place between two Floats, both of them included, that `unit` is from 0 to 1. */
+export function float_scaleUnit(low, high, unit) {
+  if (!(low instanceof Float && high instanceof Float && low.value <= high.value)) {
+    return fail("Random.float: bounds must be finite and ascending");
+  }
+  const place = low.value * (1 - unit.value) + high.value * unit.value;
+  return new Float(Math.min(Math.max(place, low.value), high.value));
+}
+
 // intrinsic float.fromDigits/1
 export function float_fromDigits(text) {
   if (typeof text !== "string" || !/^-?[0-9]+(\.[0-9]+)?([eE][+-]?[0-9]+)?$/.test(text)) return atom("None");
@@ -2828,6 +2925,9 @@ function typeName(value) {
     default: return "Any";
   }
 }
+
+// intrinsic atom.from/1
+export const atom_from = (text) => atom(text);
 
 // intrinsic atom.name/1
 export const atom_name = (value) => value.name;
