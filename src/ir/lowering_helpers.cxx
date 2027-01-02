@@ -1,5 +1,6 @@
 // IR construction helpers functions of Lowering, out of line (see lowering.hxx).
 #include "lowering.hxx"
+#include "runtime_modules.hxx"
 #include "primitives.hxx"
 #include "passes/bool_conditions.hxx"
 
@@ -131,7 +132,7 @@ auto Lowering::lowerReceiveTimeout(const ast::ExprPtr& timeout) -> ExprPtr {
     if (std::holds_alternative<ast::IntLiteral>(timeout->kind)) {
         return lower(timeout);
     }
-    return callE("kex_intrinsic_time", "timeout_ms", 1, one(lower(timeout)));
+    return callE(runtime::kTime, "timeout_ms", 1, one(lower(timeout)));
 }
 
 auto Lowering::callE(std::string mod, std::string fn, int arity, std::vector<ExprPtr> args)
@@ -158,7 +159,7 @@ auto Lowering::withTestSummary(ExprPtr body) -> ExprPtr {
     std::string r = fresh("R");
     return makeLet(
         r, std::move(body),
-        makeLet(fresh("Sum"), callE("kex_test", "maybe_print_summary", 0, {}), var(r)));
+        makeLet(fresh("Sum"), callE(runtime::kTests, "maybe_print_summary", 0, {}), var(r)));
 }
 
 // What this module tells the runtime about its types, as the body of its
@@ -638,7 +639,8 @@ auto Lowering::makeMatch1(
     fallback.patterns.push_back(std::move(any));
     const auto where = faultPrefix();
     fallback.body = callE(
-        kMismatchModule, kMismatchFunction, 2, two(lit(LitKind::String, where), var(unmatched)));
+        runtime::kFunctions, kMismatchFunction, 2,
+        two(lit(LitKind::String, where), var(unmatched)));
     m.clauses.push_back(std::move(fallback));
     auto e = std::make_unique<Expr>();
     e->node = std::move(m);

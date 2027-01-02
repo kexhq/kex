@@ -1,4 +1,5 @@
 #include "guards.hxx"
+#include "../runtime_modules.hxx"
 #include "../primitives.hxx"
 #include "../walk.hxx"
 
@@ -68,7 +69,7 @@ public:
                 lit(LitKind::String, match.unmatchedAt + "runtime error: no matching clause for "));
             std::vector<ExprPtr> shown;
             shown.push_back(var(subject));
-            parts.push_back(remoteCall("kex_io", "inspect_plain", std::move(shown)));
+            parts.push_back(remoteCall(runtime::kValues, "inspect_plain", std::move(shown)));
             std::vector<ExprPtr> list;
             list.push_back(exprOf(MakeList{std::move(parts), std::nullopt}));
             std::vector<ExprPtr> message;

@@ -495,6 +495,7 @@ auto simplifiedWithPrelude(
                 return kex::ir::FunctionTable(data);
             }
             auto imported = kex::ir::importRuntimeFunctions(KEX_RUNTIME_BEAM_DIR, module);
+            assertFalse(imported.empty(), module);
             if (imported.empty()) {
                 return std::nullopt;
             }
@@ -2793,8 +2794,8 @@ int main() {
                     }
                 });
             };
-            for (const auto* module :
-                 {"kex_intrinsic_number", "kex_intrinsic_integer", "kex_intrinsic_list"}) {
+            namespace runtime = kex::ir::runtime;
+            for (const auto& module : {runtime::kNumber, runtime::kInteger, runtime::kList}) {
                 const auto imported = kex::ir::importRuntimeFunctions(KEX_RUNTIME_BEAM_DIR, module);
                 kex::ir::FunctionTable table(kex::ir::encodeFunctionTable(imported));
                 for (const auto& fn : imported) {
@@ -3125,6 +3126,12 @@ end
                 std::string("Kex.Primitive.List reverseOnto lists:reverse"));
             assertEqual(
                 roundTrip("erlang", "error", 1), std::string("Kex.Primitive fail erlang:error"));
+            assertEqual(
+                roundTrip("kex_intrinsic_map", "get", 2),
+                std::string("Kex.Intrinsic.map get kex_intrinsic_map:get"));
+            assertEqual(
+                roundTrip("kex_io", "inspect_plain", 1),
+                std::string("Kex.Runtime.values inspect_plain kex_io:inspect_plain"));
             // What has no neutral name keeps Erlang's.
             assertEqual(
                 roundTrip("lists", "reverse", 1), std::string("lists reverse lists:reverse"));
@@ -3134,7 +3141,7 @@ end
             // show(Value) when is_integer(Value) -> ...; show(Value) when
             // is_binary(Value) -> ...; show(Value) -> ...
             const auto imported =
-                kex::ir::importRuntimeFunctions(KEX_RUNTIME_BEAM_DIR, "kex_intrinsic_kex");
+                kex::ir::importRuntimeFunctions(KEX_RUNTIME_BEAM_DIR, kex::ir::runtime::kKex);
             const auto show = std::find_if(imported.begin(), imported.end(), [](const auto& fn) {
                 return fn.name == "show" && fn.arity == 1;
             });

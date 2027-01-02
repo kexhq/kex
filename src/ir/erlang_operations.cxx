@@ -2,6 +2,7 @@
 
 #include "../common/well_known.hxx"
 #include "primitives.hxx"
+#include "runtime_modules.hxx"
 
 #include <charconv>
 #include <map>
@@ -190,7 +191,8 @@ auto erlangFunction(const Call& call) -> ErlangFunction {
         return out;
     }();
     const auto found = byName.find({call.module, call.name, call.args.size()});
-    return found == byName.end() ? ErlangFunction{call.module, call.name} : *found->second;
+    return found == byName.end() ? ErlangFunction{runtime::erlangModule(call.module), call.name}
+                                 : *found->second;
 }
 
 auto isNeutral(const std::string& module, const std::string& name, const std::vector<ExprPtr>& args)
@@ -215,8 +217,8 @@ auto erlangCall(const std::string& module, const std::string& name, std::vector<
     }
     const auto* primitive = primitiveOf(module, name, args.size());
     out->node = Call{
-        primitive ? primitive->module : module, primitive ? primitive->name : name, arity,
-        std::move(args)};
+        primitive ? primitive->module : runtime::fromErlangModule(module),
+        primitive ? primitive->name : name, arity, std::move(args)};
     return out;
 }
 

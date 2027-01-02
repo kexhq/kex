@@ -1,4 +1,5 @@
 #include "specialize.hxx"
+#include "../runtime_modules.hxx"
 #include "../primitives.hxx"
 
 #include "../clone.hxx"
@@ -413,7 +414,7 @@ auto redirectCalls(
 // evaluation order.
 
 auto isThreadState(const Call& call) -> bool {
-    return call.module == "kex_intrinsic_fun" && call.name == "threadState" && call.arity == 3;
+    return call.module == runtime::kFunctions && call.name == "threadState" && call.arity == 3;
 }
 
 struct Threading {

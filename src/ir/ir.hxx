@@ -1,4 +1,6 @@
 #pragma once
+#include "runtime_modules.hxx"
+
 #include "../common/well_known.hxx"
 #include "../semantic/types.hxx"
 // Kex in-memory lowering IR.
@@ -550,11 +552,10 @@ struct Expr {
 
 // The runtime call a value no pattern took ends in (`let (a, b) = x`, a
 // match's fallback clause): it raises, and never answers a value.
-inline constexpr const char* kMismatchModule = "kex_intrinsic_fun";
 inline constexpr const char* kMismatchFunction = "patternMismatch";
 inline auto isMismatch(const Expr& e) -> bool {
     const auto* call = std::get_if<Call>(&e.node);
-    return call && call->module == kMismatchModule && call->name == kMismatchFunction;
+    return call && call->module == runtime::kFunctions && call->name == kMismatchFunction;
 }
 
 // ---- Top level ------------------------------------------------------------

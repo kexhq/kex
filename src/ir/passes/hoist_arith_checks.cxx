@@ -1,4 +1,5 @@
 #include "hoist_arith_checks.hxx"
+#include "../runtime_modules.hxx"
 #include "../erlang_operations.hxx"
 
 #include "../clone.hxx"
@@ -100,11 +101,11 @@ const std::set<std::string> kErlangComputing = {
 // every function of the module.
 const std::map<std::string, std::set<std::string>> kRuntimeComputing = {
     {"math", {}},
-    {"kex_intrinsic_number", {}},
-    {"kex_intrinsic_math", {}},
-    {"kex_intrinsic_range", {"bounds", "step", "first", "last", "make"}},
-    {"kex_intrinsic_fun", {"patternMismatch", "located"}},
-    {"kex_io", {"inspect_plain"}}};
+    {runtime::kNumber, {}},
+    {runtime::kMath, {}},
+    {runtime::kRange, {"bounds", "step", "first", "last", "make"}},
+    {runtime::kFunctions, {"patternMismatch", "located"}},
+    {runtime::kValues, {"inspect_plain"}}};
 
 auto operatorName(const std::string& name) -> bool {
     return !name.empty() && !std::isalpha(static_cast<unsigned char>(name.front()));
@@ -115,7 +116,7 @@ auto computingCall(const Call& call) -> bool {
     if (home == names::kErlangBifModule) {
         return operatorName(name) || name.starts_with("is_") || kErlangComputing.contains(name);
     }
-    const auto module = kRuntimeComputing.find(home);
+    const auto module = kRuntimeComputing.find(call.module);
     return module != kRuntimeComputing.end() &&
            (module->second.empty() || module->second.contains(name));
 }
