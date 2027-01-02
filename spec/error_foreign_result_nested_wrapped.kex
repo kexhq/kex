@@ -3,7 +3,7 @@
 # would hold the raw Erlang value, so the checker says so where it is typed.
 let firstOf(planes: [Binary]) -> Binary? = planes.first
 
-let letters(atom: Atom) -> [Char] = BEAM.erlang.atom_to_list(atom)
+foul letters(atom: Atom) -> [Char] = BEAM.erlang.atom_to_list(atom)
 
 main do
   let planes: [Binary] = BEAM.lists.duplicate(2, BEAM.erlang.list_to_binary([1]))

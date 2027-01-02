@@ -1108,7 +1108,8 @@ meaning is the conventional one (`+` on `Vector`, `==` structurally).
 on the world outside (the clock, a file, the system it runs on), and only ever
 a function — there is no foul block and no foul module. A pure function cannot
 call a foul one, but that is enforced by the type checker as a compile error;
-the lint has no rule for it and needs none.
+the lint has no rule for it and needs none. A direct backend call
+(`BEAM.lists.reverse(xs)`) is always foul.
 
 **[L]** Do not mark a function `foul` unless it performs an effect or reads the
 world outside.

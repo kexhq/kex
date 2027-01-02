@@ -1,0 +1,24 @@
+spec/error_beam_call_in_pure.kex:4:63: [KEXEF-0001]: Error, cannot call foul function 'BEAM.lists.reverse' from pure context
+  |
+4 | let backwards(xs: [Integer]) -> [Integer] = BEAM.lists.reverse(xs)
+  |                                             ^^^^^^^^^^^^^^^^^^^^^^
+spec/error_beam_call_in_pure.kex:6:71: [KEXEF-0001]: Error, cannot call foul function 'BEAM.erlang.abs' from pure context
+  |
+6 | let inBlock(xs: [Integer]) -> [Integer] = xs.map { |x| BEAM.erlang.abs(x) }
+  |                                                        ^^^^^^^^^^^^^^^^^^
+spec/error_beam_call_in_pure.kex:12:47: [KEXEF-0001]: Error, cannot call foul function 'allowed' from pure context
+   |
+12 | let throughFoul(xs: [Integer]) -> [Integer] = allowed(xs)
+   |                                               ^^^^^^^^^^^
+spec/error_beam_call_in_pure.kex:15:58: [KEXEF-0001]: Error, cannot call foul function 'BEAM.erlang.phash2' from pure context
+   |
+15 |   let bucket(id: Integer) -> Integer = BEAM.erlang.phash2(id, 8)
+   |                                        ^^^^^^^^^^^^^^^^^^^^^^^^^
+spec/error_beam_call_in_pure.kex:23:39: [KEXEF-0001]: Error, cannot call foul function 'BEAM.erlang.abs' from pure context
+   |
+23 |   let far -> Integer = BEAM.erlang.abs(@x)
+   |                        ^^^^^^^^^^^^^^^^^^^
+spec/error_beam_call_in_pure.kex:28:34: [KEXEF-0005]: Error, cannot call foul function 'BEAM.erlang.is_integer' in a guard
+   |
+28 |     n when BEAM.erlang.is_integer(n) => IO.printLine("whole")
+   |            ^^^^^^^^^^^^^^^^^^^^^^^^^

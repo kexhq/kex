@@ -19,6 +19,8 @@ end
 - Pure functions cannot call foul functions — enforced at semantic analysis (compile-time error)
 - Foul functions can call anything
 - `main` is implicitly foul
+- A direct backend call (`BEAM.lists.reverse(xs)`) is foul, whatever it names:
+  nothing tells the checker what an Erlang function does
 
 ## Granularity
 

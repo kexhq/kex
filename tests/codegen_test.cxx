@@ -2775,7 +2775,7 @@ int main() {
 
         it("writes a BEAM.erlang operator as raw arithmetic", []() {
             const auto found = operationsOf(
-                "let f(a: Integer, b: Integer) -> Integer = BEAM.erlang.rem(a, b)\n", "f",
+                "foul f(a: Integer, b: Integer) -> Integer = BEAM.erlang.rem(a, b)\n", "f",
                 "op_foreign");
             assertEqual(found.size(), std::size_t{1});
             assertTrue(found[0].op == kex::ir::Op::Mod && found[0].raw);

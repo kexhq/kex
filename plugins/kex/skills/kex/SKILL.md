@@ -346,9 +346,9 @@ commands, prints the help, reports bad input and runs the command (an example
 is in `kex --skill tey`). `kex -s` lists the rest: JSON, regular expressions,
 files, paths, dates and times, sets, queues.
 
-`BEAM.x.y` calls an Erlang module directly. Its answers are not typed, and the
-interpreter cannot run it, so look for a Kex function first: `kex -s sleep`
-finds it by name.
+`BEAM.x.y` calls an Erlang module directly. Its answers are not typed, only a
+`foul` function may call it, and the interpreter cannot run it, so look for a
+Kex function first: `kex -s sleep` finds it by name.
 
 ```kex
 main do

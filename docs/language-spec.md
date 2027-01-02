@@ -1917,6 +1917,8 @@ Rules:
 
 `IO`, `FS.File`, `FS.Directory`, `Http`, `System`, `Task`, and `Process`
 operations are foul.
+A direct call into the backend (`BEAM.lists.reverse(xs)`) is foul too, whatever
+it names: nothing tells the checker what an Erlang function does.
 Reading global `ENV` is foul because it is ambient process input. `main` also
 receives the immutable environment snapshot as an explicit parameter; passing
 that map to a helper preserves purity.
@@ -2006,6 +2008,12 @@ end
 ```
 
 There is no global test clock: this is the only way to replace the time.
+
+`BEAM` counts as a capability as well: a function that calls `BEAM.x.y`, or
+calls one that does, requires `BEAM`, and tooling shows it like any other. It is
+the one capability `with` cannot replace: a stand-in has to implement every
+member, and the backend's functions are not a list anyone declares. To make such
+a call replaceable, wrap it in a `capability` of your own.
 
 > **Two senses of the word.** This is unrelated to the *target* capabilities in
 > `docs/compilation.md`, which are the effects a build target is allowed to
