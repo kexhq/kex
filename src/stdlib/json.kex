@@ -173,12 +173,12 @@ private do
   # A document, comments allowed or not: +parse+ without options comes
   # straight here, so a plain parse spends nothing on options.
   let parseText(text: String, allowComments: Bool) -> Result<Value, JSONError> do
-    # On BEAM, OTP's own decoder builds the same value in a fraction of the
-    # time (kexhq/kex#333), JSONC included once its comments are blanked out
-    # (kexhq/kex#405). It answers None for anything it will not vouch for —
-    # invalid input, the tree-walker. For invalid input it then says what
-    # this parser would (kexhq/kex#1075), and only what it cannot vouch for,
-    # and the tree-walker, run this parser.
+    # A compiled program has a faster reader, which builds the same value in a
+    # fraction of the time: OTP's own on BEAM (kexhq/kex#333), with comments
+    # blanked out first (kexhq/kex#405), and one in the runtime in JavaScript
+    # and on native. It gives None for anything it will not vouch for, and the
+    # tree-walker always does. For invalid input BEAM then says what this
+    # parser would (kexhq/kex#1075); everything else runs this parser.
     let fast = allowComments then Kex.Intrinsic.Json.decodeCommented(text) else Kex.Intrinsic.Json.decode(text)
     match fast do
       Just(value) => Ok(value)
@@ -229,8 +229,8 @@ end
 #   JSON.parse(JSON.stringify({ "a": 1 }))   # => Ok({ "a": 1 })
 stringify : Any -> String
 let stringify(value: Any) -> String do
-  # The BEAM encoder follows `stringifyValue` rule for rule (kexhq/kex#333);
-  # the tree-walker has none and answers None.
+  # The encoder of a compiled program follows `stringifyValue` rule for rule
+  # (kexhq/kex#333); the tree-walker has none and gives None.
   if let Just(text) = Kex.Intrinsic.Json.encode(value)
     return text
   end
