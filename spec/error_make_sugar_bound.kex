@@ -1,0 +1,16 @@
+# kex: check-only
+# `make A is Costed => A?` is for an optional of something Costed, as `Optional<A>` is.
+trait Costed do
+  cost :> Integer
+end
+make A is Costed => A?, implement: Costed do
+  let cost -> Integer = 7
+end
+make V is Costed => {String: V}, implement: Costed do
+  let cost -> Integer = 9
+end
+let price(x: Costed) -> Integer = x.cost
+main do
+  IO.printLine(price(Just("no")))
+  IO.printLine(price({ "a": "no" }))
+end

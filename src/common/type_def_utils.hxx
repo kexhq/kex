@@ -1,6 +1,7 @@
 #pragma once
 
 #include "../ast/ast.hxx"
+#include "well_known.hxx"
 #include <algorithm>
 #include <optional>
 #include <set>
@@ -387,18 +388,12 @@ inline auto collectNestedRecordPaths(
     }
 }
 
-// Whether a `make` block's structural target (`make [T]`, `make {K: V}`)
-// counts as the named `List` / `Map` for a caller.
-enum class StructuralTarget { Excluded, Named };
-
-// The name a `make` block's target is written with: the parts of `Box` for
-// `make Box` and `make Box<T>`, and with StructuralTarget::Named, `List` for
-// `make [T]` and `Map` for `make {K: V}`. nullopt for any other target. Each
-// caller then takes what it needs — the dotted spelling, the last segment —
+// The name of the type a `make` block extends, however it is written: `Box` for
+// `make Box` and `make Box<T>`, `List` for `make [T]` as for `make List<T>`, `Map`
+// for `make {K: V}` and `Optional` for `make T?`. nullopt for any other target.
+// Each caller then takes what it needs (the dotted spelling, the last segment)
 // instead of re-deriving the name from the target's kinds.
-inline auto writtenMakeTarget(
-    const ast::TypeExprPtr& target, StructuralTarget structural = StructuralTarget::Named)
-    -> std::optional<ast::TypeName> {
+inline auto writtenMakeTarget(const ast::TypeExprPtr& target) -> std::optional<ast::TypeName> {
     if (!target) {
         return std::nullopt;
     }
@@ -408,13 +403,14 @@ inline auto writtenMakeTarget(
     if (const auto* generic = std::get_if<ast::GenericType>(&target->kind)) {
         return generic->name.parts.empty() ? std::nullopt : std::optional(generic->name);
     }
-    if (structural == StructuralTarget::Named) {
-        if (std::holds_alternative<ast::ListType>(target->kind)) {
-            return ast::TypeName{{"List"}};
-        }
-        if (std::holds_alternative<ast::MapType>(target->kind)) {
-            return ast::TypeName{{"Map"}};
-        }
+    if (std::holds_alternative<ast::ListType>(target->kind)) {
+        return ast::TypeName{{names::kListType}};
+    }
+    if (std::holds_alternative<ast::MapType>(target->kind)) {
+        return ast::TypeName{{names::kMapType}};
+    }
+    if (std::holds_alternative<ast::OptionalType>(target->kind)) {
+        return ast::TypeName{{names::kOptionalType}};
     }
     return std::nullopt;
 }
@@ -451,23 +447,8 @@ inline auto makeTargetNames(
             self(self, un->right);
             return;
         }
-        if (const auto* tn = std::get_if<ast::TypeName>(&t->kind)) {
-            std::string name = kex::join(tn->parts, ".");
-            add(std::move(name));
-            return;
-        }
-        if (const auto* gt = std::get_if<ast::GenericType>(&t->kind)) {
-            std::string name = gt->name.dotted();
-            add(std::move(name));
-            return;
-        }
-        if (std::holds_alternative<ast::ListType>(t->kind)) {
-            add("List");
-            return;
-        }
-        if (std::holds_alternative<ast::MapType>(t->kind)) {
-            add("Map");
-            return;
+        if (const auto name = writtenMakeTarget(t)) {
+            add(name->dotted());
         }
     };
     walk(walk, target);
