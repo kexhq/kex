@@ -1484,7 +1484,17 @@ inline auto sourceSemanticInterfaces(
                 ifaces.modules[moduleName].sourceModule = moduleName;
                 ifaces.modules[moduleName].backendModule = backendModuleFor(moduleName);
                 ifaces.modules[moduleName].automaticImport = automaticImport;
-                ifaces.modules[moduleName].isCapability = mod.isCapability;
+                // Any part of the module may be the capability (`capability Vault`
+                // beside `module Vault`), and only that part's are its members.
+                if (mod.isCapability) {
+                    ifaces.modules[moduleName].isCapability = true;
+                    for (const auto& item : mod.body) {
+                        if (const auto* fn = std::get_if<std::unique_ptr<ast::FunctionDef>>(&item);
+                            fn && *fn) {
+                            ifaces.modules[moduleName].capabilityMembers.push_back((*fn)->name);
+                        }
+                    }
+                }
                 ifaces.modules[moduleName].unit = std::string(mod.location.file);
                 // `foul` is written on the definition, never on the annotation
                 // above it — `foul name : T` is the foul VALUE-binding form, so

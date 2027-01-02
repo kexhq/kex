@@ -1,0 +1,9 @@
+# A module written before the capability of its name, in a file of their own
+# (capability_beside_module_implemented.kex).
+module Cellar do
+  foul label(key: String) -> String = "[${Cellar.fetch(key)}]"
+end
+
+capability Cellar do
+  foul fetch(key: String) -> String = "nothing for ${key}"
+end

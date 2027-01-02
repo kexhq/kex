@@ -3875,7 +3875,14 @@ auto TypeChecker::registerCapabilityTraits(const ast::Program& program) -> void 
             // Every foul overload: `take(text: String)` and `take(count:
             // Integer)` are each required, and each implementation is held
             // to its own (kexhq/kex#623).
+            // Only the capability's own: a function of a module beside it
+            // (`module Vault` next to `capability Vault`) is not in its
+            // interface (kexhq/kex#1706).
+            const auto& own = interface.capabilityMembers;
             for (const auto& [member, overloads] : interface.exports) {
+                if (!own.empty() && std::find(own.begin(), own.end(), member) == own.end()) {
+                    continue;
+                }
                 for (const auto& overload : overloads) {
                     // Foul members only — see the local branch above.
                     if (!overload.signature.isFoul) {

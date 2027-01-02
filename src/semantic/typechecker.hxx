@@ -831,6 +831,7 @@ private:
     // capture's); see the definition.
     // What a `~name` capture names (see the definitions).
     auto captureModule(const ast::CurryExpr& capture) const -> std::string;
+    auto noteReferencedModule(std::string dependencyPath) -> void;
     auto decideCapture(const ast::Expr& expr, const ast::CurryExpr& capture) -> void;
     // A `~name` capture in `value` (or a list literal's element) flowing where
     // `expected` is: noted when that is a foul function type (#640).

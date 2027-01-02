@@ -1,0 +1,14 @@
+# A reference that spells out its module loads the module's file, as a call of
+# it does. Without a `using`, `~Pages.Accounts.show` passed the checker and was
+# an undefined function on BEAM (kexhq/kex#1708).
+foul run(action: String -> String) -> String = action("x")
+
+foul show(text: String) -> String = "own ${text}"
+
+main do
+  IO.printLine(run(~Pages.Accounts.show))
+  IO.printLine(run(~Pages.Rooms.show))
+  IO.printLine(run(~show))
+  IO.printLine(["a", "b"].map(~Pages.Accounts.title))
+  IO.printLine([["c"]].map(~Pages.Rooms.titles))
+end
