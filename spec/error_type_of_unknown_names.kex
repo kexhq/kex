@@ -1,0 +1,6 @@
+# Each unknown name is reported. The second was taken for the first, reported
+# already, because it was held at the same address (kexhq/kex#1793).
+main do
+  IO.printLine(Type.of(Firstt))
+  IO.printLine(Type.of(Secondd))
+end

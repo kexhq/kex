@@ -1,0 +1,9 @@
+spec/error_type_of_unknown_alias.kex:3:22: [KEXET-0145]: Error, unknown type `Firstt`
+  |
+3 | type First = Type.of(Firstt)
+  |                      ^^^^^^
+spec/error_type_of_unknown_alias.kex:4:23: [KEXET-0145]: Error, unknown type `Secondd`
+  |
+4 | type Second = Type.of(Secondd)
+  |                       ^^^^^^^
+Aborted: 2 type errors. Fix them before running, or skip the check with --no-check.
