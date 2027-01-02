@@ -14,8 +14,8 @@ namespace {
 using beam::Term;
 using beam::TermPtr;
 
-// Bumped whenever a node's shape below changes.
-constexpr int64_t kFormat = 8;
+// Bumped whenever a node's shape below changes, or what a call names.
+constexpr int64_t kFormat = 9;
 
 auto str(const std::string& s) -> TermPtr {
     return Term::binary(s);

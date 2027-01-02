@@ -1,5 +1,6 @@
 // Records functions of Lowering, out of line (see lowering.hxx).
 #include "lowering.hxx"
+#include "runtime_modules.hxx"
 #include "../common/mangle.hxx"
 #include <algorithm>
 
@@ -343,7 +344,8 @@ auto Lowering::providerChoice(const ast::DotCall& n, const semantic::ResolvedCal
         byOwner.clauses.push_back(std::move(arm));
     }
     if (!byOwner.clauses.empty()) {
-        byOwner.subjects.push_back(callE("kex_io", "function_owner", 1, one(clone(args.front()))));
+        byOwner.subjects.push_back(
+            callE(runtime::kValues, "function_owner", 1, one(clone(args.front()))));
         MatchClause rest;
         auto wild = std::make_unique<Pattern>();
         wild->kind = PatKind::Wild;

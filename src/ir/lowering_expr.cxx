@@ -1,5 +1,6 @@
 // Expression lowering functions of Lowering, out of line (see lowering.hxx).
 #include "lowering.hxx"
+#include "runtime_modules.hxx"
 #include "primitives.hxx"
 #include "clone.hxx"
 #include "../common/stack_guard.hxx"
@@ -501,7 +502,7 @@ auto Lowering::lowerNode(const ast::ExprPtr& e) -> ExprPtr {
                             return intrin(op, two(std::move(a), std::move(b)), proven);
                         }
                         return callE(
-                            "kex_intrinsic_number", op == Op::Eq ? "eq" : "neq", 2,
+                            runtime::kNumber, op == Op::Eq ? "eq" : "neq", 2,
                             two(std::move(a), std::move(b)));
                     }
                     // `<`/`>`/`<=`/`>=` are Erlang's TOTAL term order on BEAM
@@ -613,7 +614,7 @@ auto Lowering::lowerNode(const ast::ExprPtr& e) -> ExprPtr {
                         args.push_back(std::move(b));
                         args.push_back(lit(LitKind::String, loc));
                         return callE(
-                            "kex_intrinsic_number",
+                            runtime::kNumber,
                             op == Op::Sub   ? "sub"
                             : op == Op::Mul ? "mul"
                             : op == Op::Div ? "divide"
@@ -628,15 +629,14 @@ auto Lowering::lowerNode(const ast::ExprPtr& e) -> ExprPtr {
                             args.push_back(std::move(b));
                             args.push_back(lit(LitKind::String, loc));
                             return callE(
-                                "kex_intrinsic_number", orderingFunction(op), 3, std::move(args));
+                                runtime::kNumber, orderingFunction(op), 3, std::move(args));
                         }
                     }
                     // `+` is polymorphic (numeric add / string concat) at
                     // runtime; only addition of proven numbers takes the BIF
                     // (above).
                     if (op == Op::Add && !integers) {
-                        return callE(
-                            "kex_intrinsic_number", "add", 2, two(std::move(a), std::move(b)));
+                        return callE(runtime::kNumber, "add", 2, two(std::move(a), std::move(b)));
                     }
                     // `%` by zero is the walker's "modulo by zero" at this
                     // location, not a bare `badarith` (#704). A literal
@@ -875,7 +875,7 @@ auto Lowering::lowerNode(const ast::ExprPtr& e) -> ExprPtr {
                     // ever reached it. Chars take the builtin, like the
                     // primitives they stand in for.
                     auto charTag = callE(
-                        "kex_intrinsic_number", "eq", 2,
+                        runtime::kNumber, "eq", 2,
                         two(fieldGet(lRef.get(), 1), lit(LitKind::Atom, "Char")));
                     auto dispatch = matchBool(
                         intrin(Op::IsTuple, one(lRef.get())),
@@ -931,7 +931,7 @@ auto Lowering::lowerNode(const ast::ExprPtr& e) -> ExprPtr {
                 std::vector<ExprPtr> args;
                 args.push_back(std::move(s));
                 args.push_back(std::move(en));
-                ex->node = Call{"kex_intrinsic_range", "make", 2, std::move(args), false};
+                ex->node = Call{runtime::kRange, "make", 2, std::move(args), false};
                 return wrapLets(binds, std::move(ex));
             } else if constexpr (std::is_same_v<T, ast::TupleExpr>) {
                 if (n.elements.empty()) {
@@ -1048,7 +1048,7 @@ auto Lowering::lowerNode(const ast::ExprPtr& e) -> ExprPtr {
                         exact
                             ? callE(
                                   primitives::kMapModule, primitives::kFrom, 1, one(std::move(lst)))
-                            : callE("kex_intrinsic_map", "fromEntries", 1, one(std::move(lst))));
+                            : callE(runtime::kMap, "fromEntries", 1, one(std::move(lst))));
                 };
                 for (const auto& ent : n.entries) {
                     if (ent.spread) {
@@ -1064,8 +1064,7 @@ auto Lowering::lowerNode(const ast::ExprPtr& e) -> ExprPtr {
                 auto merged = std::move(segments.front());
                 for (size_t i = 1; i < segments.size(); i++) {
                     merged = callE(
-                        "kex_intrinsic_map", "merge", 2,
-                        two(std::move(merged), std::move(segments[i])));
+                        runtime::kMap, "merge", 2, two(std::move(merged), std::move(segments[i])));
                 }
                 return wrapLets(binds, std::move(merged));
             } else if constexpr (std::is_same_v<T, ast::Lambda>) {
@@ -1381,7 +1380,7 @@ auto Lowering::lowerNode(const ast::ExprPtr& e) -> ExprPtr {
                     const auto unmatched = fresh("Unmatched");
                     fallback.patterns.push_back(mkVarPat(unmatched));
                     fallback.body = callE(
-                        kMismatchModule, kMismatchFunction, 2,
+                        runtime::kFunctions, kMismatchFunction, 2,
                         two(lit(LitKind::String, faultPrefix()), var(unmatched)));
                     m.clauses.push_back(std::move(fallback));
                 } else {

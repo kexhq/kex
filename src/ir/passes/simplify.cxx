@@ -1,4 +1,5 @@
 #include "simplify.hxx"
+#include "../runtime_modules.hxx"
 #include "../primitives.hxx"
 
 #include "call_rewrites.hxx"
@@ -430,7 +431,7 @@ auto evalOp(Op op, const std::vector<TermPtr>& args) -> TermPtr {
 auto evalCall(const std::string& module, const std::string& name, const std::vector<TermPtr>& args)
     -> TermPtr {
     using Kind = Term::Kind;
-    if (module == "kex_intrinsic_number" && name == "round" && args.size() == 1) {
+    if (module == runtime::kNumber && name == "round" && args.size() == 1) {
         return args[0] && args[0]->kind == Kind::Int ? args[0] : nullptr;
     }
     if (module != primitives::kModule) {
@@ -1219,7 +1220,7 @@ private:
         }
         // A divisor bound to a literal (`-3`) is that literal.
         simplify(call->args[1]);
-        if (((call->module == "kex_intrinsic_integer" && call->name == "modulo") ||
+        if (((call->module == runtime::kInteger && call->name == "modulo") ||
              (call->module == "kex_prelude" && call->name == "modulo/Integer")) &&
             isNonzeroSignedIntLit(call->args[1]) && onlyComparedWithZero(*let.body, let.name)) {
             Intrinsic remainder{};
@@ -2427,7 +2428,7 @@ auto unplaceStateCalls(Expr& e) -> void {
 auto forwardsToRuntime(const Expr& e) -> bool {
     const auto* call = std::get_if<Call>(&e.node);
     return call && !call->module.empty() && call->faultSite.empty() &&
-           call->module.starts_with(kIntrinsicModulePrefix) &&
+           runtime::categoryOf(call->module) &&
            std::ranges::all_of(call->args, [](const ExprPtr& a) {
                return a && (std::holds_alternative<Var>(a->node) ||
                             std::holds_alternative<Lit>(a->node));

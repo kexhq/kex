@@ -1,5 +1,6 @@
 // The function and program parts of Lowering, out of line (see lowering.hxx).
 #include "lowering.hxx"
+#include "runtime_modules.hxx"
 #include "primitives.hxx"
 #include "../ast/function_groups.hxx"
 #include "../common/signature_params.hxx"
@@ -404,15 +405,13 @@ auto Lowering::lowerFunctionGroup(
                         if (rgp->start) {
                             if (auto* sv = std::get_if<ast::VarPattern>(&rgp->start->kind)) {
                                 prefix.push_back(
-                                    {sv->name,
-                                     callE("kex_intrinsic_range", "first", 1, one(var(rv)))});
+                                    {sv->name, callE(runtime::kRange, "first", 1, one(var(rv)))});
                             }
                         }
                         if (rgp->end) {
                             if (auto* ev = std::get_if<ast::VarPattern>(&rgp->end->kind)) {
                                 prefix.push_back(
-                                    {ev->name,
-                                     callE("kex_intrinsic_range", "last", 1, one(var(rv)))});
+                                    {ev->name, callE(runtime::kRange, "last", 1, one(var(rv)))});
                             }
                         }
                         continue;

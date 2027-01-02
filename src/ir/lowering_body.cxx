@@ -1,5 +1,6 @@
 // Body lowering functions of Lowering, out of line (see lowering.hxx).
 #include "lowering.hxx"
+#include "runtime_modules.hxx"
 #include "primitives.hxx"
 
 #include "../ast/walk.hxx"
@@ -430,7 +431,7 @@ auto Lowering::lowerThreadedStatement(
         blocksArg->node = MakeList{std::move(blockFns), std::nullopt};
     }
     auto call = callE(
-        "kex_intrinsic_fun", blocks.size() == 1 ? "threadState" : "threadStates", 3,
+        runtime::kFunctions, blocks.size() == 1 ? "threadState" : "threadStates", 3,
         three(std::move(blocksArg), std::move(initial), std::move(statementFn)));
 
     return wrapLets(binds, bindPaired(std::move(call), vars, rest));

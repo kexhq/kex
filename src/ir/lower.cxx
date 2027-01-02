@@ -1,4 +1,5 @@
 #include "lower.hxx"
+#include "runtime_modules.hxx"
 #include "lower_internal.hxx"
 #include "lowering.hxx"
 #include "clone.hxx"
@@ -1101,8 +1102,8 @@ auto lowerProgram(
                             mod.mainArity = 1;
                             if (node->params.size() >= 2 && node->params[1].name) {
                                 body = L.makeLet(
-                                    *node->params[1].name, L.callE("kex_io", "env_map", 0, {}),
-                                    std::move(body));
+                                    *node->params[1].name,
+                                    L.callE(runtime::kValues, "env_map", 0, {}), std::move(body));
                             }
                             auto p = std::make_unique<Pattern>();
                             p->kind = PatKind::Var;

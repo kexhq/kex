@@ -1,5 +1,6 @@
 #include "erlang_import.hxx"
 #include "primitives.hxx"
+#include "runtime_modules.hxx"
 
 #include "../beam/etf.hxx"
 #include "../common/backend_tables.hxx"
@@ -622,10 +623,10 @@ auto importRuntimeFunctions(const std::string& runtimeDir, const std::string& mo
     -> std::vector<FunDef> {
     // Only the runtime's own modules are read: their abstract code is kept
     // uncompressed by tools/runtime/keep_abstract_code.escript.
-    if (runtimeDir.empty() || !module.starts_with(kIntrinsicModulePrefix)) {
+    if (runtimeDir.empty() || !runtime::categoryOf(module)) {
         return {};
     }
-    const auto path = std::filesystem::path(runtimeDir) / (module + ".beam");
+    const auto path = std::filesystem::path(runtimeDir) / (runtime::erlangModule(module) + ".beam");
     std::error_code ec;
     if (!std::filesystem::is_regular_file(path, ec)) {
         return {};

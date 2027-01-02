@@ -1,4 +1,5 @@
 #include "call_rewrites.hxx"
+#include "../runtime_modules.hxx"
 #include "../primitives.hxx"
 
 #include "../clone.hxx"
@@ -78,7 +79,7 @@ auto reverseOnto(const Call& call, CallRewriteContext&) -> ExprPtr {
     auto& last = tailOf(front);
     const auto* reversed = std::get_if<Call>(&last->node);
     if (!reversed || reversed->args.size() != 1 || reversed->name != "reverse" ||
-        (reversed->module != "kex_intrinsic_list" && reversed->module != "lists")) {
+        (reversed->module != runtime::kList && reversed->module != "lists")) {
         return nullptr;
     }
     Call onto;
@@ -165,14 +166,14 @@ using Key = std::tuple<std::string, std::string, std::size_t>;
 
 auto registry() -> const std::map<Key, CallRewrite>& {
     static const std::map<Key, CallRewrite> rewrites = {
-        {{"kex_intrinsic_integer", "modulo", 2}, flooredModulo},
+        {{runtime::kInteger, "modulo", 2}, flooredModulo},
         {{primitives::kListModule, primitives::kAppend, 2}, reverseOnto},
-        {{"kex_intrinsic_bits", "shiftLeft", 2}, shiftLeft},
-        {{"kex_intrinsic_bits", "shiftRight", 2}, shiftRight},
-        {{"kex_intrinsic_bits", "set", 2}, setBit},
-        {{"kex_intrinsic_bits", "clear", 2}, clearBit},
-        {{"kex_intrinsic_bits", "toggle", 2}, toggleBit},
-        {{"kex_intrinsic_bits", "test?", 2}, testBit},
+        {{runtime::kBits, "shiftLeft", 2}, shiftLeft},
+        {{runtime::kBits, "shiftRight", 2}, shiftRight},
+        {{runtime::kBits, "set", 2}, setBit},
+        {{runtime::kBits, "clear", 2}, clearBit},
+        {{runtime::kBits, "toggle", 2}, toggleBit},
+        {{runtime::kBits, "test?", 2}, testBit},
     };
     return rewrites;
 }

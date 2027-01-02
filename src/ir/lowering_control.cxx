@@ -1,5 +1,6 @@
 // Control flow functions of Lowering, out of line (see lowering.hxx).
 #include "lowering.hxx"
+#include "runtime_modules.hxx"
 #include "primitives.hxx"
 #include "../ast/walk.hxx"
 
@@ -334,8 +335,8 @@ auto Lowering::lowerRangeMatch(
     if (scalar) {
         subjects.push_back(var(sv));
     } else {
-        subjects.push_back(callE("kex_intrinsic_range", "first", 1, one(var(sv))));
-        subjects.push_back(callE("kex_intrinsic_range", "last", 1, one(var(sv))));
+        subjects.push_back(callE(runtime::kRange, "first", 1, one(var(sv))));
+        subjects.push_back(callE(runtime::kRange, "last", 1, one(var(sv))));
     }
     for (const auto& cl : n.clauses) {
         auto snap = subst;
@@ -969,7 +970,7 @@ auto Lowering::lowerAssignmentValue(const ast::AssignExpr& assignment) -> ExprPt
     std::vector<Binding> binds;
     auto value = atomize(assignment.value, binds);
     auto updated = callE(
-        "kex_intrinsic_type", "updateRecord", 3,
+        runtime::kTypes, "updateRecord", 3,
         three(
             var(currentName(assignment.name)), lit(LitKind::Atom, assignment.path.front()),
             std::move(value)));

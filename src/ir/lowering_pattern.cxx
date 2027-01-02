@@ -1,5 +1,6 @@
 // Patterns functions of Lowering, out of line (see lowering.hxx).
 #include "lowering.hxx"
+#include "runtime_modules.hxx"
 #include "primitives.hxx"
 #include "clone.hxx"
 #include "../common/stack_guard.hxx"
@@ -579,8 +580,8 @@ auto Lowering::lowerPattern(const ast::PatternPtr& p) -> PatternPtr {
                         receiveConstants->push_back({constant, lower(pn.value)});
                         receiveTests.push_back(intrin(Op::Eq, two(var(name), var(constant))));
                     } else {
-                        pendingTypeGuards.push_back(callE(
-                            "kex_intrinsic_number", "eq", 2, two(var(name), lower(pn.value))));
+                        pendingTypeGuards.push_back(
+                            callE(runtime::kNumber, "eq", 2, two(var(name), lower(pn.value))));
                     }
                     return out;
                 }
@@ -751,8 +752,8 @@ auto Lowering::valueTest(const semantic::ValueTest& test, const AtomicRef& v, bo
         }
         case Kind::List: return both(intrin(Op::IsList, one(v.get())), each(0, v.get()));
         case Kind::Map: {
-            auto keys = each(0, callE("kex_intrinsic_map", "keys", 1, one(v.get())));
-            auto values = each(1, callE("kex_intrinsic_map", "values", 1, one(v.get())));
+            auto keys = each(0, callE(runtime::kMap, "keys", 1, one(v.get())));
+            auto values = each(1, callE(runtime::kMap, "values", 1, one(v.get())));
             return both(intrin(Op::IsMap, one(v.get())), both(std::move(keys), std::move(values)));
         }
         case Kind::Tuple: {
@@ -802,7 +803,7 @@ auto Lowering::valueTest(const semantic::ValueTest& test, const AtomicRef& v, bo
                     std::move(passed), makeLet(
                                            found,
                                            callE(
-                                               "kex_intrinsic_type", "recordField", 2,
+                                               runtime::kTypes, "recordField", 2,
                                                two(v.get(), lit(LitKind::Atom, test.fields[i]))),
                                            std::move(has)));
             }

@@ -1,5 +1,6 @@
 // Call lowering functions of Lowering, out of line (see lowering.hxx).
 #include "lowering.hxx"
+#include "runtime_modules.hxx"
 #include "primitives.hxx"
 #include "../common/name_case.hxx"
 #include "../common/named_arguments.hxx"
@@ -245,7 +246,7 @@ auto Lowering::lowerFunctionCall(const ast::Expr& e, const ast::FunctionCall& n)
         const std::string function = *builtin == names::TestBuiltin::Assert
                                          ? "assert_at"
                                          : std::string(names::testBuiltinName(*builtin));
-        return wrapLets(binds, callE("kex_test", function, arity, std::move(args)));
+        return wrapLets(binds, callE(runtime::kTests, function, arity, std::move(args)));
     }
     std::vector<ExprPtr> args;
     for (const auto& a : n.args) {

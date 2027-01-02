@@ -9,6 +9,7 @@
 #include "../common/well_known.hxx"
 #include "../ir/clone.hxx"
 #include "../ir/primitives.hxx"
+#include "../ir/runtime_modules.hxx"
 #include "../ir/lower_internal.hxx"
 #include "../ir/lower.hxx"
 #include "../ir/module_passes.hxx"
@@ -41,7 +42,6 @@ auto expr(auto node) -> ExprPtr {
 }
 
 // Where BEAM looks functions up by their names.
-constexpr std::string_view kRuntimeIo = "kex_io";
 
 // Tags of the library's types, with how many fields.
 using Tags = std::vector<std::pair<std::string, int>>;
@@ -191,31 +191,46 @@ auto atomText(const ExprPtr& e) -> const std::string* {
     return literal && literal->kind == ir::LitKind::Atom ? &literal->text : nullptr;
 }
 
-// The name a runtime call has as an intrinsic: `kex_intrinsic_range:bounds`
-// is `range.bounds`, `kex_prelude:showValue` is `prelude.showValue`.
-auto intrinsicName(const std::string& module, const std::string& name) -> std::string {
-    if (module == ir::primitives::kMapModule) {
-        return "maps." + name;
+// Whether `module` is one that each backend's runtime defines, not Kex code.
+auto isOfRuntime(const std::string& module) -> bool {
+    return ir::runtime::categoryOf(module) || module == ir::runtime::kValues ||
+           module == ir::runtime::kTests || module == ir::primitives::kModule ||
+           module == ir::primitives::kMapModule || module == ir::primitives::kListModule;
+}
+
+// What the runtimes file the functions of `module` under.
+auto shownModule(const std::string& module) -> std::string {
+    if (const auto category = ir::runtime::categoryOf(module)) {
+        return *category;
     }
-    if (module == ir::primitives::kListModule) {
-        return "lists." + name;
+    static const std::map<std::string, std::string> others = {
+        {ir::primitives::kMapModule, "maps"},
+        {ir::primitives::kListModule, "lists"},
+        {ir::runtime::kValues, "io"},
+        {ir::runtime::kTests, "test"}};
+    if (const auto found = others.find(module); found != others.end()) {
+        return found->second;
     }
     std::string_view shown = module;
-    for (const std::string_view prefix : {"kex_intrinsic_", "kex_", "Kex."}) {
+    for (const std::string_view prefix : {"kex_", "Kex."}) {
         if (shown.starts_with(prefix)) {
             shown.remove_prefix(prefix.size());
             break;
         }
     }
-    return std::string(shown) + "." + name;
+    return std::string(shown);
 }
 
-constexpr const char* kProcessModule = "kex_intrinsic_process";
+// The name a runtime call has as an intrinsic: `bounds` of the category `range`
+// is `range.bounds`, `kex_prelude:showValue` is `prelude.showValue`.
+auto intrinsicName(const std::string& module, const std::string& name) -> std::string {
+    return shownModule(module) + "." + name;
+}
 
 // The runtime's function `name` of processes, called with `args`.
 auto processCall(const std::string& name, std::vector<ExprPtr> args = {}) -> ExprPtr {
     Call call;
-    call.module = kProcessModule;
+    call.module = ir::runtime::kProcess;
     call.name = name;
     call.arity = static_cast<int>(args.size());
     call.args = std::move(args);
@@ -832,8 +847,8 @@ private:
         // A module written in Kex has all its functions here, so this one is
         // nowhere: lowering calls it for a value of a type it does not expect.
         // BEAM fails too, where such a call is run.
-        const bool isKex =
-            module == names::kPreludeModule || module.starts_with(names::kStdlibModulePrefix);
+        const bool isKex = module == names::kPreludeModule ||
+                           (module.starts_with(names::kStdlibModulePrefix) && !isOfRuntime(module));
         if (isKex && !has(shown, arity)) {
             std::vector<ExprPtr> message;
             message.push_back(
@@ -909,13 +924,13 @@ private:
             e = operation(std::move(*call));
             return;
         }
-        if (call->module == kRuntimeIo && call->name == "dispatch_function") {
+        if (call->module == ir::runtime::kValues && call->name == "dispatch_function") {
             const auto* overload =
                 call->args.size() == 4 ? std::get_if<ir::Lit>(&call->args[3]->node) : nullptr;
             e = chosen(std::move(*call), overload ? overload->text : "", false);
             return;
         }
-        if (call->module == kRuntimeIo && call->name == "call_field_or_fail" &&
+        if (call->module == ir::runtime::kValues && call->name == "call_field_or_fail" &&
             call->args.size() == 5) {
             e = chosen(std::move(*call), "", true);
             return;
@@ -925,7 +940,7 @@ private:
             e = ir::lit(ir::LitKind::None, "none");
             return;
         }
-        if (call->module == kProcessModule && call->name == "spawnServing" &&
+        if (call->module == ir::runtime::kProcess && call->name == "spawnServing" &&
             call->args.size() == 4) {
             e = serving(std::move(*call));
             return;
@@ -1284,7 +1299,8 @@ private:
             lambda.params.push_back("arg" + std::to_string(i));
             args.push_back(ir::var(lambda.params.back()));
         }
-        lambda.body = resolved(module, name, std::move(args), true, site);
+        lambda.body =
+            resolved(ir::runtime::fromErlangModule(module), name, std::move(args), true, site);
         lambda.ownReturnScope = true;
         return expr(std::move(lambda));
     }
