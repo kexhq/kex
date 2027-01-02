@@ -1,5 +1,7 @@
 // Dot call lowering functions of Lowering, out of line (see lowering.hxx).
 #include "lowering.hxx"
+#include "runtime_modules.hxx"
+#include "primitives.hxx"
 #include "erlang_operations.hxx"
 #include <cstdlib>
 #include <cstdio>
@@ -40,7 +42,7 @@ static auto lowerModuleInfo(const semantic::ModuleInfo& info) -> ExprPtr {
     args.push_back(lit(LitKind::String, info.name));
     args.push_back(listOf(std::move(functions)));
     auto call = std::make_unique<Expr>();
-    call->node = Call{"kex_intrinsic_module", "describe", 2, std::move(args), false};
+    call->node = Call{runtime::kModules, "describe", 2, std::move(args), false};
     return call;
 }
 
@@ -89,7 +91,7 @@ foldModuleAvailability(const semantic::ModuleInfo& info, const std::optional<std
     std::vector<ExprPtr> args;
     args.push_back(std::move(list));
     auto call = std::make_unique<Expr>();
-    call->node = Call{"kex_intrinsic_module", "usable", 1, std::move(args), false};
+    call->node = Call{runtime::kModules, "usable", 1, std::move(args), false};
     return call;
 }
 
@@ -324,7 +326,7 @@ auto Lowering::lowerDotCallBody(const ast::DotCall& n) -> ExprPtr {
             std::vector<ExprPtr> args;
             args.push_back(atomize(n.receiver, binds));
             args.push_back(lit(LitKind::String, *name));
-            return wrapLets(binds, callE("kex_intrinsic_module", "supports", 2, std::move(args)));
+            return wrapLets(binds, callE(runtime::kModules, "supports", 2, std::move(args)));
         }
     }
     // A bare mutating `!` call used where its rebind can't be applied is
@@ -333,7 +335,7 @@ auto Lowering::lowerDotCallBody(const ast::DotCall& n) -> ExprPtr {
     if (n.mutating && !m_lowerMutatingAsValue) {
         const auto loc = faultPrefix();
         return callE(
-            "erlang", "error", 1,
+            primitives::kModule, primitives::kFail, 1,
             one(
                 lit(LitKind::String,
                     loc + "runtime error: '!' requires a variable binding as the receiver")));
@@ -927,7 +929,8 @@ auto Lowering::lowerModuleFunctionCall(
         getArgs.push_back(lit(LitKind::Atom, "undefined"));
         auto impl = fresh("Impl");
         Match m;
-        m.subjects.push_back(callE("maps", "get", 3, std::move(getArgs)));
+        m.subjects.push_back(
+            callE(primitives::kMapModule, primitives::kGetOr, 3, std::move(getArgs)));
         MatchClause missing;
         auto undef = atomPattern("undefined");
         missing.patterns.push_back(std::move(undef));
@@ -959,7 +962,7 @@ auto Lowering::lowerModuleFunctionCall(
         dispatchArgs.push_back(var(impl));
         dispatchArgs.push_back(lit(LitKind::String, n.name));
         dispatchArgs.push_back(std::move(passedList));
-        auto dispatched = callE("kex_io", "dispatch_function", 3, std::move(dispatchArgs));
+        auto dispatched = callE(runtime::kValues, "dispatch_function", 3, std::move(dispatchArgs));
         replaced.body = std::move(dispatched);
         m.clauses.push_back(std::move(replaced));
         auto chosen = std::make_unique<Expr>();
@@ -1198,12 +1201,13 @@ auto Lowering::lowerRuntimeCall(const ast::DotCall& n, const std::string& path) 
     const auto scope = kex::mangle::scopeOf(path);
     std::string module;
     if (names::isIntrinsicPath(path)) {
-        // `Kex.Intrinsic.List` is `kex_intrinsic_list`.
-        module = "kex_intrinsic";
-        for (const char c : scope.substr(names::kIntrinsicRoot.size())) {
-            module +=
+        // `Kex.Intrinsic.List` is the category `list`.
+        std::string category;
+        for (const char c : scope.substr(names::kIntrinsicRoot.size() + 1)) {
+            category +=
                 c == '.' ? '_' : static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
         }
+        module = runtime::intrinsicModule(category);
     } else {
         // After the root, the module's real name, whatever language
         // compiled it: `BEAM.beam_lib` is `beam_lib`.
@@ -1212,8 +1216,7 @@ auto Lowering::lowerRuntimeCall(const ast::DotCall& n, const std::string& path) 
     // What this lowering compiles for is the BEAM: `Kex.Intrinsic.Kex.backend()`
     // is that constant here, so a branch on it folds (`List.map` picks its
     // compiled body by it, and the specialize-blocks pass must see only that).
-    if (forBeam && module == "kex_intrinsic_kex" && n.name == "backend" && n.args.empty() &&
-        !n.block) {
+    if (forBeam && module == runtime::kKex && n.name == "backend" && n.args.empty() && !n.block) {
         return lit(LitKind::Atom, kex::mangle::constructorTag("Kex.Backend", "Beam"));
     }
     // An intrinsic the runtime does not define fails as a Kex error that
@@ -1244,7 +1247,7 @@ auto Lowering::lowerRuntimeCall(const ast::DotCall& n, const std::string& path) 
         }
         // And a map with the keys as they are written.
         if (foreign && a && semantic::storesKeysByValue(hir->typeOf(*a))) {
-            arg = atomize_ir(callE("kex_intrinsic_map", "toErlang", 1, one(std::move(arg))), binds);
+            arg = atomize_ir(callE(runtime::kMap, "toErlang", 1, one(std::move(arg))), binds);
         }
         args.push_back(std::move(arg));
     }
@@ -1252,8 +1255,8 @@ auto Lowering::lowerRuntimeCall(const ast::DotCall& n, const std::string& path) 
         args.push_back(atomize(*n.block, binds));
     }
     const auto arity = static_cast<int>(args.size());
-    if (foreign && module == names::kErlangBifModule && isNeutral(n.name, args)) {
-        return wrapLets(binds, erlangCall(n.name, std::move(args)));
+    if (foreign && isNeutral(module, n.name, args)) {
+        return wrapLets(binds, erlangCall(module, n.name, std::move(args)));
     }
     return wrapLets(binds, callE(module, n.name, arity, std::move(args)));
 }
@@ -1276,7 +1279,7 @@ auto Lowering::wrapRuntimeResult(const ast::Expr& site, ExprPtr call) -> ExprPtr
     // of their own making.
     const bool foreign = hir->targetOf(site).kind == hir::TargetKind::Foreign;
     if (foreign && semantic::storesKeysByValue(hir->typeOf(site))) {
-        return callE("kex_intrinsic_map", "fromErlang", 1, one(std::move(call)));
+        return callE(runtime::kMap, "fromErlang", 1, one(std::move(call)));
     }
     const auto tag = foreign ? semantic::foreignWrapperTag(hir->typeOf(site)) : std::nullopt;
     if (!tag) {
@@ -1294,7 +1297,7 @@ auto Lowering::wrapRuntimeResult(const ast::Expr& site, ExprPtr call) -> ExprPtr
 // universal total display path.
 auto Lowering::lowerConversion(const ast::DotCall& n, const std::string& target) -> ExprPtr {
     if (target == "String") {
-        return callE("kex_intrinsic_kex", "show", 1, one(lower(n.receiver)));
+        return callE(runtime::kKex, "show", 1, one(lower(n.receiver)));
     }
     // `"hello".as(Atom)`: the checker admits only a plain literal, so the
     // atom is a constant in the emitted code.
@@ -1316,7 +1319,7 @@ auto Lowering::lowerConversion(const ast::DotCall& n, const std::string& target)
     // `(1, 2).as(List)`: the checker admits only a tuple literal, so its
     // elements become the list's.
     if (target == kex::names::kListType) {
-        return callE("erlang", "tuple_to_list", 1, one(lower(n.receiver)));
+        return callE(primitives::kModule, primitives::kElements, 1, one(lower(n.receiver)));
     }
     return lower(n.receiver);
 }
@@ -1384,7 +1387,7 @@ auto Lowering::lowerSupervisorRegister(const ast::DotCall& n, const std::string&
     args.push_back(std::move(kind));
     args.push_back(std::move(variant));
     args.push_back(std::move(fun));
-    return wrapLets(binds, callE("kex_intrinsic_supervisor", "register", 3, std::move(args)));
+    return wrapLets(binds, callE(runtime::kSupervisor, "register", 3, std::move(args)));
 }
 
 // `kex_intrinsic_process:spawnServing(State, Module, Slots, Ctx)` for a state
@@ -1430,7 +1433,7 @@ auto Lowering::spawnServingCall(ExprPtr state, const std::string& stateType, Exp
     args.push_back(lit(LitKind::Atom, servingModule));
     args.push_back(std::move(allowedSlots));
     args.push_back(std::move(context));
-    return callE("kex_intrinsic_process", "spawnServing", 4, std::move(args));
+    return callE(runtime::kProcess, "spawnServing", 4, std::move(args));
 }
 
 // Whether a call on a `Server<T>` reaches a function of `make Server<T>`
@@ -1473,8 +1476,7 @@ auto Lowering::lowerServerSlotCall(
         castArgs.push_back(std::move(server));
         castArgs.push_back(lit(LitKind::Atom, n.name));
         castArgs.push_back(std::move(argsList));
-        return wrapLets(
-            binds, callE("kex_intrinsic_process", "server_cast", 3, std::move(castArgs)));
+        return wrapLets(binds, callE(runtime::kProcess, "server_cast", 3, std::move(castArgs)));
     }
 
     ExprPtr timeout = lit(LitKind::Atom, "default");
@@ -1488,10 +1490,10 @@ auto Lowering::lowerServerSlotCall(
     callArgs.push_back(lit(LitKind::Atom, n.name));
     callArgs.push_back(std::move(argsList));
     callArgs.push_back(std::move(timeout));
-    auto call = callE("kex_intrinsic_process", "server_call", 4, std::move(callArgs));
+    auto call = callE(runtime::kProcess, "server_call", 4, std::move(callArgs));
     // A slot that can refuse answers its sender in one level.
     if (target.servingRefusable) {
-        call = callE("kex_intrinsic_process", "flatten_slot", 1, one(std::move(call)));
+        call = callE(runtime::kProcess, "flatten_slot", 1, one(std::move(call)));
     }
     return wrapLets(binds, std::move(call));
 }
@@ -1869,7 +1871,8 @@ auto Lowering::lowerRecordConstruction(const ast::Expr& e, const ast::RecordCons
         std::vector<ExprPtr> gateArgs;
         gateArgs.push_back(lit(LitKind::String, recordName));
         binds.push_back(
-            {fresh("gate"), callE("kex_test", "require_mocks_allowed", 1, std::move(gateArgs))});
+            {fresh("gate"),
+             callE(runtime::kTests, "require_mocks_allowed", 1, std::move(gateArgs))});
     }
     for (const auto& field : n.fields) {
         auto value = atomize(field.value, binds);
@@ -2025,9 +2028,9 @@ auto Lowering::lowerDelayedSlotCall(const ast::DotCall& n) -> ExprPtr {
     deliveryArgs.push_back(std::move(message));
     std::vector<ExprPtr> sendArgs;
     sendArgs.push_back(fieldGet(var(held), 3));
-    sendArgs.push_back(callE("kex_intrinsic_process", "delivery", 2, std::move(deliveryArgs)));
+    sendArgs.push_back(callE(runtime::kProcess, "delivery", 2, std::move(deliveryArgs)));
     binds.push_back({held, std::move(delayed)});
-    return wrapLets(binds, callE("kex_intrinsic_process", "sendAfter", 2, std::move(sendArgs)));
+    return wrapLets(binds, callE(runtime::kProcess, "sendAfter", 2, std::move(sendArgs)));
 }
 
 } // namespace kex::ir

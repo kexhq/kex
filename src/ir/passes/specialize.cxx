@@ -1,4 +1,6 @@
 #include "specialize.hxx"
+#include "../runtime_modules.hxx"
+#include "../primitives.hxx"
 
 #include "../clone.hxx"
 #include "../walk.hxx"
@@ -278,12 +280,12 @@ auto callsOnlyItselfAndErlang(const FunDef& fn) -> bool {
     std::function<bool(const Expr&)> pure = [&](const Expr& e) -> bool {
         if (const auto* call = std::get_if<Call>(&e.node)) {
             // A raise ends the loop whatever it says (the no-match message).
-            if (call->module == "erlang" && call->name == "error") {
+            if (call->module == primitives::kModule && call->name == primitives::kFail) {
                 return true;
             }
             const bool itself =
                 call->module.empty() && call->name == fn.name && call->arity == fn.arity;
-            if (!itself && call->module != "erlang") {
+            if (!itself && !primitives::isBuiltIn(call->module)) {
                 return false;
             }
         }
@@ -412,7 +414,7 @@ auto redirectCalls(
 // evaluation order.
 
 auto isThreadState(const Call& call) -> bool {
-    return call.module == "kex_intrinsic_fun" && call.name == "threadState" && call.arity == 3;
+    return call.module == runtime::kFunctions && call.name == "threadState" && call.arity == 3;
 }
 
 struct Threading {

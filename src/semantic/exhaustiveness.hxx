@@ -9,6 +9,8 @@
 // The checker translates its patterns into this (TypeChecker::
 // checkPatternMatrix) and reports what comes back.
 
+#include "../ast/ast.hxx"
+
 #include <cstddef>
 #include <functional>
 #include <optional>
@@ -41,5 +43,8 @@ auto uncovered(
     std::size_t width,
     const Siblings& siblings,
     std::size_t limit) -> std::vector<std::vector<Space>>;
+
+// The patterns of `node`'s arms that have no guard, which might refuse a value.
+auto unguardedPatterns(const ast::MatchExpr& node) -> std::vector<const ast::Pattern*>;
 
 } // namespace kex::semantic::exhaustiveness

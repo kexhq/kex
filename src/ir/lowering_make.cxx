@@ -1,5 +1,7 @@
 // Make blocks functions of Lowering, out of line (see lowering.hxx).
 #include "lowering.hxx"
+#include "runtime_modules.hxx"
+#include "primitives.hxx"
 #include "../common/name_case.hxx"
 
 #include <algorithm>
@@ -311,12 +313,10 @@ auto Lowering::lowerMakeGroup(
             callArgs.push_back(lit(LitKind::Atom, first.name));
             callArgs.push_back(std::move(argsList));
             if (servingCastSlots.count(first.name)) {
-                toServer.body =
-                    callE("kex_intrinsic_process", "server_cast", 3, std::move(callArgs));
+                toServer.body = callE(runtime::kProcess, "server_cast", 3, std::move(callArgs));
             } else {
                 callArgs.push_back(lit(LitKind::Atom, "default"));
-                toServer.body =
-                    callE("kex_intrinsic_process", "server_call", 4, std::move(callArgs));
+                toServer.body = callE(runtime::kProcess, "server_call", 4, std::move(callArgs));
             }
             def.clauses.push_back(std::move(toServer));
         }
@@ -325,12 +325,13 @@ auto Lowering::lowerMakeGroup(
                 provider->moduleAtom, provider->beamFunction, noReceiverArity, std::move(args));
         } else {
             auto message = callE(
-                "erlang", "iolist_to_binary", 1,
+                primitives::kModule, primitives::kJoined, 1,
                 one(makeListOf(
                     lit(LitKind::String,
                         "runtime error: undefined function: " + first.name + " for "),
-                    callE("kex_io", "value_type_name", 1, one(var("_noReceiver0"))))));
-            fallback.body = callE("erlang", "error", 1, one(std::move(message)));
+                    callE(runtime::kValues, "value_type_name", 1, one(var("_noReceiver0"))))));
+            fallback.body =
+                callE(primitives::kModule, primitives::kFail, 1, one(std::move(message)));
         }
         def.clauses.push_back(std::move(fallback));
     }

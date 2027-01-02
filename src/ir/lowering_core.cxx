@@ -1,5 +1,7 @@
 // core functions of Lowering, out of line (see lowering.hxx).
 #include "lowering.hxx"
+#include "runtime_modules.hxx"
+#include "primitives.hxx"
 #include "../ast/function_groups.hxx"
 #include "../common/name_case.hxx"
 #include "../common/runtime_dir.hxx"
@@ -103,7 +105,7 @@ auto Lowering::runtimeError(const std::string& msg) -> ExprPtr {
     const auto loc = faultPrefix();
     // A module that shadows a stdlib one, as the program wrote it.
     return callE(
-        "erlang", "error", 1,
+        primitives::kModule, primitives::kFail, 1,
         one(lit(LitKind::String, loc + "runtime error: " + names::unmarked(msg))));
 }
 
@@ -143,7 +145,8 @@ auto Lowering::locateLibraryCall(ExprPtr lowered, const SourceLocation* at) -> E
     auto site =
         std::string(at->file) + ":" + std::to_string(at->line) + ":" + std::to_string(at->column);
     if (auto* call = std::get_if<Call>(&last->node)) {
-        if (call->module.empty() || call->module == "erlang" || call->module == "kex_test") {
+        if (call->module.empty() || primitives::isBuiltIn(call->module) ||
+            call->module == runtime::kTests) {
             return lowered;
         }
         call->faultSite = std::move(site);
@@ -205,7 +208,7 @@ auto Lowering::capabilityDispatchLowered(
     getArgs.push_back(currentContext());
     getArgs.push_back(lit(LitKind::Atom, "undefined"));
     Match m;
-    m.subjects.push_back(callE("maps", "get", 3, std::move(getArgs)));
+    m.subjects.push_back(callE(primitives::kMapModule, primitives::kGetOr, 3, std::move(getArgs)));
 
     MatchClause missing;
     auto undef = atomPattern("undefined");
@@ -234,7 +237,8 @@ auto Lowering::capabilityDispatchLowered(
         dispatchArgs.push_back(lit(LitKind::String, overloadKey));
     }
     const int dispatchArity = static_cast<int>(dispatchArgs.size());
-    replaced.body = callE("kex_io", "dispatch_function", dispatchArity, std::move(dispatchArgs));
+    replaced.body =
+        callE(runtime::kValues, "dispatch_function", dispatchArity, std::move(dispatchArgs));
     m.clauses.push_back(std::move(replaced));
 
     auto chosen = std::make_unique<Expr>();
@@ -426,14 +430,15 @@ auto Lowering::undefinedFunction(
     std::vector<ExprPtr> parts;
     parts.push_back(
         lit(LitKind::String, loc + "runtime error: undefined function: " + function + " for "));
-    parts.push_back(callE("kex_io", "value_type_name", 1, one(std::move(receiver))));
+    parts.push_back(callE(runtime::kValues, "value_type_name", 1, one(std::move(receiver))));
     if (!hint.empty()) {
         parts.push_back(lit(LitKind::String, hint));
     }
     auto list = std::make_unique<Expr>();
     list->node = MakeList{std::move(parts), std::nullopt};
     return callE(
-        "erlang", "error", 1, one(callE("erlang", "iolist_to_binary", 1, one(std::move(list)))));
+        primitives::kModule, primitives::kFail, 1,
+        one(callE(primitives::kModule, primitives::kJoined, 1, one(std::move(list)))));
 }
 
 // Same message, but a record field holding a function gets to answer
@@ -475,7 +480,7 @@ auto Lowering::callByRuntimeType(
     passed.push_back(std::move(argList));
     passed.push_back(lit(LitKind::String, location));
     passed.push_back(std::move(context));
-    return callE("kex_io", "call_field_or_fail", 5, std::move(passed));
+    return callE(runtime::kValues, "call_field_or_fail", 5, std::move(passed));
 }
 
 // A named argument no clause of the target declares. Dropping it would run

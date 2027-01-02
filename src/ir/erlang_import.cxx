@@ -1,4 +1,6 @@
 #include "erlang_import.hxx"
+#include "primitives.hxx"
+#include "runtime_modules.hxx"
 
 #include "../beam/etf.hxx"
 #include "../common/backend_tables.hxx"
@@ -320,13 +322,7 @@ private:
         for (const auto& a : args) {
             passed.push_back(atomic(a, binds));
         }
-        if (module == names::kErlangBifModule) {
-            return wrap(std::move(binds), erlangCall(fn, std::move(passed)));
-        }
-        const auto arity = static_cast<int>(args.size());
-        auto out = std::make_unique<Expr>();
-        out->node = Call{std::move(module), fn, arity, std::move(passed)};
-        return wrap(std::move(binds), std::move(out));
+        return wrap(std::move(binds), erlangCall(module, fn, std::move(passed)));
     }
 
     auto expr(const TermPtr& t) -> ExprPtr {
@@ -551,7 +547,7 @@ private:
         auto any = std::make_unique<Pattern>();
         any->kind = PatKind::Wild;
         fallback.patterns.push_back(std::move(any));
-        Call raise{names::kErlangBifModule, names::kErlangError, 1, {}};
+        Call raise{primitives::kModule, primitives::kFail, 1, {}};
         raise.args.push_back(lit(LitKind::Atom, names::kCaseClause));
         auto raised = std::make_unique<Expr>();
         raised->node = std::move(raise);
@@ -627,10 +623,10 @@ auto importRuntimeFunctions(const std::string& runtimeDir, const std::string& mo
     -> std::vector<FunDef> {
     // Only the runtime's own modules are read: their abstract code is kept
     // uncompressed by tools/runtime/keep_abstract_code.escript.
-    if (runtimeDir.empty() || !module.starts_with(kIntrinsicModulePrefix)) {
+    if (runtimeDir.empty() || !runtime::categoryOf(module)) {
         return {};
     }
-    const auto path = std::filesystem::path(runtimeDir) / (module + ".beam");
+    const auto path = std::filesystem::path(runtimeDir) / (runtime::erlangModule(module) + ".beam");
     std::error_code ec;
     if (!std::filesystem::is_regular_file(path, ec)) {
         return {};

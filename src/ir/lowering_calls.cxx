@@ -1,5 +1,7 @@
 // Call lowering functions of Lowering, out of line (see lowering.hxx).
 #include "lowering.hxx"
+#include "runtime_modules.hxx"
+#include "primitives.hxx"
 #include "../common/name_case.hxx"
 #include "../common/named_arguments.hxx"
 #include <algorithm>
@@ -244,7 +246,7 @@ auto Lowering::lowerFunctionCall(const ast::Expr& e, const ast::FunctionCall& n)
         const std::string function = *builtin == names::TestBuiltin::Assert
                                          ? "assert_at"
                                          : std::string(names::testBuiltinName(*builtin));
-        return wrapLets(binds, callE("kex_test", function, arity, std::move(args)));
+        return wrapLets(binds, callE(runtime::kTests, function, arity, std::move(args)));
     }
     std::vector<ExprPtr> args;
     for (const auto& a : n.args) {
@@ -584,7 +586,8 @@ auto Lowering::makeTraitDictionaryFor(const std::string& trait, const std::strin
             reference.push_back(lit(LitKind::Atom, function));
             reference.push_back(litInt(required.arity));
             slots.push_back(atomize_ir(
-                callE("erlang", "make_fun", 3, std::move(reference)), dictionaryBindings));
+                callE(primitives::kModule, primitives::kFunctionNamed, 3, std::move(reference)),
+                dictionaryBindings));
             continue;
         }
         Lambda lambda;

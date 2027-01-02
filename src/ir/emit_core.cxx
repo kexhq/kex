@@ -1,4 +1,5 @@
 #include "emit_core.hxx"
+#include "primitives.hxx"
 #include "module_passes.hxx"
 #include "../pass/options.hxx"
 #include "walk.hxx"
@@ -240,11 +241,11 @@ auto collectConsumed(const ExprPtr& e, bool consumed, std::set<const void*>& out
         e->node);
 }
 
-// The pairs of a `maps:from_list` call whose keys are distinct literals, as a
+// The pairs of a map made of a list whose keys are distinct literals, as a
 // map literal lowers: Core writes those as its own map, which erlc folds into
 // one literal when the values are constant too. Null for any other call.
 auto literalKeyedPairs(const Call& c) -> const MakeList* {
-    if (c.module != "maps" || c.name != "from_list" || c.args.size() != 1) {
+    if (c.module != primitives::kMapModule || c.name != primitives::kFrom || c.args.size() != 1) {
         return nullptr;
     }
     const auto* list = std::get_if<MakeList>(&c.args[0]->node);
@@ -494,8 +495,9 @@ struct Emitter {
     }
     auto locatedRemoteCall(const Call& c) -> std::string {
         const auto arity = c.args.size();
+        const auto [module, name] = erlangFunction(c);
         const auto helper =
-            m_locatedRemote.try_emplace({c.module, c.name, arity}, m_locatedRemote.size())
+            m_locatedRemote.try_emplace({module, name, arity}, m_locatedRemote.size())
                 .first->second;
         std::string out = "apply " + locatedRemoteName(helper, arity) + "(";
         for (const auto& arg : c.args) {
@@ -1163,7 +1165,8 @@ struct Emitter {
                        ")";
             });
         }
-        return "call '" + c.module + "':'" + c.name + "'(" + args + ")";
+        const auto [module, name] = erlangFunction(c);
+        return "call '" + module + "':'" + name + "'(" + args + ")";
     }
 
     // Numeric literal patterns compare with `==`, not by Core Erlang's exact
@@ -1441,7 +1444,7 @@ struct Emitter {
                     // to place (`badarg`, never a String), nor does a module
                     // that keeps state: the try would only cost, so the call
                     // keeps just its line.
-                    if (m_consumed.contains(&n) || n.module == names::kErlangBifModule ||
+                    if (m_consumed.contains(&n) || primitives::isBuiltIn(n.module) ||
                         names::isErlangStateModule(n.module)) {
                         return atSite(emitCall(n), n.faultSite);
                     }

@@ -261,6 +261,7 @@ add_library(kex_lib
     src/ir/clone.cxx
     src/ir/verify.cxx
     src/ir/erlang_operations.cxx
+    src/ir/runtime_modules.cxx
     src/ir/serialize.cxx
     src/ir/erlang_import.cxx
     src/lexer/token.cxx
