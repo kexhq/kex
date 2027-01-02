@@ -5,6 +5,7 @@
 #include "inner_loops.hxx"
 #include "list_loops.hxx"
 
+#include "../common/version.hxx"
 #include "../common/well_known.hxx"
 #include "../ir/clone.hxx"
 #include "../ir/lower_internal.hxx"
@@ -66,6 +67,8 @@ const std::set<std::string> kReadLayouts = {"type.fieldsOf",       "type.fieldLa
 // What an intrinsic makes of the library's, which no code of the program does.
 const std::map<std::string, Tags> kMadeBy = {
     {"type.ofValue", {{"Type", 3}}},
+    {"string.fromBytes", kReadErrors},
+    {"random.secureBytes", {{"Binary", 1}}},
     {"json.decode", {{"JSON.Null", 0}}},
     {"json.decodeCommented", {{"JSON.Null", 0}}},
     {"binary.fromBytes", {{"Binary", 1}}},
@@ -310,6 +313,7 @@ public:
             unsupported(all, m_target);
         }
         program.shapes = std::move(m_made);
+        program.splitsGraphemes = m_splitsGraphemes;
         buildListsInLoops(program.functions);
         writeBlockReturns(program.functions);
         liftInnerLoops(program.functions);
@@ -745,6 +749,23 @@ private:
         return intrinsic("value.error", std::move(message), {});
     }
 
+    // The toolchain's own version: what compiles the program knows it.
+    auto version() -> ExprPtr {
+        ir::MakeTuple parts;
+        for (const auto part : {kVersionMajor, kVersionMinor, kVersionPatch}) {
+            parts.elements.push_back(ir::lit(ir::LitKind::Int, std::to_string(part)));
+        }
+        if (*kGitRevision) {
+            ir::Construct revision;
+            revision.tag = "Just";
+            revision.args.push_back(ir::lit(ir::LitKind::String, kGitRevision));
+            parts.elements.push_back(expr(std::move(revision)));
+        } else {
+            parts.elements.push_back(ir::lit(ir::LitKind::None, "none"));
+        }
+        return expr(std::move(parts));
+    }
+
     auto intrinsic(const std::string& name, std::vector<ExprPtr> args, const std::string& site)
         -> ExprPtr {
         const auto arity = static_cast<int>(args.size());
@@ -752,6 +773,12 @@ private:
         m_makesByName =
             m_makesByName ||
             (!m_describesDefaults && (name == "type.construct" || name == "type.constructVariant"));
+        if (name == "kex.version" || name == "kex.versionPreRelease") {
+            return name == "kex.version" ? version()
+                                         : ir::lit(ir::LitKind::String, kVersionPreRelease);
+        }
+        m_splitsGraphemes =
+            m_splitsGraphemes || name == "string.graphemes" || name == "string.graphemeCount";
         if (!has(name, arity)) {
             const auto spelled = "`" + name + "/" + std::to_string(arity) + "`";
             if (mayNeverRun()) {
@@ -1271,6 +1298,7 @@ private:
     // Whether the program asks how types are declared, those described for it so
     // far, and with what.
     bool m_readsLayouts = false;
+    bool m_splitsGraphemes = false;
     std::set<std::string> m_described;
     std::vector<ExprPtr> m_layouts;
     // Whether something new makes values of a type by its name, and whether the

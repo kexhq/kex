@@ -2068,6 +2068,42 @@ export function string_charAtByte(string, at) {
   return just(charOf(textAt(string, at, first < 0x80 ? 1 : first < 0xe0 ? 2 : first < 0xf0 ? 3 : 4)));
 }
 
+// intrinsic string.fromBytes/1
+export function string_fromBytes(values) {
+  const bytes = elementsOf(values);
+  const wrong = bytes.findIndex((byte) => !(typeof byte === "number" && byte >= 0 && byte < 256));
+  const at = wrong < 0 ? notUtf8(bytes) : wrong;
+  return at < 0
+    ? new Tagged("Ok", [new TextDecoder("utf-8", { ignoreBOM: true }).decode(Uint8Array.from(bytes))])
+    : new Tagged("Error", [new Tagged("InvalidUtf8", [at])]);
+}
+
+/** Where the first character starts that is none in UTF-8, or -1. */
+function notUtf8(bytes) {
+  for (let at = 0; at < bytes.length;) {
+    const first = bytes[at];
+    const count = first < 0x80 ? 1 : first < 0xc2 ? 0 : first < 0xe0 ? 2 : first < 0xf0 ? 3 : first < 0xf5 ? 4 : 0;
+    // After some, fewer bytes may come second: the rest would write what has a
+    // shorter form, half of a character, or none that there is.
+    const low = first === 0xe0 ? 0xa0 : first === 0xf0 ? 0x90 : 0x80;
+    const high = first === 0xed ? 0xa0 : first === 0xf4 ? 0x90 : 0xc0;
+    const isWhole = count === 1 || (count > 1 && bytes[at + 1] >= low && bytes[at + 1] < high &&
+      bytes.slice(at + 2, at + count).every((byte) => byte >= 0x80 && byte < 0xc0) && at + count <= bytes.length);
+    if (!isWhole) return at;
+    at += count;
+  }
+  return -1;
+}
+
+const graphemesOf = (string) =>
+  Array.from(new Intl.Segmenter(undefined, { granularity: "grapheme" }).segment(string), ({ segment }) => segment);
+
+// intrinsic string.graphemes/1
+export const string_graphemes = (string) => listOf(graphemesOf(string));
+
+// intrinsic string.graphemeCount/1
+export const string_graphemeCount = (string) => graphemesOf(string).length;
+
 /** A Binary: a Tagged of a string with one character, below 256, for each byte. */
 const binary = (bytes) => new Tagged("Binary", [bytes]);
 const contentOf = (value) => value.fields[0];
@@ -2113,6 +2149,69 @@ export const binary_concat = (a, b) => binary(contentOf(a) + contentOf(b));
 // intrinsic binary.hex/1
 export const binary_hex = (value) =>
   Array.from(contentOf(value), (each) => each.charCodeAt(0).toString(16).padStart(2, "0")).join("");
+
+const firstBits = (number) => Math.floor((number - Math.floor(number)) * 2 ** 32);
+const primes = [];
+for (let n = 2; primes.length < 64; n++) if (primes.every((prime) => n % prime !== 0)) primes.push(n);
+// SHA-256 begins with these: of the roots of the first primes, what is after the point.
+const shaStart = primes.slice(0, 8).map((prime) => firstBits(Math.sqrt(prime)));
+const shaRounds = primes.map((prime) => firstBits(Math.cbrt(prime)));
+const turned = (word, by) => (word >>> by) | (word << (32 - by));
+
+// intrinsic digest.sha256/1
+/** The browser's own gives a promise, which plain code cannot wait for. */
+export function digest_sha256(value) {
+  const bytes = typeof value === "string" ? bytesOf(value) : Uint8Array.from(contentOf(value), (each) => each.charCodeAt(0));
+  const blocks = new Uint8Array(Math.ceil((bytes.length + 9) / 64) * 64);
+  blocks.set(bytes);
+  blocks[bytes.length] = 0x80;
+  const view = new DataView(blocks.buffer);
+  view.setUint32(blocks.length - 8, Math.floor(bytes.length / 2 ** 29));
+  view.setUint32(blocks.length - 4, (bytes.length * 8) >>> 0);
+  const sums = Uint32Array.from(shaStart);
+  const words = new Uint32Array(64);
+  for (let block = 0; block < blocks.length; block += 64) {
+    for (let i = 0; i < 64; i++) {
+      if (i < 16) {
+        words[i] = view.getUint32(block + i * 4);
+        continue;
+      }
+      const a = words[i - 15];
+      const b = words[i - 2];
+      words[i] = words[i - 16] + (turned(a, 7) ^ turned(a, 18) ^ (a >>> 3)) +
+        words[i - 7] + (turned(b, 17) ^ turned(b, 19) ^ (b >>> 10));
+    }
+    let [a, b, c, d, e, f, g, h] = sums;
+    for (let i = 0; i < 64; i++) {
+      const one = h + (turned(e, 6) ^ turned(e, 11) ^ turned(e, 25)) + ((e & f) ^ (~e & g)) + shaRounds[i] + words[i];
+      const two = (turned(a, 2) ^ turned(a, 13) ^ turned(a, 22)) + ((a & b) ^ (a & c) ^ (b & c));
+      [a, b, c, d, e, f, g, h] = [(one + two) | 0, a, b, c, (d + one) | 0, e, f, g];
+    }
+    [a, b, c, d, e, f, g, h].forEach((word, i) => { sums[i] += word; });
+  }
+  return Array.from(sums, (word) => word.toString(16).padStart(8, "0")).join("");
+}
+
+// intrinsic random.secureBytes/1
+export function random_secureBytes(count) {
+  let bytes = "";
+  // A browser gives at most 65,536 at once.
+  for (let left = Number(count); left > 0; left -= 4096) {
+    bytes += String.fromCharCode(...crypto.getRandomValues(new Uint8Array(Math.min(left, 4096))));
+  }
+  return binary(bytes);
+}
+
+// intrinsic retry.randomUnit/0
+export function retry_randomUnit() {
+  const [high, low] = crypto.getRandomValues(new Uint32Array(2));
+  return new Float((high * 2 ** 21 + (low >>> 11)) / 2 ** 53);
+}
+
+// intrinsic kex.hash/1
+/** FNV-1a of what the value looks like, so that equal ones are the same. */
+export const kex_hash = (value) =>
+  bytesOf(inspect(value)).reduce((hash, byte) => Math.imul(hash ^ byte, 0x01000193) >>> 0, 0x811c9dc5);
 
 // intrinsic binary.fromHex/1
 export function binary_fromHex(text) {

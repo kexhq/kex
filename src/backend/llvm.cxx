@@ -53,8 +53,8 @@ auto escaped(const std::string& text) -> std::string {
 }
 
 // Whether the program makes one, which the runtime needs PCRE2 for.
-auto usesRegex(const WholeProgram& program) -> bool {
-    return program.shapes.contains({"Regex.Regex", 1});
+auto usesPcre2(const WholeProgram& program) -> bool {
+    return program.splitsGraphemes || program.shapes.contains({"Regex.Regex", 1});
 }
 
 // A small integer is kept as twice itself and one (kex_runtime.cxx).
@@ -98,7 +98,7 @@ public:
                 m_bareParams[name].push_back(isBare(param->proven.type));
             }
         }
-        m_libraries = usesRegex(program) ? " libpcre2-8" : "";
+        m_libraries = usesPcre2(program) ? " libpcre2-8" : "";
         for (const auto& function : program.functions) {
             emitFunction(function);
         }
@@ -1269,7 +1269,7 @@ public:
     auto emit(const WholeProgram& program, const std::string& stem) const -> Files override {
         return {
             {stem + ".ll", Emitter(program).text()},
-            {kFile, (usesRegex(program) ? kUsesPcre2 : "") + std::string(kNativeRuntime)}};
+            {kFile, (usesPcre2(program) ? kUsesPcre2 : "") + std::string(kNativeRuntime)}};
     }
 };
 

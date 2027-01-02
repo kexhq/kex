@@ -44,6 +44,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/mman.h>
+#include <sys/random.h>
 #include <sys/resource.h>
 #include <sys/stat.h>
 #include <time.h>
@@ -5177,6 +5178,24 @@ static auto slice(Text bytes, int64_t from, int64_t count) -> Text {
     return {bytes.bytes + start, count < 0 ? 0 : count > left ? left : count};
 }
 
+// intrinsic string.fromBytes/1
+extern "C" auto kex_string_fromBytes(Value values) -> Value {
+    Writer out(Kind::String, 64);
+    int64_t wrong = -1;
+    for (auto rest = values; wrong < 0 && isKind(rest, Kind::Cell); rest = partsOf(rest)[1]) {
+        const auto byte = partsOf(rest)[0];
+        if (!isSmall(byte) || numberOf(byte) < 0 || numberOf(byte) > 255) {
+            wrong = textOf(out.value()).count;
+        } else {
+            const char each = static_cast<char>(numberOf(byte));
+            out.add({&each, 1});
+        }
+    }
+    wrong = wrong < 0 ? notUtf8(textOf(out.value())) : wrong;
+    return wrong < 0 ? taggedOf(known.ok, out.value())
+                     : taggedOf(known.error, taggedOf(atomNamed("InvalidUtf8"), small(wrong)));
+}
+
 static auto byteList(Text bytes) -> Value {
     ListWriter list;
     for (int64_t i = 0; i < bytes.count; i++) {
@@ -5379,6 +5398,135 @@ extern "C" auto kex_binary_render(Value binary) -> Value {
     return stringOf(text(shown));
 }
 
+// ── Digests and chance ──────────────────────────────────────────────────────
+
+static auto turned(uint32_t word, int by) -> uint32_t {
+    return word >> by | word << (32 - by);
+}
+
+// SHA-256, whose tables are the first 32 bits after the point of the square and
+// the cube roots of the first primes.
+class Sha256 {
+public:
+    Sha256() {
+        int found = 0;
+        for (int n = 2; found < 64; n++) {
+            bool isPrime = true;
+            for (int by = 2; by * by <= n; by++) {
+                isPrime = isPrime && n % by != 0;
+            }
+            if (isPrime) {
+                if (found < 8) {
+                    m_sums[found] = firstBits(sqrt(n));
+                }
+                m_rounds[found++] = firstBits(cbrt(n));
+            }
+        }
+    }
+
+    auto hex(Text bytes) -> Value {
+        int64_t at = 0;
+        for (; bytes.count - at >= 64; at += 64) {
+            addBlock(reinterpret_cast<const unsigned char*>(bytes.bytes) + at);
+        }
+        // The rest, a one, and how many bits there were in the last eight bytes.
+        unsigned char end[128] = {};
+        const auto left = bytes.count - at;
+        memcpy(end, bytes.bytes + at, static_cast<size_t>(left));
+        end[left] = 0x80;
+        const int64_t size = left < 56 ? 64 : 128;
+        for (int i = 0; i < 8; i++) {
+            end[size - 1 - i] = static_cast<unsigned char>(bytes.count * 8 >> (i * 8));
+        }
+        for (int64_t i = 0; i < size; i += 64) {
+            addBlock(end + i);
+        }
+        char written[65];
+        for (int i = 0; i < 8; i++) {
+            snprintf(written + i * 8, 9, "%08x", m_sums[i]);
+        }
+        return stringOf({written, 64});
+    }
+
+private:
+    static auto firstBits(double root) -> uint32_t {
+        return static_cast<uint32_t>((root - floor(root)) * 0x1p32);
+    }
+
+    auto addBlock(const unsigned char* block) -> void {
+        uint32_t words[64];
+        for (int i = 0; i < 16; i++) {
+            const auto* at = block + i * 4;
+            words[i] = uint32_t{at[0]} << 24 | uint32_t{at[1]} << 16 | uint32_t{at[2]} << 8 | at[3];
+        }
+        for (int i = 16; i < 64; i++) {
+            const auto a = words[i - 15];
+            const auto b = words[i - 2];
+            words[i] = words[i - 16] + (turned(a, 7) ^ turned(a, 18) ^ a >> 3) + words[i - 7] +
+                       (turned(b, 17) ^ turned(b, 19) ^ b >> 10);
+        }
+        uint32_t s[8];
+        memcpy(s, m_sums, sizeof s);
+        for (int i = 0; i < 64; i++) {
+            const auto one = s[7] + (turned(s[4], 6) ^ turned(s[4], 11) ^ turned(s[4], 25)) +
+                             ((s[4] & s[5]) ^ (~s[4] & s[6])) + m_rounds[i] + words[i];
+            const auto two = (turned(s[0], 2) ^ turned(s[0], 13) ^ turned(s[0], 22)) +
+                             ((s[0] & s[1]) ^ (s[0] & s[2]) ^ (s[1] & s[2]));
+            memmove(s + 1, s, 7 * sizeof *s);
+            s[4] += one;
+            s[0] = one + two;
+        }
+        for (int i = 0; i < 8; i++) {
+            m_sums[i] += s[i];
+        }
+    }
+
+    uint32_t m_sums[8];
+    uint32_t m_rounds[64];
+};
+
+// intrinsic digest.sha256/1
+extern "C" auto kex_digest_sha256(Value value) -> Value {
+    return Sha256().hex(isKind(value, Kind::String) ? textOf(value) : contentOf(value));
+}
+
+// Up to 256 bytes, the most the system gives at once.
+static auto fillRandom(void* bytes, int64_t count) -> void {
+    if (getentropy(bytes, static_cast<size_t>(count)) != 0) {
+        fail("the system has no random bytes");
+    }
+}
+
+// intrinsic random.secureBytes/1
+extern "C" auto kex_random_secureBytes(Value count) -> Value {
+    Writer out(Kind::String, 256);
+    char bytes[256];
+    for (auto left = numberOf(count); left > 0; left -= 256) {
+        const int64_t now = left < 256 ? left : 256;
+        fillRandom(bytes, now);
+        out.add({bytes, now});
+    }
+    return binaryOf(textOf(out.value()));
+}
+
+// intrinsic retry.randomUnit/0
+extern "C" auto kex_retry_randomUnit() -> Value {
+    uint64_t bits = 0;
+    fillRandom(&bits, sizeof bits);
+    return kex_float(static_cast<double>(bits >> 11) / 0x1p53);
+}
+
+// intrinsic kex.hash/1
+// FNV-1a of what the value looks like, so that equal ones are the same.
+extern "C" auto kex_kex_hash(Value value) -> Value {
+    const auto shown = textOf(kex_io_inspect_plain(value));
+    uint32_t hash = 0x811c9dc5;
+    for (int64_t i = 0; i < shown.count; i++) {
+        hash = (hash ^ static_cast<unsigned char>(shown.bytes[i])) * 0x01000193;
+    }
+    return small(hash);
+}
+
 // ── Time ────────────────────────────────────────────────────────────────────
 
 static auto nanosecondsOf(clockid_t clock) -> Value {
@@ -5486,6 +5634,40 @@ static auto compiled(Value source, Mistake& mistake) -> pcre2_code* {
     *kept = {source, code, patterns};
     patterns = kept;
     return code;
+}
+
+// Goes through what a reader sees as one character each.
+template <typename Visit>
+static auto eachGrapheme(Text string, const Visit& visit) -> void {
+    Mistake mistake{};
+    auto* code = compiled(stringOf(text("\\X")), mistake);
+    auto* data = pcre2_match_data_create_from_pattern(code, nullptr);
+    if (!data) {
+        outOfMemory();
+    }
+    while (string.count > 0 &&
+           pcre2_match(
+               code, reinterpret_cast<PCRE2_SPTR>(string.bytes), static_cast<size_t>(string.count),
+               0, PCRE2_ANCHORED | PCRE2_NO_UTF_CHECK, data, nullptr) > 0) {
+        const auto count = static_cast<int64_t>(pcre2_get_ovector_pointer(data)[1]);
+        visit(Text{string.bytes, count});
+        string = after(string, count);
+    }
+    pcre2_match_data_free(data);
+}
+
+// intrinsic string.graphemes/1
+extern "C" auto kex_string_graphemes(Value string) -> Value {
+    ListWriter graphemes;
+    eachGrapheme(textOf(string), [&](Text each) { graphemes.add(stringOf(each)); });
+    return graphemes.before(known.nil);
+}
+
+// intrinsic string.graphemeCount/1
+extern "C" auto kex_string_graphemeCount(Value string) -> Value {
+    int64_t count = 0;
+    eachGrapheme(textOf(string), [&](Text) { count++; });
+    return small(count);
 }
 
 // The matches of a Regex in `subject`, from left to right.
@@ -6054,6 +6236,12 @@ extern "C" auto kex_file_read(Value path) -> Value {
     return wrong < 0
                ? taggedOf(known.ok, bytes)
                : taggedOf(known.error, taggedOf(atomNamed("FS.InvalidUtf8"), path, small(wrong)));
+}
+
+// intrinsic digest.fileSha256/1
+extern "C" auto kex_digest_fileSha256(Value path) -> Value {
+    const auto bytes = bytesIn(path);
+    return bytes == known.none ? known.none : justOf(Sha256().hex(textOf(bytes)));
 }
 
 // intrinsic file.readBytes/1
