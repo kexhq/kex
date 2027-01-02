@@ -1,0 +1,35 @@
+# kex: check-only
+# Only the functions of the bound: `other` is one of Integer, and `cost` needs the bound. And a list
+# of Strings is not Costed. What a function of the bound gives as `This` is an `A`.
+trait Costed do
+  cost :> Integer
+end
+make Integer, implement: Costed do
+  let cost -> Integer = this
+  let other -> Integer = 1
+end
+record Box<A> do
+  item : A
+end
+make A is Costed => Box<A> do
+  let bad -> Integer = @item.other
+end
+make Box<A> do
+  let unbound -> Integer = @item.cost
+end
+make A is Costed => [A], implement: Costed do
+  let cost -> Integer = 1
+end
+let price(x: Costed) -> Integer = x.cost
+main do
+  IO.printLine(price(["no"]))
+  IO.printLine(price([["no"]]))
+  IO.printLine(["no"].cost)
+end
+trait Merging do
+  merge :> This -> This
+end
+make A is Merging => Box<A> do
+  let text -> String = @item.merge(@item)
+  let chained -> Integer = @item.merge(@item).nothing
+end

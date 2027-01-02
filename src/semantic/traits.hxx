@@ -183,6 +183,8 @@ class TraitRegistry {
 public:
     auto define(TraitDef def) -> void;
     auto get(const std::string& name) const -> const TraitDef*;
+    // Whether `trait`, or one it builds on, declares or defines `function`.
+    auto hasFunction(const std::string& trait, const std::string& function) const -> bool;
     // Whether calling `function` on a value typed by `trait` is an effect: what
     // the trait, or one it builds on, declares or defines `foul`.
     auto functionIsFoul(const std::string& trait, const std::string& function) const -> bool;
@@ -297,7 +299,7 @@ private:
     auto implyRequiredTraits() -> void;
     // Whether each argument `bounds` names satisfies its trait; an argument
     // not known yet is not judged against.
-    auto boundsHold(const NamedType& type, const TypeArgBounds& bounds) const -> bool;
+    auto boundsHold(const TypePtr& type, const TypeArgBounds& bounds) const -> bool;
 };
 
 } // namespace kex::semantic

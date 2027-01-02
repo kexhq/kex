@@ -27,6 +27,9 @@ auto TypeChecker::checkCallCore(
         m_calledFunctions.erase(callExpr);
     }
     // What decides the call without looking for a function of its name.
+    if (auto type = typeOfBoundedReceiver(site)) {
+        return *type;
+    }
     if (auto type = typeOfOpenReceiver(site)) {
         return *type;
     }

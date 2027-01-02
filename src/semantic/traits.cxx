@@ -272,20 +272,23 @@ auto TraitRegistry::registerConditionalImplementation(
     m_conditionalImplementations[typeName][traitName].push_back(std::move(bounds));
 }
 
-auto TraitRegistry::boundsHold(const NamedType& type, const TypeArgBounds& bounds) const -> bool {
-    for (const auto& [index, bound] : bounds) {
-        if (index >= type.typeArgs.size()) {
-            continue;
-        }
-        const auto& argument = type.typeArgs[index];
-        if (isUndetermined(argument)) {
-            continue;
-        }
-        if (!satisfies(argument, bound)) {
-            return false;
-        }
-    }
-    return true;
+auto TraitRegistry::boundsHold(const TypePtr& type, const TypeArgBounds& bounds) const -> bool {
+    std::vector<TypePtr> arguments;
+    forEachTypeChild(type, [&](const TypePtr& argument) { arguments.push_back(argument); });
+    return std::ranges::all_of(bounds, [&](const auto& bound) {
+        const auto& [index, trait] = bound;
+        return index >= arguments.size() || isUndetermined(arguments[index]) ||
+               satisfies(arguments[index], trait);
+    });
+}
+
+auto TraitRegistry::hasFunction(const std::string& trait, const std::string& function) const
+    -> bool {
+    const auto* def = get(trait);
+    return def &&
+           (std::ranges::find(def->requiredFunctions, function, &Signature::name) !=
+                def->requiredFunctions.end() ||
+            std::ranges::find(def->defaultFunctions, function) != def->defaultFunctions.end());
 }
 
 auto TraitRegistry::implementorKey(const TypePtr& type) const -> std::string {
@@ -435,18 +438,18 @@ auto TraitRegistry::satisfies(const TypePtr& type, const std::string& traitName)
     }
     // What a bounded `make` claims (#651): `make A is Discrete => Range<A>,
     // implement: Enumerable` makes a `Range<X>` Enumerable where X is
-    // Discrete. An argument not known yet is not judged against.
-    if (const auto* named = std::get_if<NamedType>(&type->kind)) {
-        if (const auto byType = m_conditionalImplementations.find(named->name);
-            byType != m_conditionalImplementations.end()) {
-            if (const auto claims = byType->second.find(traitName);
-                claims != byType->second.end()) {
-                for (const auto& bounds : claims->second) {
-                    if (boundsHold(*named, bounds)) {
-                        return true;
-                    }
-                }
-            }
+    // Discrete, and `make A is Discrete => [A]` a list of them. An argument
+    // not known yet is not judged against.
+    const auto* written = std::get_if<NamedType>(&type->kind);
+    const auto conditional =
+        m_conditionalImplementations.find(written ? written->name : familyKey(type));
+    if (conditional != m_conditionalImplementations.end()) {
+        if (const auto claims = conditional->second.find(traitName);
+            claims != conditional->second.end() &&
+            std::ranges::any_of(claims->second, [&](const TypeArgBounds& bounds) {
+                return boundsHold(type, bounds);
+            })) {
+            return true;
         }
     }
     // What one instantiation claims: `make Range<Integer>, implement:

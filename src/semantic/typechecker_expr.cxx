@@ -1469,7 +1469,7 @@ auto TypeChecker::inferBinaryOp(
     if (op != TokenType::EqEq && op != TokenType::NotEq) {
         for (const auto& operand : {lhs, rhs}) {
             if (const auto id = typeVariableId(operand);
-                id && m_rigidVars.contains(*id) && !hasMakeBound(operand)) {
+                id && m_rigidVars.contains(*id) && !makeBoundOf(operand)) {
                 error(
                     diag::Code::NotDefinedForEveryType, loc,
                     {{"name", std::string(tokenTypeName(op))}, {"type", m_rigidVars.at(*id)}});
@@ -3551,22 +3551,6 @@ auto TypeChecker::recordCalledLikeFunction(const std::string& name) const -> boo
     // Unless something callable has that name: a constructor, a function.
     return resolveConstructor(name).candidates.empty() && !m_userSignatures.contains(name) &&
            importedCandidates(name).empty();
-}
-
-auto TypeChecker::hasMakeBound(const TypePtr& letter) const -> bool {
-    const auto id = typeVariableId(resolve(letter));
-    if (!id || !m_currentMakeType) {
-        return false;
-    }
-    std::vector<TypePtr> arguments;
-    forEachTypeChild(resolve(m_currentMakeType), [&](const TypePtr& argument) {
-        arguments.push_back(argument);
-    });
-    return std::any_of(
-        m_currentMakeBounds.begin(), m_currentMakeBounds.end(), [&](const auto& bound) {
-            return bound.first < arguments.size() &&
-                   typeVariableId(resolve(arguments[bound.first])) == id;
-        });
 }
 
 auto TypeChecker::withWrittenLetters(const TypePtr& type) const -> TypePtr {

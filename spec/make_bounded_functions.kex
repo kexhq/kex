@@ -1,0 +1,37 @@
+# Inside `make A is Costed => ...` an `A` has the functions of Costed (kexhq/kex#1805), and the
+# trait holds for a list, map or optional of something Costed (kexhq/kex#1804).
+trait Costed do
+  cost :> Integer
+  let dear? -> Bool = this.cost > 2
+end
+make Integer, implement: Costed do
+  let cost -> Integer = this
+end
+record Box<A> do
+  item : A
+end
+make A is Costed => Box<A>, implement: Costed do
+  let cost -> Integer = @item.cost
+end
+make A is Costed => [A], implement: Costed do
+  let cost -> Integer = this.map(&.cost).sum
+end
+make A is Costed => A?, implement: Costed do
+  let cost -> Integer = this.map { |x| x.cost }.or(0)
+end
+make V is Costed => {String: V}, implement: Costed do
+  let cost -> Integer = this.values.map(&.cost).sum
+end
+let price(value: Costed) -> Integer = value.cost
+main do
+  IO.printLine(Box { item: 3 }.cost)
+  IO.printLine(price(Box { item: 3 }))
+  IO.printLine(price([1, 2]))
+  IO.printLine(price(Just(4)))
+  IO.printLine(price({ "a": 5, "b": 6 }))
+  IO.printLine(price([[1, 2], [3]]))
+  IO.printLine(price([Just(1), None]))
+  IO.printLine([1, 2].dear?)
+  IO.printLine(price(Box { item: [Box { item: 7 }] }))
+  IO.printLine([Just(2), Just(3)].cost)
+end
