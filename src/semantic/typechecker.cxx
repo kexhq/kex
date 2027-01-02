@@ -2587,8 +2587,7 @@ auto TypeChecker::registerLocalConformances(const ast::Program& program) -> void
             return;
         }
         std::string typeName;
-        if (const auto name = writtenMakeTarget(def.target, StructuralTarget::Excluded);
-            name && name->parts.size() == 1) {
+        if (const auto name = writtenMakeTarget(def.target); name && name->parts.size() == 1) {
             typeName = name->parts[0];
         }
         // A type declared in a module of its own name and aliased beside it
@@ -7590,9 +7589,9 @@ auto TypeChecker::freeFunctionVisible(const std::string& module, const std::stri
 }
 
 auto TypeChecker::rejectUndeclaredMakeTarget(const ast::MakeDef& def) -> void {
-    const auto written = kex::writtenMakeTarget(def.target, kex::StructuralTarget::Excluded);
+    const auto written = kex::writtenMakeTarget(def.target);
     if (!written || written->parts.empty()) {
-        return; // `make [T]`, `make {K: V}`, a union: shapes, not names
+        return; // a union or a tuple: no name to look up
     }
     const auto dotted = written->dotted();
     const auto& last = written->parts.back();
@@ -7939,8 +7938,7 @@ auto TypeChecker::checkTraitImplementation(const ast::MakeDef& def) -> void {
 
     // Extract the type name from the make target.
     std::string typeName;
-    if (const auto name = writtenMakeTarget(def.target, StructuralTarget::Excluded);
-        name && name->parts.size() == 1) {
+    if (const auto name = writtenMakeTarget(def.target); name && name->parts.size() == 1) {
         typeName = name->parts[0];
     }
 
@@ -10785,13 +10783,13 @@ namespace kex::semantic {
 
 auto TypeChecker::conformanceKeys(const ast::MakeDef& def, const std::string& typeName)
     -> std::vector<std::string> {
-    // One instantiation (`Range<Integer>`), when every argument is concrete.
+    // One instantiation (`Range<Integer>`, `[Integer]`), when every argument is concrete.
     const auto instance = [&](const ast::TypeExpr& target) -> std::string {
-        const auto* generic = std::get_if<ast::GenericType>(&target.kind);
-        if (!generic || generic->args.empty()) {
+        const auto arguments = ast::writtenTypeArguments(target);
+        if (arguments.empty()) {
             return {};
         }
-        for (const auto& arg : generic->args) {
+        for (const auto* arg : arguments) {
             const auto* name = arg ? std::get_if<ast::TypeName>(&arg->kind) : nullptr;
             // A type variable (`Range<A>`): every instantiation conforms.
             if (!name || (name->parts.size() == 1 && name->parts[0].size() == 1)) {
@@ -10801,7 +10799,8 @@ auto TypeChecker::conformanceKeys(const ast::MakeDef& def, const std::string& ty
         std::unordered_map<std::string, TypePtr> genericVars;
         const auto resolved = resolveTypeExpr(target, genericVars);
         const auto* named = resolved ? std::get_if<NamedType>(&resolved->kind) : nullptr;
-        return named && !named->typeArgs.empty() ? typeToString(resolved) : std::string{};
+        return resolved && !(named && named->typeArgs.empty()) ? typeToString(resolved)
+                                                               : std::string{};
     };
     if (!def.target) {
         return {};

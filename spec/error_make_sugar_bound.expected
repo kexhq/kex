@@ -1,0 +1,18 @@
+spec/error_make_sugar_bound.kex:14:22: [KEXET-0491]: Error, `price` expects argument 1 to be Costed, but got String?
+
+price : Costed -> Integer
+   |
+12 | let price(x: Costed) -> Integer = x.cost
+   |              ------ expected because of this parameter
+  ...
+14 |   IO.printLine(price(Just("no")))
+   |                      ^^^^^^^^^^ this has type String?
+spec/error_make_sugar_bound.kex:15:22: [KEXET-0491]: Error, `price` expects argument 1 to be Costed, but got {String: String}
+
+price : Costed -> Integer
+   |
+12 | let price(x: Costed) -> Integer = x.cost
+   |              ------ expected because of this parameter
+  ...
+15 |   IO.printLine(price({ "a": "no" }))
+   |                      ^^^^^^^^^^^^^ this has type {String: String}
