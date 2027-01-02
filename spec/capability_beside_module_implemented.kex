@@ -1,0 +1,32 @@
+# A capability with a module of its name beside it, both in another file: an
+# implementation defines the capability's functions and no more. The module's
+# foul `folder`, `stored` and `label` were required too (kexhq/kex#1706).
+using Vault
+
+record Shelf do
+  name : String
+end
+
+make Shelf, implement: Vault do
+  foul put(key: String, content: String) -> Result<Void, String> do
+    IO.printLine("${@name} takes ${key}: ${content}")
+    return Ok(())
+  end
+
+  foul get(key: String) -> Result<String, String> = Ok("${@name} has ${key}")
+end
+
+make Shelf, implement: Cellar do
+  foul fetch(key: String) -> String = "${key} of ${@name}"
+end
+
+main do
+  with Vault = Shelf { name: "oak" } do
+    IO.printLine(Vault.get("a").or("none"))
+    IO.printLine(Vault.stored("b", "1"))
+  end
+  IO.printLine(Cellar.label("c"))
+  with Cellar = Shelf { name: "oak" } do
+    IO.printLine(Cellar.label("c"))
+  end
+end

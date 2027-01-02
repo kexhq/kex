@@ -1,0 +1,14 @@
+# The capability's own functions are still required, and only those.
+using Vault
+
+record Shelf do
+  name : String
+end
+
+make Shelf, implement: Vault do
+  foul get(key: String) -> Result<String, String> = Ok(key)
+end
+
+main do
+  IO.printLine("unreachable")
+end

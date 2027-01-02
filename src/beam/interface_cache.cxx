@@ -51,7 +51,7 @@ constexpr int kVersion = 19;
 namespace schema {
 constexpr size_t kIfaces = 15;
 constexpr size_t kModulePair = 2;
-constexpr size_t kModuleBody = 7;
+constexpr size_t kModuleBody = 8;
 constexpr size_t kSignature = 15;
 constexpr size_t kFn = 19;
 constexpr size_t kTrait = 8;
@@ -812,8 +812,8 @@ auto serializeImportedInterfaces(const kex::semantic::ImportedInterfaces& ifaces
              checkedTuple(
                  {Term::binary(module.sourceModule), Term::binary(module.backendModule),
                   Term::boolean(module.automaticImport), Term::boolean(module.isCapability),
-                  Term::boolean(module.compiledApart), Term::binary(module.unit),
-                  Term::list(std::move(exports))},
+                  stringsTerm(module.capabilityMembers), Term::boolean(module.compiledApart),
+                  Term::binary(module.unit), Term::list(std::move(exports))},
                  schema::kModuleBody, "module body")},
             schema::kModulePair, "module pair"));
     }
@@ -967,6 +967,11 @@ auto deserializeImportedInterfaces(const std::vector<uint8_t>& bytes, CacheMissR
             module.backendModule = sax.readBinary();
             module.automaticImport = sax.readBool();
             module.isCapability = sax.readBool();
+            const auto memberCount = sax.beginList();
+            for (size_t j = 0; j < memberCount; ++j) {
+                module.capabilityMembers.push_back(sax.readBinary());
+            }
+            sax.endList();
             module.compiledApart = sax.readBool();
             module.unit = sax.readBinary();
             const auto exportCount = sax.beginList();
