@@ -1,0 +1,8 @@
+# A type computed from a name that does not exist. The checker kept a pointer
+# to the name for later, when it was gone, and crashed (kexhq/kex#1793).
+type First = Type.of(Firstt)
+type Second = Type.of(Secondd)
+
+main do
+  IO.printLine("not reached")
+end

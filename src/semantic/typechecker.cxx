@@ -7243,7 +7243,7 @@ auto TypeChecker::resolveTypeExprNode(
                     }
                     const auto reach = reachImportedAlias(node.parts);
                     if (!reach.unreached.empty()) {
-                        if (m_reportUnknownTypes && m_reportedUnknownTypes.insert(&node).second) {
+                        if (firstReportOfUnknownType(node, typeExpr.location)) {
                             if (reach.unreached.size() == 1) {
                                 error(
                                     diag::Code::UndefinedConstructorOrTypeNotUsed,
@@ -13724,10 +13724,17 @@ auto TypeChecker::namesDeclaredType(const std::string& qualified, const std::str
                                     m_importedInterfaces->typeNames.count(last));
 }
 
+auto TypeChecker::firstReportOfUnknownType(const ast::TypeName& name, const SourceLocation& at)
+    -> bool {
+    return m_reportUnknownTypes &&
+           m_reportedUnknownTypes.emplace(std::string(at.file), at.line, at.column, name.dotted())
+               .second;
+}
+
 // An annotation naming no type the checker could resolve, reported once per
 // written name however often it is resolved.
 auto TypeChecker::reportUnknownType(const ast::TypeName& name, const SourceLocation& at) -> void {
-    if (!m_reportUnknownTypes || !m_reportedUnknownTypes.insert(&name).second) {
+    if (!firstReportOfUnknownType(name, at)) {
         return;
     }
     // Out of reach is decided by the `using`s around the name, here.
@@ -13737,7 +13744,7 @@ auto TypeChecker::reportUnknownType(const ast::TypeName& name, const SourceLocat
     // registered later (a trait an ADT payload names): judged once they all
     // are (reportPendingUnknownTypes).
     if (!m_declarationsRegistered) {
-        m_pendingUnknownTypes.push_back({&name, at, std::move(unreached)});
+        m_pendingUnknownTypes.push_back({name, at, std::move(unreached)});
         return;
     }
     if (!reportUnreachedType(name, unreached, at)) {
@@ -13769,7 +13776,7 @@ auto TypeChecker::reportUnreachedType(
 auto TypeChecker::reportPendingUnknownTypes() -> void {
     m_declarationsRegistered = true;
     for (const auto& pending : m_pendingUnknownTypes) {
-        const auto& name = *pending.name;
+        const auto& name = pending.name;
         if (reportUnreachedType(name, pending.unreached, pending.at)) {
             continue;
         }
