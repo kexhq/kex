@@ -1,0 +1,68 @@
+# The dining philosophers: five of them share five forks, and each needs the
+# two beside their plate to eat. Every fork and every philosopher is a process.
+using Random
+
+let MEALS = 3
+
+# A fork on the table. Whoever asks for it while it is in use waits, in turn,
+# until it is put down.
+record Fork do
+  taken?  : Bool           = false
+  waiting : [Sender<Bool>] = []
+end
+
+serving Fork do
+  slot pickUp -> Reply<Bool> do
+    if @taken?
+      new.waiting = @waiting.push(sender)
+      return Deferred
+    end
+    new.taken? = true
+    Answer(true)
+  end
+
+  foul async slot putDown do
+    match @waiting do
+      []              => new.taken? = false
+      [waiter | rest] => do
+        waiter.reply(true)
+        new.waiting = rest
+      end
+    end
+  end
+end
+
+foul pause -> Void = Task.sleep(Random.integer(10..100).millisecond)
+
+foul dine(name: String, first: Server<Fork>, second: Server<Fork>, meal: Integer) -> Void do
+  return IO.printLine("${name} leaves the table") if meal > MEALS
+
+  IO.printLine("${name} is thinking")
+  pause
+  first.pickUp.try
+  second.pickUp.try
+  IO.printLine("${name} is eating meal ${meal}")
+  pause
+  IO.printLine("${name} puts the forks down")
+  second.putDown
+  first.putDown
+
+  dine(name, first, second, meal + 1)
+rescue
+  _ => IO.printError("${name} never got a fork")
+end
+
+main do
+  let names = ["Aristotle", "Kant", "Spinoza", "Marx", "Russell"]
+  let forks = names.map { |_| Process.spawn(Fork {}) }
+  let places = forks.zip([...forks.drop(1), ...forks.take(1)])
+
+  # Everyone picks up the fork on their left first except the last, who
+  # starts on the right, so the five can never each hold one fork and wait.
+  let diners = names.zip(places).mapIndexed do |(name, (left, right)), seat|
+    let last? = seat == names.count - 1
+    Task.start { last? then dine(name, right, left, 1) else dine(name, left, right, 1) }
+  end
+
+  Task.awaitAll(diners)
+end
