@@ -1,0 +1,35 @@
+# A `match` on a union may take a member that is a sum type by its
+# constructors, each in an arm of its own.
+using JSON
+
+type Light = Red | Green
+type Signal = Integer | Light | Integer?
+
+let code(signal: Signal) -> Integer do
+  match signal do
+    number: Integer => number
+    Red => -1
+    Green => -2
+    Just(number) => number * 10
+    None => -3
+  end
+end
+
+let kind(value: JSON.Value) -> String do
+  match value do
+    text: String => "text"
+    JSON.Null => "null"
+    other => "something else"
+  end
+end
+
+main do
+  IO.printLine(code(7))
+  IO.printLine(code(Red))
+  IO.printLine(code(Green))
+  IO.printLine(code(Just(4)))
+  IO.printLine(code(None))
+  IO.printLine(kind("a"))
+  IO.printLine(kind(JSON.Null))
+  IO.printLine(kind(1))
+end

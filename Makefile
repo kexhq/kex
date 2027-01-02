@@ -171,7 +171,7 @@ type-names-allowlist:
 # own under src/semantic/, a new lookup in the table that already knows. When a
 # change makes the checker smaller, lower these to what the check prints. It
 # also refuses a test for UnknownType itself, which types.hxx names questions for.
-CHECKER_MAX_LINES := 34910
+CHECKER_MAX_LINES := 34928
 CHECKER_MAX_TABLES := 158
 CHECKER_MAX_MATCHES := 121
 

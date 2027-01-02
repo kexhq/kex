@@ -4455,31 +4455,23 @@ auto TypeChecker::owedArms(const ast::MatchExpr& node, const TypePtr& subject)
         return {};
     }
     std::vector<bool> taken(members.size(), false);
-    for (const auto& clause : node.clauses) {
-        if (clause.guard && *clause.guard) {
+    for (const auto* pattern : exhaustiveness::unguardedPatterns(node)) {
+        if (comparesConstant(*pattern)) {
             continue;
         }
-        for (const auto& pattern : clause.patterns) {
-            if (!pattern) {
-                continue;
+        std::string constructor;
+        if (const auto* written = std::get_if<ast::ConstructorPattern>(&pattern->kind)) {
+            constructor = written->name;
+        }
+        if (!constructor.empty()) {
+            for (std::size_t i = 0; i < members.size(); ++i) {
+                taken[i] = taken[i] || members[i] == constructor;
             }
-            if (comparesConstant(*pattern)) {
-                continue;
-            }
-            std::string constructor;
-            if (const auto* written = std::get_if<ast::ConstructorPattern>(&pattern->kind)) {
-                constructor = written->name;
-            }
-            if (!constructor.empty()) {
-                for (std::size_t i = 0; i < members.size(); ++i) {
-                    taken[i] = taken[i] || members[i] == constructor;
-                }
-                continue;
-            }
-            if (const auto takes = unionMembersTaken(*pattern, members, subject)) {
-                for (std::size_t i = 0; i < members.size(); ++i) {
-                    taken[i] = taken[i] || (*takes)[i];
-                }
+            continue;
+        }
+        if (const auto takes = unionMembersTaken(*pattern, members, subject)) {
+            for (std::size_t i = 0; i < members.size(); ++i) {
+                taken[i] = taken[i] || (*takes)[i];
             }
         }
     }
@@ -4620,40 +4612,51 @@ auto TypeChecker::checkUnionCoverage(
         return false;
     }
     std::vector<bool> covered(members.size(), false);
-    for (const auto& clause : node.clauses) {
-        if (clause.guard && *clause.guard) {
+    std::vector<std::string> constructors;
+    for (const auto* pattern : exhaustiveness::unguardedPatterns(node)) {
+        if (comparesConstant(*pattern)) {
             continue;
         }
-        for (const auto& pattern : clause.patterns) {
-            if (!pattern) {
-                continue;
-            }
-            const auto& kind = pattern->kind;
-            if (std::holds_alternative<ast::WildcardPattern>(kind) ||
-                std::holds_alternative<ast::VarPattern>(kind)) {
-                return false;
-            }
-            const auto taken = unionMembersTaken(*pattern, members, subject);
-            if (!taken) {
-                return false;
-            }
-            for (std::size_t i = 0; i < members.size(); ++i) {
-                covered[i] = covered[i] || (*taken)[i];
-            }
+        const auto& kind = pattern->kind;
+        if (const auto* written = std::get_if<ast::ConstructorPattern>(&kind)) {
+            constructors.push_back(written->name);
+            continue;
+        }
+        if (std::holds_alternative<ast::WildcardPattern>(kind) ||
+            std::holds_alternative<ast::VarPattern>(kind)) {
+            return false;
+        }
+        const auto taken = unionMembersTaken(*pattern, members, subject);
+        if (!taken) {
+            return false;
+        }
+        for (std::size_t i = 0; i < members.size(); ++i) {
+            covered[i] = covered[i] || (*taken)[i];
         }
     }
-    std::string missing;
+    // A member that is a sum type is taken by its constructors together. What
+    // their arguments leave out is not asked here.
+    const auto shape = expandTypeAliases(resolve(subject));
+    std::vector<std::string> missing;
     for (std::size_t i = 0; i < members.size(); ++i) {
-        if (!covered[i]) {
-            missing += (missing.empty() ? "" : ", ") + members[i];
+        const auto adt = adtNameOfType(resolve(std::get<UnionType>(shape->kind).members[i]));
+        std::set<const Constructor*> taken;
+        for (const auto& name : constructors) {
+            const auto* resolved = resolveConstructor(name).constructor;
+            taken.insert(resolved && resolved->adt == adt ? resolved : constructorOf(adt, name));
+        }
+        taken.erase(nullptr);
+        if (!covered[i] && (taken.empty() || taken.size() < m_adtVariants.at(adt).size())) {
+            missing.push_back(members[i]);
         }
     }
     if (!missing.empty()) {
         error(
             diag::Code::NonExhaustiveMatchOn, loc,
-            {{"type", typeToString(subject)}, {"cases", missing}});
+            {{"type", typeToString(subject)}, {"cases", joinedCases(missing)}});
     }
-    return true;
+    // Arms that take parts of a constructor are the matrix's to weigh.
+    return !missing.empty() || constructors.empty();
 }
 
 // A match on a single type whose unguarded arms are all type patterns, none
@@ -4676,21 +4679,16 @@ auto TypeChecker::checkTypePatternCoverage(
         return false;
     }
     bool anyArm = false;
-    for (const auto& clause : node.clauses) {
-        if (clause.guard && *clause.guard) {
-            continue;
+    for (const auto* pattern : exhaustiveness::unguardedPatterns(node)) {
+        const auto* typed = std::get_if<ast::TypePattern>(&pattern->kind);
+        if (!typed || !typed->type) {
+            return false;
         }
-        for (const auto& pattern : clause.patterns) {
-            const auto* typed = pattern ? std::get_if<ast::TypePattern>(&pattern->kind) : nullptr;
-            if (!typed || !typed->type) {
-                return false;
-            }
-            std::unordered_map<std::string, TypePtr> noGenerics;
-            if (argMatchesParam(shape, resolve(resolveTypeExpr(*typed->type, noGenerics)))) {
-                return false;
-            }
-            anyArm = true;
+        std::unordered_map<std::string, TypePtr> noGenerics;
+        if (argMatchesParam(shape, resolve(resolveTypeExpr(*typed->type, noGenerics)))) {
+            return false;
         }
+        anyArm = true;
     }
     if (!anyArm) {
         return false;
@@ -4730,11 +4728,7 @@ auto TypeChecker::checkPatternMatrix(
     if (missing.empty()) {
         return;
     }
-    std::string list;
-    for (const auto& row : missing) {
-        list += (list.empty() ? "" : ", ") + row;
-    }
-    error(diag::Code::NonExhaustiveMatch, loc, {{"cases", list}});
+    error(diag::Code::NonExhaustiveMatch, loc, {{"cases", joinedCases(missing)}});
 }
 
 auto TypeChecker::uncoveredCases(

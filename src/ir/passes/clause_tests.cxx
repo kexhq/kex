@@ -1,4 +1,5 @@
 #include "clause_tests.hxx"
+#include "../primitives.hxx"
 #include "../walk.hxx"
 
 #include <algorithm>
@@ -53,7 +54,7 @@ auto takesAnything(const MatchClause& clause) -> bool {
 // test for an open record type looks its fields up there.
 auto callsRuntime(const ExprPtr& e) -> bool {
     const auto* call = std::get_if<Call>(&e->node);
-    return (call && call->module != "erlang") || anyChild(*e, callsRuntime);
+    return (call && !primitives::isBuiltIn(call->module)) || anyChild(*e, callsRuntime);
 }
 
 auto expand(FunDef& function) -> void {
@@ -88,7 +89,8 @@ auto expand(FunDef& function) -> void {
         }
         std::vector<ExprPtr> reason;
         reason.push_back(exprOf(Lit{LitKind::Atom, "function_clause"}));
-        none.body = exprOf(Call{"erlang", "error", 1, std::move(reason), false});
+        none.body =
+            exprOf(Call{primitives::kModule, primitives::kFail, 1, std::move(reason), false});
         choice.clauses.push_back(std::move(none));
     }
     whole.body = exprOf(std::move(choice));

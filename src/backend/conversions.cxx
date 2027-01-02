@@ -43,7 +43,7 @@ auto joined(const ResultType& a, const ResultType& b) -> ResultType {
 // The intrinsics that only fail.
 auto fails(const ir::Call& call) -> bool {
     return call.module == kIntrinsic &&
-           (call.name == "fun.patternMismatch" || call.name == "value.error");
+           (call.name == "fun.patternMismatch" || call.name == "value.fail");
 }
 
 struct Signature {

@@ -1,5 +1,7 @@
 // Body lowering functions of Lowering, out of line (see lowering.hxx).
 #include "lowering.hxx"
+#include "runtime_modules.hxx"
+#include "primitives.hxx"
 
 #include "../ast/walk.hxx"
 
@@ -296,7 +298,9 @@ auto Lowering::lowerWithAround(const ast::WithExpr& e, const std::function<ExprP
     subst = before;
     currentContextVar = savedContext;
     return wrapLets(
-        binds, makeLet(extended, callE("maps", "put", 3, std::move(putArgs)), std::move(inner)));
+        binds, makeLet(
+                   extended, callE(primitives::kMapModule, primitives::kPut, 3, std::move(putArgs)),
+                   std::move(inner)));
 }
 
 // A `trying`, its body and its rescue arms lowered as given. The arms see the
@@ -427,7 +431,7 @@ auto Lowering::lowerThreadedStatement(
         blocksArg->node = MakeList{std::move(blockFns), std::nullopt};
     }
     auto call = callE(
-        "kex_intrinsic_fun", blocks.size() == 1 ? "threadState" : "threadStates", 3,
+        runtime::kFunctions, blocks.size() == 1 ? "threadState" : "threadStates", 3,
         three(std::move(blocksArg), std::move(initial), std::move(statementFn)));
 
     return wrapLets(binds, bindPaired(std::move(call), vars, rest));
@@ -641,7 +645,7 @@ auto Lowering::lowerBodyFrom(const std::vector<ast::ExprPtr>& body, size_t i) ->
                 auto err = std::make_unique<Expr>();
                 const auto loc = faultPrefix();
                 err->node = Call{
-                    "erlang", "error", 1,
+                    primitives::kModule, primitives::kFail, 1,
                     one(lit(
                         LitKind::String,
                         loc + "runtime error: cannot use '!' on immutable binding: " + id->name)),

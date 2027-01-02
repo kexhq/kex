@@ -1,4 +1,5 @@
 #include "fuse.hxx"
+#include "../runtime_modules.hxx"
 
 #include "../clone.hxx"
 #include "../walk.hxx"
@@ -564,7 +565,7 @@ private:
 // `e` as a call of the runtime's `name` on a Binary.
 auto binaryCall(Expr& e, std::string_view name, std::size_t arity) -> Call* {
     auto* call = std::get_if<Call>(&e.node);
-    return call && call->module == "kex_intrinsic_binary" && call->name == name &&
+    return call && call->module == runtime::kBinary && call->name == name &&
                    call->args.size() == arity
                ? call
                : nullptr;

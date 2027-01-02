@@ -1,0 +1,12 @@
+spec/error_match_union_constructor_arm.kex:7:3: [KEXET-0107]: Error, non-exhaustive match on String | Integer | Empty | {String: Integer}: missing case(s) {String: Integer}
+  |
+7 |   match value do
+  |   ^^^^^^^^^^^^^^
+spec/error_match_union_constructor_arm.kex:19:3: [KEXET-0107]: Error, non-exhaustive match on Light: missing case(s) Green
+   |
+15 | type Light = Red | Green
+   | ------------------------ `Light` is declared here
+  ...
+19 |   match signal do
+   |   ^^^^^^^^^^^^^^^
+Aborted: 2 type errors. Fix them before running, or skip the check with --no-check.

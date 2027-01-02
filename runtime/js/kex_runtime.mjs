@@ -209,9 +209,9 @@ export function noClause() {
   return fail("no matching clause");
 }
 
-// intrinsic value.error/1
+// intrinsic value.fail/1
 /** @param {Value} message @returns {never} */
-export function value_error(message) {
+export function value_fail(message) {
   return fail(show(message));
 }
 
@@ -1200,9 +1200,9 @@ export function list_fillRest(last, rest) {
 // intrinsic list.filledRest/1
 export const list_filledRest = (first) => first.tail;
 
-// intrinsic lists.reverse/2
+// intrinsic lists.reverseOnto/2
 /** The elements of `list` from the last to the first, and then those of `tail`. */
-export function lists_reverse(list, tail) {
+export function lists_reverseOnto(list, tail) {
   let reversed = tail;
   for (let rest = list; isCons(rest); rest = rest.tail) reversed = new Cons(rest.head, reversed);
   return reversed;
@@ -1392,8 +1392,8 @@ export const list_sortKeyed = (pairs) => listOf(elementsOf(pairs).sort((a, b) =>
 // intrinsic tuple.items/1
 export const tuple_items = (value) => (Array.isArray(value) ? listOf(value) : isList(value) ? value : nil);
 
-// intrinsic value.tuple_to_list/1
-export const value_tuple_to_list = tuple_items;
+// intrinsic value.elements/1
+export const value_elements = tuple_items;
 
 // intrinsic list.uniq/1
 export function list_uniq(list) {
@@ -1611,17 +1611,17 @@ export const map_merge = (map, other) =>
 
 // What the compiler reads and writes maps with itself, the key first.
 
-// intrinsic maps.from_list/1
-export const maps_from_list = map_fromEntries;
+// intrinsic maps.from/1
+export const maps_from = map_fromEntries;
 
-// intrinsic maps.is_key/2
-export const maps_is_key = (key, map) => map_has_(map, key);
+// intrinsic maps.has/2
+export const maps_has = (key, map) => map_has_(map, key);
 
 // intrinsic maps.get/2
-export const maps_get_2 = (key, map) => find(map, key)?.value ?? fail("a key that a map does not have");
+export const maps_get = (key, map) => find(map, key)?.value ?? fail("a key that a map does not have");
 
-// intrinsic maps.get/3
-export const maps_get_3 = (key, map, otherwise) => map_getWithDefault(map, key, otherwise);
+// intrinsic maps.getOr/3
+export const maps_getOr = (key, map, otherwise) => map_getWithDefault(map, key, otherwise);
 
 // intrinsic maps.put/3
 export const maps_put = (key, value, map) => map_put(map, key, value);
@@ -4387,9 +4387,9 @@ function serverOf(server) {
 /** A handle on the server that is registered by a name whenever it is used. */
 export const process_serverOf = (type, name) => new Tagged("Server", [[type, name], 5000]);
 
-// intrinsic value.get/1
+// intrinsic value.kept/1
 /** What a slot asks for: whose call it is at. */
-export const value_get = (_name) => running.server?.sender ?? atom("None");
+export const value_kept = (_name) => running.server?.sender ?? atom("None");
 
 // intrinsic process.serve/4
 // waits process.serve/4
