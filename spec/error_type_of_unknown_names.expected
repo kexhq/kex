@@ -1,0 +1,9 @@
+spec/error_type_of_unknown_names.kex:4:24: [KEXET-0145]: Error, unknown type `Firstt`
+  |
+4 |   IO.printLine(Type.of(Firstt))
+  |                        ^^^^^^
+spec/error_type_of_unknown_names.kex:5:24: [KEXET-0145]: Error, unknown type `Secondd`
+  |
+5 |   IO.printLine(Type.of(Secondd))
+  |                        ^^^^^^^
+Aborted: 2 type errors. Fix them before running, or skip the check with --no-check.
