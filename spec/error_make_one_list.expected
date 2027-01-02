@@ -1,0 +1,18 @@
+spec/error_make_one_list.kex:17:22: [KEXET-0491]: Error, `price` expects argument 1 to be Costed, but got [String]
+
+price : Costed -> Integer
+   |
+13 | let price(x: Costed) -> Integer = x.cost
+   |              ------ expected because of this parameter
+  ...
+17 |   IO.printLine(price(["no"]))
+   |                      ^^^^^^ this has type [String]
+spec/error_make_one_list.kex:18:22: [KEXET-0491]: Error, `price` expects argument 1 to be Costed, but got Integer?
+
+price : Costed -> Integer
+   |
+13 | let price(x: Costed) -> Integer = x.cost
+   |              ------ expected because of this parameter
+  ...
+18 |   IO.printLine(price(Just(1)))
+   |                      ^^^^^^^ this has type Integer?

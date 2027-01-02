@@ -1,0 +1,26 @@
+# A trait implemented for `[X]`, `{K: V}` or `X?` is implemented for List, Map and Optional.
+trait Sized do
+  sizeOf :> Integer
+end
+make [X], implement: Sized do
+  let sizeOf -> Integer = this.count
+end
+make {K: V}, implement: Sized do
+  let sizeOf -> Integer = this.count * 10
+end
+make X?, implement: Sized do
+  let sizeOf -> Integer = this.set? then 1 else 0
+end
+make Integer, implement: Sized do
+  let sizeOf -> Integer = 9
+end
+let twice(value: Sized) -> Integer = value.sizeOf * 2
+main do
+  IO.printLine([1, 2].sizeOf)
+  IO.printLine({ "a": 1 }.sizeOf)
+  IO.printLine(4.sizeOf)
+  IO.printLine(twice([1, 2]))
+  IO.printLine(twice({ "a": 1 }))
+  IO.printLine(twice(Just("pear")))
+  IO.printLine(twice(4))
+end

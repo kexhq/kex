@@ -1,0 +1,19 @@
+# kex: check-only
+# `make [Integer], implement: Costed` is for a list of Integers, as `make Range<Integer>` is for
+# one Range, and not for every list.
+trait Costed do
+  cost :> Integer
+end
+make [Integer], implement: Costed do
+  let cost -> Integer = 8
+end
+make Optional<String>, implement: Costed do
+  let cost -> Integer = 7
+end
+let price(x: Costed) -> Integer = x.cost
+main do
+  IO.printLine(price([1]))
+  IO.printLine(price(Just("yes")))
+  IO.printLine(price(["no"]))
+  IO.printLine(price(Just(1)))
+end
