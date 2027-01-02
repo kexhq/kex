@@ -1260,6 +1260,22 @@ struct Emitter {
         return out + "}#";
     }
 
+    // `[byte | rest]` taking a Binary's storage apart, as Erlang's
+    // <<Byte, Rest/binary>>, and `[]` as its <<>>.
+    auto emitBytesPattern(const Pattern& p) -> std::string {
+        std::string out = "#{";
+        for (const auto& byte : p.args) {
+            out += "#<" + emitPattern(*byte) + ">(8,1,'integer',['unsigned'|['big']]),";
+        }
+        if (p.rest) {
+            return out + "#<" + emitPattern(*p.rest) + ">('all',8,'binary',['unsigned'|['big']])}#";
+        }
+        if (!p.args.empty()) {
+            out.pop_back();
+        }
+        return out + "}#";
+    }
+
     auto emitPattern(const Pattern& p) -> std::string {
         if (kex::stack::nearEnd()) {
             throw LowerError(diag::Code::NestedTooDeepToCompile);
@@ -1310,6 +1326,9 @@ struct Emitter {
             case PatKind::List: {
                 if (p.ofString) {
                     return emitStringPattern(p);
+                }
+                if (p.ofBytes) {
+                    return emitBytesPattern(p);
                 }
                 if (p.args.empty() && !p.rest) {
                     return "[]";

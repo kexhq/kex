@@ -3,6 +3,9 @@ Binary
   ✓ uses strict canonical hex and base64
   ✓ converts explicitly between binary and text
   ✓ hashes binary to the same hex digest as a string
+  ✓ reads an unsigned integer
+  ✓ slices within its bounds
+  ✓ walks its bytes
   ✓ keeps large payloads in binary storage
 
-5 passed, 0 failed
+8 passed, 0 failed

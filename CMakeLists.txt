@@ -255,6 +255,7 @@ add_library(kex_lib
     src/ir/passes/call_rewrites.cxx
     src/ir/passes/specialize.cxx
     src/ir/passes/fuse.cxx
+    src/ir/passes/unpack_state.cxx
     src/ir/passes/bool_conditions.cxx
     src/ir/passes/tail_returns.cxx
     src/ir/clone.cxx

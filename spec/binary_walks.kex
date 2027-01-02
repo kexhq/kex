@@ -1,0 +1,100 @@
+# A walk of a binary's bytes with its block in place, and a loop whose state is
+# a tuple. Compiled for the BEAM the first matches the binary's storage and the
+# second carries the tuple's elements (fuse-bytes, unpack-state); the
+# interpreter makes the lists and the tuples. Both must answer the same.
+
+let adler(data: Binary) -> Integer do
+  let (a, b) = data.bytes.reduce((1, 0)) do |(a, b), byte|
+    let low = (a + byte) % 65521
+    (low, (b + low) % 65521)
+  end
+  b * 65536 + a
+end
+
+# Several ways to the next state, one of them the state as it is.
+let longestRun(data: Binary) -> (Integer, Integer) do
+  data.bytes.reduce((0, 0)) do |(run, longest), byte|
+    if byte == 0
+      (0, longest)
+    elif run + 1 > longest
+      (run + 1, run + 1)
+    else
+      (run + 1, longest)
+    end
+  end
+end
+
+# The state is read whole, too.
+let history(items: [Integer]) -> [(Integer, Integer)] do
+  let (_, all) = items.reduce(((0, 0), [(0, 0)])) do |(last, all), item|
+    let (count, sum) = last
+    let newer = (count + 1, sum + item)
+    (newer, [newer | all])
+  end
+  all
+end
+
+# A tuple in a tuple.
+let nested(items: [Integer]) -> ((Integer, Integer), Integer) do
+  items.reduce(((0, 1), 0)) { |((a, b), n), item| ((b, a + b), n + item) }
+end
+
+let add(sum: Integer, byte: Byte) -> Integer = sum + byte
+
+# The integer some bytes write, which is one call on the BEAM, ...
+let bigEndian(data: Binary) -> Integer = data.bytes.reduce(0) { |n, byte| n * 256 + byte }
+
+let turned(data: Binary) -> Integer do
+  data.bytes.reduce(0) do |n, byte|
+    let shifted = 256 * n
+    byte + shifted
+  end
+end
+
+# ... and folds that are close to it and are not it.
+let fromOne(data: Binary) -> Integer = data.bytes.reduce(1) { |n, byte| n * 256 + byte }
+
+let otherBase(data: Binary) -> Integer = data.bytes.reduce(0) { |n, byte| n * 255 + byte }
+
+let swapped(data: Binary) -> Integer = data.bytes.reduce(0) { |n, byte| byte * 256 + n }
+
+let twice(data: Binary) -> Integer = data.bytes.reduce(0) { |n, byte| n * 256 + n }
+
+let stopsAtZero(data: Binary) -> Integer do
+  data.bytes.reduce(0) do |n, byte|
+    let share = 100 / byte
+    n * 256 + byte
+  end
+end
+
+main do
+  let data = Binary.fromBytes([3, 1, 4, 0, 1, 5, 9, 2, 6, 0, 5])
+  IO.printLine(adler(data))
+  IO.printLine(adler(Binary.empty))
+  IO.printLine(longestRun(data))
+  IO.printLine(longestRun(Binary.empty))
+  IO.printLine(history([1, 2, 3]))
+  IO.printLine(nested([5, 6, 7]))
+
+  # A chain is one walk, with a list only where it answers one.
+  let k = 2
+  IO.printLine(data.bytes.map { |byte| byte * k }.filter { |n| n > 5 })
+  IO.printLine(data.bytes.filter { |byte| byte > 2 }.map { |byte| byte + k }.reduce(0) { |sum, n| sum + n })
+  IO.printLine(data.reduce(0) { |sum, byte| sum + byte * k })
+  # Effects stay in order, and a variable outside is assigned.
+  data.take(3).bytes.each { |byte| IO.printLine("byte ${byte}") }
+  var total = 0
+  data.each { |byte| total += byte }
+  IO.printLine(total)
+  # The bytes read twice, and a function that is not written in place.
+  let bytes = data.bytes
+  IO.printLine(bytes.reduce(0) { |sum, byte| sum + byte } + bytes.count)
+  IO.printLine(data.bytes.reduce(0, ~add))
+  # Every byte is a byte, and not text.
+  IO.printLine(Binary.fromBytes([0, 127, 128, 255]).bytes.map { |byte| byte + 1 })
+  IO.printLine(Binary.fromHex("ffffffff").try.integerAt(0, 4))
+  let word = Binary.fromBytes([1, 2, 3])
+  IO.printLine([bigEndian(word), turned(word), bigEndian(Binary.empty)])
+  IO.printLine([fromOne(word), otherBase(word), swapped(word), twice(word), stopsAtZero(word)])
+  IO.printLine([bigEndian(word.slice(1, 2)), bigEndian(word.slice(5, 2))])
+end

@@ -3,7 +3,7 @@
 // ir::Module is the unit, as a Function is in LLVM. Every rewrite
 // of a lowered module is a pass here, registered by name, and every module is
 // emitted through the same pipeline:
-// `simplify,specialize-blocks,fuse-lists,bool-conditions,tail-returns,guards,upgrade-points,verify` unless
+// `simplify,specialize-blocks,fuse-lists,fuse-bytes,unpack-state,bool-conditions,tail-returns,guards,upgrade-points,verify` unless
 // `kex --passes='...module(...)'` says otherwise.
 #include "ir.hxx"
 #include "../pass/pass_registry.hxx"
@@ -51,6 +51,24 @@ struct FuseListsPass : pass::PassInfoMixin<FuseListsPass> {
     static constexpr std::string_view kName = "fuse-lists";
     static constexpr std::string_view kDescription =
         "walk a list once where one pure copy's list is only another's input";
+    auto run(Module& module, ModuleAnalysisManager& analyses) -> pass::PreservedAnalyses;
+};
+
+// A walk of the list of a Binary's bytes, made a walk of the Binary
+// (passes/fuse.hxx).
+struct FuseBytesPass : pass::PassInfoMixin<FuseBytesPass> {
+    static constexpr std::string_view kName = "fuse-bytes";
+    static constexpr std::string_view kDescription =
+        "walk a Binary in place of the list of its bytes";
+    auto run(Module& module, ModuleAnalysisManager& analyses) -> pass::PreservedAnalyses;
+};
+
+// A tuple a loop makes for its next round, carried as its elements
+// (passes/unpack_state.hxx).
+struct UnpackStatePass : pass::PassInfoMixin<UnpackStatePass> {
+    static constexpr std::string_view kName = "unpack-state";
+    static constexpr std::string_view kDescription =
+        "pass the elements of a loop's tuple in place of the tuple";
     auto run(Module& module, ModuleAnalysisManager& analyses) -> pass::PreservedAnalyses;
 };
 
@@ -129,8 +147,8 @@ auto modulePassRegistry() -> const pass::PassRegistry<Module>&;
 // comes first, so that no other pass meets such a test.
 inline constexpr std::string_view kSimplifyPipeline = "clause-tests,simplify";
 inline constexpr std::string_view kEmitPipeline =
-    "specialize-blocks,simplify,fuse-lists,bool-conditions,tail-returns,guards,upgrade-"
-    "points,hoist-arith-checks,"
+    "specialize-blocks,simplify,fuse-lists,fuse-bytes,unpack-state,bool-conditions,tail-returns,"
+    "guards,upgrade-points,hoist-arith-checks,"
     "verify";
 // The second part for a backend other than BEAM (src/backend/).
 inline constexpr std::string_view kNeutralPipeline =

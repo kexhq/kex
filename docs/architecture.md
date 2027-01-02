@@ -49,7 +49,7 @@ The build (`src/driver/build_ir.hxx`, `build_passes.cxx`):
 spec-base,load-dependencies,run-cache,
 unit(unit-cache,assemble,check,lower,registry-forwards,companion-forwards,
      receiver-forwards,link-inlinable,module(clause-tests,simplify),record-inlinable,
-     module(specialize-blocks,simplify,fuse-lists,bool-conditions,tail-returns,guards,upgrade-points,hoist-arith-checks,verify),
+     module(specialize-blocks,simplify,fuse-lists,fuse-bytes,unpack-state,bool-conditions,tail-returns,guards,upgrade-points,hoist-arith-checks,verify),
      emit-core,
      describe,store-unit,return-items),
 merge-dependencies
@@ -138,8 +138,8 @@ its own.
 
 - **BEAM** (`src/ir/`):
   - Lowering translates the AST into the IR by reading the HIR's decisions.
-  - The module passes (`specialize-blocks`, `fuse-lists`, `tail-returns`,
-    `guards`, `upgrade-points`, `hoist-arith-checks`, `verify`) rewrite each
+  - The module passes (`specialize-blocks`, `fuse-lists`, `fuse-bytes`,
+    `unpack-state`, `tail-returns`, `guards`, `upgrade-points`, `hoist-arith-checks`, `verify`) rewrite each
     lowered module
     (`src/ir/module_passes.hxx`).
   - `emit_core` writes Core Erlang, and `erlc` compiles it.
@@ -175,6 +175,13 @@ its own.
   keeps the chain's order: every block of a stage before any of the next.
   Purity is the analysis's (`Analyzer::recordPureBlocks`); a pass recognises
   a copy by its shape, never by its name.
+- A walk of `data.bytes`, a Binary's, makes no list of them (`fuse-bytes`):
+  its copy matches the Binary's storage, as `<<Byte, Rest/binary>>` does in
+  Erlang. Its blocks may have effects.
+- A loop whose state is a tuple (`reduce((1, 0)) { |(a, b), x| … }`) passes
+  the tuple's elements from round to round and makes the tuple once, at its
+  end (`unpack-state`). Both passes are BEAM's alone: the other backends run
+  `kNeutralPipeline`.
 
 ## Decisions
 

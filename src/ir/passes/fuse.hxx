@@ -27,4 +27,21 @@ namespace kex::ir {
 
 auto fuseLists(Module& mod) -> void;
 
+// `data.bytes.reduce(0) { |sum, byte| sum + byte }` built a list of a Binary's
+// bytes only to walk it. Where a walk is all that reads that list, this pass
+// makes a copy of the walk that matches the Binary's storage instead, byte by
+// byte, and calls that with the Binary. It runs after fuseLists, so a chain
+// over the bytes is one walk by then. For BEAM alone: the other backends have
+// no such pattern.
+//
+// The walk's blocks need not be pure: taking the bytes has no effect, so
+// nothing they do is done in another order.
+//
+// A walk that only works out the integer the bytes write, from 0 as
+// `number * 256 + byte`, is one call of the runtime.
+//
+// A `take` of what only it reads of a `drop`, which is `Binary.slice`, makes
+// one Binary here instead of two.
+auto fuseBytes(Module& mod) -> void;
+
 } // namespace kex::ir

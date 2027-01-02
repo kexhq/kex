@@ -90,7 +90,9 @@ make Binary, implement: Showable, Inspectable do
   # Returns the bytes as a list.
   #
   # This copies every byte into a new list. +length+, +at+, +take+ and
-  # +drop+ work on the binary directly.
+  # +drop+ work on the binary directly. So do +reduce+, +each+, +map+ and
+  # +filter+ called on the bytes with a block written in place, compiled for
+  # BEAM: no list is made.
   #
   # @return [[Byte]] every byte, in order
   #
@@ -220,10 +222,58 @@ make Binary, implement: Showable, Inspectable do
   # @example Skipping a 4-byte length header
   #   payload.slice(4, payload.length - 4)
   let slice(start: Integer, length: Integer) -> Binary do
-    let from = start < 0 then this.length + start else start
+    let from = start < 0 then Kex.Intrinsic.Binary.length(this) + start else start
     return Binary.empty if from < 0 || length < 0
-    return this.drop(from).take(length)
+    # The intrinsics, not +drop+ and +take+, which are many types' functions:
+    # compiled for BEAM, the two are one call.
+    return Kex.Intrinsic.Binary.take(Kex.Intrinsic.Binary.drop(this, from), length)
   end
+
+  # Returns the +width+ bytes starting at +start+ as one unsigned integer, the
+  # first byte the most significant (big-endian, as in network protocols).
+  #
+  # It is +None+ unless all of those bytes are in the binary: a number cut
+  # short is another number. A negative start counts back from the end.
+  #
+  # @param start [Integer] the offset of the first byte
+  # @param width [Integer] how many bytes the integer takes
+  # @return [Integer?] the integer, or +None+ when a byte of it is missing
+  #
+  # @example
+  #   let data = Binary.fromBytes([1, 0, 255])
+  #   data.integerAt(0, 2)    # => Just(256)
+  #   data.integerAt(-1, 1)   # => Just(255)
+  #   data.integerAt(2, 2)    # => None
+  #
+  # @example Reading a message with a 4-byte length before it
+  #   let length = packet.integerAt(0, 4).or(0)
+  #   let message = packet.slice(4, length)
+  let integerAt(start: Integer, width: Integer) -> Integer? do
+    let from = start < 0 then this.length + start else start
+    return None if from < 0 || width < 0 || from + width > this.length
+    return Just(this.slice(from, width).bytes.reduce(0) { |number, byte| number * 256 + byte })
+  end
+
+  # Combines the bytes into one value, from the first to the last.
+  #
+  # @param acc [A] the value to start with
+  # @param f [A -> Byte -> A] combines the value so far with the next byte
+  # @return [A] the final value
+  #
+  # @example
+  #   Binary.fromBytes([1, 2, 3]).reduce(0) { |sum, byte| sum + byte }   # => 6
+  reduce :> A -> (A -> Byte -> A) -> A
+  let reduce(acc, f) = this.bytes.reduce(acc, f)
+
+  # Calls +f+ with each byte in order, for its side effects.
+  #
+  # @param f [Byte -> Void] called with each byte
+  # @return [Void]
+  #
+  # @example
+  #   Binary.fromBytes([1, 2]).each { |byte| IO.printLine(byte) }
+  each :> (Byte -> Void) -> Void
+  let each(f) = this.bytes.each(f)
 
   # Joins two binaries end to end.
   #

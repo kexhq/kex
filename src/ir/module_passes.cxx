@@ -9,6 +9,7 @@
 #include "passes/simplify.hxx"
 #include "passes/specialize.hxx"
 #include "passes/tail_returns.hxx"
+#include "passes/unpack_state.hxx"
 #include "passes/upgrade.hxx"
 #include "passes/verify.hxx"
 #include "../pass/options.hxx"
@@ -37,6 +38,16 @@ auto SpecializeBlocksPass::run(Module& module, ModuleAnalysisManager&) -> pass::
 
 auto FuseListsPass::run(Module& module, ModuleAnalysisManager&) -> pass::PreservedAnalyses {
     fuseLists(module);
+    return pass::PreservedAnalyses::none();
+}
+
+auto FuseBytesPass::run(Module& module, ModuleAnalysisManager&) -> pass::PreservedAnalyses {
+    fuseBytes(module);
+    return pass::PreservedAnalyses::none();
+}
+
+auto UnpackStatePass::run(Module& module, ModuleAnalysisManager&) -> pass::PreservedAnalyses {
+    unpackState(module);
     return pass::PreservedAnalyses::none();
 }
 
@@ -89,6 +100,8 @@ auto modulePassRegistry() -> const pass::PassRegistry<Module>& {
         passes.registerPass<SimplifyPass>();
         passes.registerPass<SpecializeBlocksPass>();
         passes.registerPass<FuseListsPass>();
+        passes.registerPass<FuseBytesPass>();
+        passes.registerPass<UnpackStatePass>();
         passes.registerPass<BoolConditionsPass>();
         passes.registerPass<TailReturnsPass>();
         passes.registerPass<GuardsPass>();
