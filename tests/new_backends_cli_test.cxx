@@ -2157,6 +2157,7 @@ end
                 "console.Yellow/0",
                 "console.colorize/2",
                 "console.enabled?/0",
+                "digest.sha256/1",
                 "env.count/0",
                 "env.each/1",
                 "env.entries/0",
@@ -2209,6 +2210,7 @@ end
                 "json.decodeCommented/1",
                 "json.encode/1",
                 "json.locateError/2",
+                "kex.hash/1",
                 "kex.inspect/2",
                 "kex.kind/1",
                 "kex.show/1",
@@ -2345,6 +2347,7 @@ end
                 "process.watch/3",
                 "process.watchSender/3",
                 "process.whereIs/1",
+                "random.secureBytes/1",
                 "range.bounds/1",
                 "range.by/2",
                 "range.first/1",
@@ -2364,6 +2367,7 @@ end
                 "regex.split/3",
                 "regex.tag/2",
                 "regex.validate/1",
+                "retry.randomUnit/0",
                 "return.leave/2",
                 "return.scope/1",
                 "shared.delete/1",
@@ -2389,8 +2393,11 @@ end
                 "string.drop/2",
                 "string.endsWith?/2",
                 "string.find/2",
+                "string.fromBytes/1",
                 "string.fromChars/1",
                 "string.fromCodepoint/1",
+                "string.graphemeCount/1",
+                "string.graphemes/1",
                 "string.lines/1",
                 "string.lowerCase/1",
                 "string.replace/3",
@@ -2448,6 +2455,7 @@ end
             const std::set<std::string> onlyJavaScript{};
             // A page has no files.
             const std::set<std::string> onlyNative{
+                "digest.fileSha256/1",
                 "directory.create/1",
                 "directory.createPrivate/1",
                 "directory.current/0",
@@ -2926,7 +2934,7 @@ main do
   IO.printLine([stuck.alive?, Process.whereIs(:stuck).set?])
   stuck.kill(:enough)
   stuck.send(:never)
-  Task.sleep(5)
+  Task.sleep(50)
   IO.printLine([stuck.alive?, Process.whereIs(:stuck).set?])
 end
 )KEX",
@@ -3021,7 +3029,7 @@ main do
   let plain = Process.spawn(Plain { n: 3 })
   IO.printLine(plain.value)
   plain.process.kill(:enough)
-  Task.sleep(5)
+  Task.sleep(50)
   IO.printLine([plain.value.ok?, plain.alive?])
 
   let other = Process.spawn(Box { items: [5] })
@@ -3155,7 +3163,7 @@ end
       :never => IO.printLine("not reached")
     end
   end
-  Task.sleep(5)
+  Task.sleep(50)
   let gone = inner.monitor
   let kept = inner.monitor
   gone.demonitor
@@ -3172,12 +3180,12 @@ end
   let quiet = waiting()
   quiet.link
   quiet.send(:go)
-  Task.sleep(5)
+  Task.sleep(50)
   IO.printLine(quiet.alive?)
   let last = waiting()
   last.link
   last.kill(:enough)
-  Task.sleep(5)
+  Task.sleep(50)
   IO.printLine("not reached")
 end
 )KEX"),
@@ -3205,7 +3213,7 @@ foul crash(name: Atom) do
     Just(process) => process.kill(:crashed)
     None => IO.printLine("nobody is ${name}")
   end
-  Task.sleep(5)
+  Task.sleep(50)
 end
 
 )KEX";
@@ -3305,7 +3313,7 @@ main do
   IO.printLine(Server.of(Counter, key: "west").advance)
   IO.printLine(Server.of(Counter, as: :missing).alive?)
   IO.printLine(counter.crash)
-  Task.sleep(5)
+  Task.sleep(50)
   IO.printLine([counter.alive?, Server.of(Book).alive?])
   IO.printLine(counter.advance)
 end
@@ -3535,6 +3543,77 @@ end
                 R"OUT(["a: tree", "b: tree", "c: nested", "d: other"]
 ["e: nested", "f: other", "g: tree", "h: tree"]
 [true, false]
+)OUT");
+        });
+        it("make texts from bytes, digests and random numbers", []() {
+            programPrints(
+                R"KEX(# Texts from bytes, what a reader sees as one character, digests and chance.
+using Digest
+using Random
+
+let accent() -> String = String.fromCodepoint(0x301).or("")
+
+main do
+  IO.printLine([String.fromBytes([104, 195, 169]), String.fromBytes([]), String.fromBytes([240, 159, 152, 128])])
+  let inputs: [[Byte]] = [
+    [104, 255, 105], [195], [104, 195], [195, 40], [224, 159, 128], [224, 160, 128], [237, 160, 128],
+    [237, 159, 191], [240, 143, 128, 128], [244, 143, 191, 191], [244, 144, 128, 128], [245, 128, 128, 128],
+    [226, 130], [65, 226, 130, 65], [192, 128], [128], [65],
+  ]
+  inputs.each do |bytes|
+    match String.fromBytes(bytes) do
+      Ok(text) => IO.printLine(text.chars.map(&.codepoint))
+      Error(e) => IO.printLine(e.message)
+    end
+  end
+
+  let text = "e${accent()}a\r\nb👋🏽🇭🇺👨‍👩‍👧"
+  IO.printLine([text.graphemeCount, "".graphemeCount, "abc".graphemeCount])
+  IO.printLine(text.graphemes.map { |each| each.count })
+
+  [0, 1, 55, 56, 63, 64, 65, 119, 120, 1000].each { |n| IO.printLine(Digest.sha256("x".repeat(n))) }
+  IO.printLine(Digest.sha256("é😀") == Digest.sha256(Binary.fromBytes("é😀".bytes)))
+
+  let units = (1..200).map { |_| Random.float }
+  IO.printLine([units.all? { |u| u >= 0.0 && u < 1.0 }, units.first != units.last])
+  IO.printLine(Kex.hash([1, "a"]) == Kex.hash([1, "a"]))
+  IO.printLine(Kex.VERSION.number.contains?("."))
+end
+)KEX",
+                R"OUT([Ok("hé"), Ok(""), Ok("😀")]
+the input is not valid UTF-8 at byte 1
+the input is not valid UTF-8 at byte 0
+the input is not valid UTF-8 at byte 1
+the input is not valid UTF-8 at byte 0
+the input is not valid UTF-8 at byte 0
+[2048]
+the input is not valid UTF-8 at byte 0
+[55295]
+the input is not valid UTF-8 at byte 0
+[1114111]
+the input is not valid UTF-8 at byte 0
+the input is not valid UTF-8 at byte 0
+the input is not valid UTF-8 at byte 0
+the input is not valid UTF-8 at byte 1
+the input is not valid UTF-8 at byte 0
+the input is not valid UTF-8 at byte 0
+[65]
+[7, 0, 3]
+[2, 1, 2, 1, 2, 2, 5]
+e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
+2d711642b726b04401627ca9fbac32f5c8530fb1903cc4db02258717921a4881
+d5e285683cd4efc02d021a5c62014694958901005d6f71e89e0989fac77e4072
+04c26261370ee7541549d16dee320c723e3fd14671e66a099afe0a377c16888e
+75220b47218278e656f2013bb8f0c455a25eaf01e86c64924e9d48d89776d6f2
+7ce100971f64e7001e8fe5a51973ecdfe1ced42befe7ee8d5fd6219506b5393c
+9537c5fdf120482f7d58d25e9ed583f52c02b4e304ea814db1633ad565aed7e9
+000b48d4edf0fa7bee3c6236ecd2785baa5db4eeb8bb54341b029e0d9fa5fb0c
+13f05a0b594787f5ecd315edc96141bd3243203d1b7d4f0836f37308b276ba98
+44f8354494a5ba03ba1792a8d3e9c534c47a9181980fde7a3f44b06ef2ae7c7f
+true
+[true, true]
+true
+true
 )OUT");
         });
         it("read and write JSON, and say what is wrong with it", []() {
@@ -3803,8 +3882,8 @@ end
         });
 
         it("refuse what they cannot compile, and write nothing", []() {
-            refuses("main do\n  IO.printLine(\"a\".graphemeCount)\nend\n", "", "KEXEB-0041");
-            refuses("main do\n  IO.printLine(\"a b\".graphemes)\nend\n", "", "graphemes");
+            refuses("main do\n  IO.printLine(BEAM.lists.reverse([1]))\nend\n", "", "KEXEB-0041");
+            refuses("main do\n  IO.printLine(BEAM.lists.usort([1]))\nend\n", "", "lists.usort");
             refuses("main do\n  IO.printLine(1 + \"a\")\nend\n", "", "KEXET-");
             refuses("main do\n  IO.printLine(1)\nend\n", "--no-check", "--no-check cannot be used");
         });

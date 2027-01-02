@@ -14,15 +14,12 @@ examples/wc.kex	refused: file.exists?/1
 examples/wc.spec.kex	refused: file.exists?/1
 spec/ast_located.kex	refused: ast.parse/1
 spec/ast_reference_text_all_types.kex	refused: ast.parseType/1
-spec/bare_defaulted_function_call.kex	refused: random.secureBytes/1
-spec/binary.spec.kex	refused: digest.sha256/1
 spec/binary_io.spec.kex	refused: directory.temporary/0
 spec/call_form_supports.kex	refused: module.describe/2
 spec/capability_io.kex	refused: filehandle.readChar/1
 spec/capability_mock_files.spec.kex	refused: file.exists?/1
 spec/capability_stdlib_fs.kex	refused: file.exists?/1
 spec/constructor_pattern_qualified.kex	refused: file.read/1
-spec/digest_sha256_binary_hex.kex	refused: digest.sha256/1
 spec/display_other_module_types.kex	refused: net.port/1
 spec/distinct_type_reflection.kex	differs
 spec/distinct_type_reflection_beam.kex	differs
@@ -36,7 +33,6 @@ spec/file_open_block.spec.kex	refused: file.open/2
 spec/filehandle_seek_reset.spec.kex	refused: file.open/2
 spec/filehandle_seek_reset_beam.spec.kex	refused: file.open/2
 spec/foul_capture_into_handler.kex	refused: nethttp.responseText/2
-spec/foul_kex_constants.kex	refused: kex.version/0
 spec/fs_directory_create.kex	refused: directory.create/1
 spec/fs_directory_within.kex	refused: directory.create/1
 spec/fs_error_reasons.kex	refused: directory.create/1
@@ -46,9 +42,6 @@ spec/fs_temporary_directory.spec.kex	refused: directory.directory?/1
 spec/inspect_literals.kex	refused: file.delete/1
 spec/io_ops.kex	refused: file.append/2
 spec/io_process_parity.spec.kex	refused: directory.current/0
-spec/kex_hash.kex	refused: kex.hash/1
-spec/kex_version.kex	refused: kex.version/0
-spec/kex_version_order.kex	refused: kex.version/0
 spec/make_defaults_foreign_receiver_beam.kex	refused: uri.parse/1
 spec/mock_file_handle_identity.spec.kex	refused: file.open/2
 spec/mock_gate.kex	refused: file.exists?/1
@@ -71,20 +64,15 @@ spec/opt_in_module_qualified_without_using.kex	refused: digest.fileSha256/1
 spec/process_run_timeout.kex	refused: process.run/3
 spec/process_stream_inherits.kex	refused: process.stream/2
 spec/process_streams.kex	refused: process.run/2
-spec/random_secure_bytes.kex	refused: random.secureBytes/1
 spec/readable_read_char.kex	refused: directory.current/0
 spec/readable_read_errors.kex	refused: directory.current/0
 spec/readable_writable_traits.spec.kex	refused: file.open/2
 spec/record_name_value_collision.kex	refused: nethttp.redactedHeaders/1
 spec/regex_global_matches.kex	differs
 spec/regex_match_limit.kex	differs
-spec/retry_constructor_scope.kex	refused: retry.randomUnit/0
 spec/serving_counter.kex	refused: filehandle.reset/1
 spec/shared_constructor_name_display.kex	refused: digest.fileSha256/1
 spec/short_name_after_using.kex	refused: file.read/1
-spec/string_bytes_tuple_items.kex	refused: string.fromBytes/1
-spec/string_codepoint_parity.kex	refused: string.graphemeCount/1
-spec/string_graphemes.kex	refused: string.graphemeCount/1
 spec/system_os.spec.kex	refused: system.bitWidth/0
 spec/testing_dsl.spec.kex	refused: file.read/1
 spec/timeout_duration_or_integer.kex	refused: process.run/3

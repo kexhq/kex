@@ -4,10 +4,7 @@ examples/net_values.kex	refused: nethttp.addHeader/3
 examples/socket_mocks.kex	refused: net.port/1
 spec/ast_located.kex	refused: ast.parse/1
 spec/ast_reference_text_all_types.kex	refused: ast.parseType/1
-spec/bare_defaulted_function_call.kex	refused: random.secureBytes/1
-spec/binary.spec.kex	refused: digest.sha256/1
 spec/call_form_supports.kex	refused: module.describe/2
-spec/digest_sha256_binary_hex.kex	refused: digest.sha256/1
 spec/display_other_module_types.kex	refused: net.port/1
 spec/distinct_type_reflection.kex	differs
 spec/distinct_type_reflection_beam.kex	differs
@@ -16,13 +13,9 @@ spec/evaluator_both_backends.kex	refused: evaluator.run/1
 spec/evaluator_embed.kex	refused: evaluator.run/2
 spec/evaluator_file_digest.kex	refused: evaluator.run/1
 spec/foul_capture_into_handler.kex	refused: nethttp.responseText/2
-spec/foul_kex_constants.kex	refused: kex.version/0
 spec/fs_directory_within.kex	refused: process.run/2
 spec/io_process_parity.spec.kex	refused: node.self/0
 spec/json_parsing_parity.kex	differs
-spec/kex_hash.kex	refused: kex.hash/1
-spec/kex_version.kex	refused: kex.version/0
-spec/kex_version_order.kex	refused: kex.version/0
 spec/make_defaults_foreign_receiver_beam.kex	refused: uri.parse/1
 spec/mock_net_substitution.kex	refused: net.port/1
 spec/module_info.kex	refused: module.describe/2
@@ -36,18 +29,12 @@ spec/net_socket_parts.kex	refused: net.port/1
 spec/net_using_constructor_module.kex	refused: net.port/1
 spec/net_websocket_beam.kex	refused: netwebsocket.connect/2
 spec/node_local.kex	refused: node.alive?/0
-spec/opt_in_module_qualified_without_using.kex	refused: digest.fileSha256/1
+spec/opt_in_module_qualified_without_using.kex	refused: node.alive?/0
 spec/process_run_timeout.kex	refused: process.run/3
 spec/process_stream_inherits.kex	refused: process.stream/2
 spec/process_streams.kex	refused: process.run/2
-spec/random_secure_bytes.kex	refused: random.secureBytes/1
 spec/record_name_value_collision.kex	refused: nethttp.redactedHeaders/1
-spec/retry_constructor_scope.kex	refused: retry.randomUnit/0
-spec/shared_constructor_name_display.kex	refused: digest.fileSha256/1
 spec/short_name_after_using.kex	refused: nethttp.redactedHeaders/1
-spec/string_bytes_tuple_items.kex	refused: string.fromBytes/1
-spec/string_codepoint_parity.kex	refused: string.graphemeCount/1
-spec/string_graphemes.kex	refused: string.graphemeCount/1
 spec/string_hungarian.kex	differs
 spec/string_unicode_case.kex	differs
 spec/string_utf8.kex	differs

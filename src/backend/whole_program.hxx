@@ -41,6 +41,8 @@ struct WholeProgram {
     int mainArity = 0;
     // Whether it may use `Mock.*`: a spec, or with `--allow-mocks`.
     bool allowsMocks = false;
+    // Whether it asks for what a reader sees as one character (`graphemes`).
+    bool splitsGraphemes = false;
     // Of the values the functions make, by tag and number of fields.
     std::map<std::pair<std::string, int>, ProgramShape> shapes;
     // The function that gives the runtime the types there are, or empty where
