@@ -6232,7 +6232,8 @@ auto Evaluator::evalBinaryOp(
             if (rf && rf->value == 0.0) {
                 throw RuntimeError("division by zero", loc);
             }
-            if (li && ri) {
+            // The smallest 64-bit number by -1 does not fit, and the processor traps.
+            if (li && ri && ri->value != -1) {
                 return Value::integer(li->value / ri->value);
             }
             if (leftInt && rightInt) {
@@ -6255,7 +6256,8 @@ auto Evaluator::evalBinaryOp(
                 if (ri->value == 0) {
                     throw RuntimeError("modulo by zero", loc);
                 }
-                return Value::integer(li->value % ri->value);
+                // As for `/`: the processor traps on the smallest 64-bit number.
+                return Value::integer(ri->value == -1 ? 0 : li->value % ri->value);
             }
             if (leftInt && rightInt) {
                 if (*rightInt == 0) {
