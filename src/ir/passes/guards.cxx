@@ -1,4 +1,5 @@
 #include "guards.hxx"
+#include "../primitives.hxx"
 #include "../walk.hxx"
 
 #include <string>
@@ -71,8 +72,9 @@ public:
             std::vector<ExprPtr> list;
             list.push_back(exprOf(MakeList{std::move(parts), std::nullopt}));
             std::vector<ExprPtr> message;
-            message.push_back(remoteCall("erlang", "iolist_to_binary", std::move(list)));
-            return remoteCall("erlang", "error", std::move(message));
+            message.push_back(
+                remoteCall(primitives::kModule, primitives::kJoined, std::move(list)));
+            return remoteCall(primitives::kModule, primitives::kFail, std::move(message));
         };
         return expandFrom(std::move(match.subjects), std::move(match.clauses), rescue, noMatch);
     }

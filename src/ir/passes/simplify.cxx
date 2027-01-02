@@ -1,4 +1,5 @@
 #include "simplify.hxx"
+#include "../primitives.hxx"
 
 #include "call_rewrites.hxx"
 
@@ -305,24 +306,24 @@ auto bitwise(const std::string& name, const TermPtr& a, const TermPtr& b) -> Ter
     if (!a || !b || a->kind != Term::Kind::Int || b->kind != Term::Kind::Int) {
         return nullptr;
     }
-    if (name == names::kErlangBitAnd) {
+    if (name == primitives::kBitAnd) {
         return intTerm(a->integer & b->integer);
     }
-    if (name == names::kErlangBitOr) {
+    if (name == primitives::kBitOr) {
         return intTerm(a->integer | b->integer);
     }
-    if (name == names::kErlangBitXor) {
+    if (name == primitives::kBitXor) {
         return intTerm(a->integer ^ b->integer);
     }
     const auto distance = literalBitPosition(lit(LitKind::Int, b->integer.get_str()));
     if (!distance) {
         return nullptr;
     }
-    if (name == names::kErlangShiftLeft) {
+    if (name == primitives::kShiftLeft) {
         return intTerm(a->integer << *distance);
     }
     // GMP's `>>` rounds down, as an arithmetic shift does.
-    return name == names::kErlangShiftRight ? intTerm(a->integer >> *distance) : nullptr;
+    return name == primitives::kShiftRight ? intTerm(a->integer >> *distance) : nullptr;
 }
 
 auto ordered(Op op, const TermPtr& a, const TermPtr& b) -> TermPtr {
@@ -432,11 +433,11 @@ auto evalCall(const std::string& module, const std::string& name, const std::vec
     if (module == "kex_intrinsic_number" && name == "round" && args.size() == 1) {
         return args[0] && args[0]->kind == Kind::Int ? args[0] : nullptr;
     }
-    if (module != "erlang") {
+    if (module != primitives::kModule) {
         return nullptr;
     }
     if (args.size() == 1) {
-        if (name == names::kErlangBitNot) {
+        if (name == primitives::kBitNot) {
             return args[0] && args[0]->kind == Kind::Int ? intTerm(~args[0]->integer) : nullptr;
         }
         return nullptr;
@@ -454,33 +455,30 @@ auto evalCall(const std::string& module, const std::string& name, const std::vec
 
 // ---- What cannot fail -------------------------------------------------------
 
-// Erlang's functions that answer from their arguments and, on the values a
-// checked program passes them, cannot fail. A `Map` is an Erlang map, so the
-// `maps` functions that read or rebuild one cannot fail on it either: with
-// them `Map.get` (`kex_intrinsic_map:get`, a `case` on `maps:find`) inlines
-// into a program as the case it is.
-auto pureBif(const Call& call) -> bool {
-    if (call.module == names::kErlangMapsModule) {
-        static const std::set<std::pair<std::string, int>> maps = {
-            {"find", 2},  {"is_key", 2}, {"get", 3},  {"put", 3},    {"remove", 2},
-            {"merge", 2}, {"size", 1},   {"keys", 1}, {"values", 1},
+// The primitives that answer from their arguments and, on the values a checked
+// program passes them, cannot fail: with a map's among them, `Map.get`
+// (`kex_intrinsic_map:get`, a `case` on whether the key is there) inlines into
+// a program as the case it is.
+auto purePrimitive(const Call& call) -> bool {
+    if (call.module == primitives::kMapModule) {
+        static const std::set<std::string> maps = {
+            primitives::kFind, primitives::kHas,    primitives::kGetOr,
+            primitives::kPut,  primitives::kRemove, primitives::kMerge,
+            primitives::kSize, primitives::kKeys,   primitives::kValues,
         };
-        return maps.contains({call.name, call.arity});
+        return maps.contains(call.name);
     }
-    if (call.module != names::kErlangBifModule) {
+    if (call.module == names::kErlangBifModule) {
+        return call.name == "is_bitstring" || call.name == "is_record" || call.name == "element";
+    }
+    if (call.module != primitives::kModule) {
         return false;
     }
-    static const std::set<std::string> plain = {
-        "is_bitstring",
-        "is_record",
-        "element",
-    };
-    static const std::set<std::string> bitwise = {
-        names::kErlangBitAnd, names::kErlangBitOr, names::kErlangBitXor, names::kErlangBitNot};
-    if (call.name == names::kErlangShiftLeft || call.name == names::kErlangShiftRight) {
-        return call.args.size() == 2 && literalBitPosition(call.args[1]);
+    if (call.name == primitives::kShiftLeft || call.name == primitives::kShiftRight) {
+        return literalBitPosition(call.args[1]).has_value();
     }
-    return plain.contains(call.name) || bitwise.contains(call.name);
+    return call.name == primitives::kBitAnd || call.name == primitives::kBitOr ||
+           call.name == primitives::kBitXor || call.name == primitives::kBitNot;
 }
 
 auto isNonzeroIntLit(const ExprPtr& e) -> bool {
@@ -622,7 +620,7 @@ auto raisesOnly(const Expr& e) -> bool {
         return true;
     }
     const auto* call = std::get_if<Call>(&e.node);
-    return call && call->module == names::kErlangBifModule && call->name == names::kErlangError;
+    return call && call->module == primitives::kModule && call->name == primitives::kFail;
 }
 
 // How many of `m`'s clauses can run: all, but a raising fallback after
@@ -695,7 +693,7 @@ auto pure(const Expr& e, Effects effects = Effects::None) -> bool {
                     default: return false;
                 }
             } else if constexpr (std::is_same_v<T, Call>) {
-                return (pureBif(n) ||
+                return (purePrimitive(n) ||
                         (effects == Effects::State && names::isErlangStateModule(n.module))) &&
                        allPure();
             } else if constexpr (std::is_same_v<T, Match>) {
@@ -1344,8 +1342,8 @@ private:
             simplify(a);
         }
         // `element(N, T)`, where `N` turned out to be written out: a field.
-        if (call.module == names::kErlangBifModule && isNeutral(call.name, call.args)) {
-            replaceWith(e, erlangCall(call.name, std::move(call.args)));
+        if (isNeutral(call.module, call.name, call.args)) {
+            replaceWith(e, erlangCall(call.module, call.name, std::move(call.args)));
             simplify(e);
             return;
         }
@@ -2206,7 +2204,7 @@ private:
                     any->kind = PatKind::Wild;
                     fallback.patterns.push_back(std::move(any));
                 }
-                Call raise{names::kErlangBifModule, names::kErlangError, 1, {}};
+                Call raise{primitives::kModule, primitives::kFail, 1, {}};
                 raise.args.push_back(lit(LitKind::Atom, names::kFunctionClause));
                 fallback.body = exprOf(std::move(raise));
                 m.clauses.push_back(std::move(fallback));

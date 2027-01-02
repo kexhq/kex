@@ -1,5 +1,6 @@
 // Dot call lowering functions of Lowering, out of line (see lowering.hxx).
 #include "lowering.hxx"
+#include "primitives.hxx"
 #include "erlang_operations.hxx"
 #include <cstdlib>
 #include <cstdio>
@@ -333,7 +334,7 @@ auto Lowering::lowerDotCallBody(const ast::DotCall& n) -> ExprPtr {
     if (n.mutating && !m_lowerMutatingAsValue) {
         const auto loc = faultPrefix();
         return callE(
-            "erlang", "error", 1,
+            primitives::kModule, primitives::kFail, 1,
             one(
                 lit(LitKind::String,
                     loc + "runtime error: '!' requires a variable binding as the receiver")));
@@ -927,7 +928,8 @@ auto Lowering::lowerModuleFunctionCall(
         getArgs.push_back(lit(LitKind::Atom, "undefined"));
         auto impl = fresh("Impl");
         Match m;
-        m.subjects.push_back(callE("maps", "get", 3, std::move(getArgs)));
+        m.subjects.push_back(
+            callE(primitives::kMapModule, primitives::kGetOr, 3, std::move(getArgs)));
         MatchClause missing;
         auto undef = atomPattern("undefined");
         missing.patterns.push_back(std::move(undef));
@@ -1252,8 +1254,8 @@ auto Lowering::lowerRuntimeCall(const ast::DotCall& n, const std::string& path) 
         args.push_back(atomize(*n.block, binds));
     }
     const auto arity = static_cast<int>(args.size());
-    if (foreign && module == names::kErlangBifModule && isNeutral(n.name, args)) {
-        return wrapLets(binds, erlangCall(n.name, std::move(args)));
+    if (foreign && isNeutral(module, n.name, args)) {
+        return wrapLets(binds, erlangCall(module, n.name, std::move(args)));
     }
     return wrapLets(binds, callE(module, n.name, arity, std::move(args)));
 }
@@ -1316,7 +1318,7 @@ auto Lowering::lowerConversion(const ast::DotCall& n, const std::string& target)
     // `(1, 2).as(List)`: the checker admits only a tuple literal, so its
     // elements become the list's.
     if (target == kex::names::kListType) {
-        return callE("erlang", "tuple_to_list", 1, one(lower(n.receiver)));
+        return callE(primitives::kModule, primitives::kElements, 1, one(lower(n.receiver)));
     }
     return lower(n.receiver);
 }

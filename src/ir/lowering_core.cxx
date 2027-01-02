@@ -1,5 +1,6 @@
 // core functions of Lowering, out of line (see lowering.hxx).
 #include "lowering.hxx"
+#include "primitives.hxx"
 #include "../ast/function_groups.hxx"
 #include "../common/name_case.hxx"
 #include "../common/runtime_dir.hxx"
@@ -103,7 +104,7 @@ auto Lowering::runtimeError(const std::string& msg) -> ExprPtr {
     const auto loc = faultPrefix();
     // A module that shadows a stdlib one, as the program wrote it.
     return callE(
-        "erlang", "error", 1,
+        primitives::kModule, primitives::kFail, 1,
         one(lit(LitKind::String, loc + "runtime error: " + names::unmarked(msg))));
 }
 
@@ -143,7 +144,8 @@ auto Lowering::locateLibraryCall(ExprPtr lowered, const SourceLocation* at) -> E
     auto site =
         std::string(at->file) + ":" + std::to_string(at->line) + ":" + std::to_string(at->column);
     if (auto* call = std::get_if<Call>(&last->node)) {
-        if (call->module.empty() || call->module == "erlang" || call->module == "kex_test") {
+        if (call->module.empty() || primitives::isBuiltIn(call->module) ||
+            call->module == "kex_test") {
             return lowered;
         }
         call->faultSite = std::move(site);
@@ -205,7 +207,7 @@ auto Lowering::capabilityDispatchLowered(
     getArgs.push_back(currentContext());
     getArgs.push_back(lit(LitKind::Atom, "undefined"));
     Match m;
-    m.subjects.push_back(callE("maps", "get", 3, std::move(getArgs)));
+    m.subjects.push_back(callE(primitives::kMapModule, primitives::kGetOr, 3, std::move(getArgs)));
 
     MatchClause missing;
     auto undef = atomPattern("undefined");
@@ -433,7 +435,8 @@ auto Lowering::undefinedFunction(
     auto list = std::make_unique<Expr>();
     list->node = MakeList{std::move(parts), std::nullopt};
     return callE(
-        "erlang", "error", 1, one(callE("erlang", "iolist_to_binary", 1, one(std::move(list)))));
+        primitives::kModule, primitives::kFail, 1,
+        one(callE(primitives::kModule, primitives::kJoined, 1, one(std::move(list)))));
 }
 
 // Same message, but a record field holding a function gets to answer

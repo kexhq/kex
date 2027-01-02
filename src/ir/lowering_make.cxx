@@ -1,5 +1,6 @@
 // Make blocks functions of Lowering, out of line (see lowering.hxx).
 #include "lowering.hxx"
+#include "primitives.hxx"
 #include "../common/name_case.hxx"
 
 #include <algorithm>
@@ -325,12 +326,13 @@ auto Lowering::lowerMakeGroup(
                 provider->moduleAtom, provider->beamFunction, noReceiverArity, std::move(args));
         } else {
             auto message = callE(
-                "erlang", "iolist_to_binary", 1,
+                primitives::kModule, primitives::kJoined, 1,
                 one(makeListOf(
                     lit(LitKind::String,
                         "runtime error: undefined function: " + first.name + " for "),
                     callE("kex_io", "value_type_name", 1, one(var("_noReceiver0"))))));
-            fallback.body = callE("erlang", "error", 1, one(std::move(message)));
+            fallback.body =
+                callE(primitives::kModule, primitives::kFail, 1, one(std::move(message)));
         }
         def.clauses.push_back(std::move(fallback));
     }

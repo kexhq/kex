@@ -1,5 +1,6 @@
 // Patterns functions of Lowering, out of line (see lowering.hxx).
 #include "lowering.hxx"
+#include "primitives.hxx"
 #include "clone.hxx"
 #include "../common/stack_guard.hxx"
 #include "../common/integer_range.hxx"
@@ -329,12 +330,21 @@ auto Lowering::anonymousFieldRead(
     // in the walker — and a missing one is its "pattern mismatch", not
     // an Erlang badkey.
     auto byAtom = matchBool(
-        callE("maps", "is_key", 2, two(lit(LitKind::Atom, field), var(subject))),
-        callE("maps", "get", 2, two(lit(LitKind::Atom, field), var(subject))),
+        callE(
+            primitives::kMapModule, primitives::kHas, 2,
+            two(lit(LitKind::Atom, field), var(subject))),
+        callE(
+            primitives::kMapModule, primitives::kGet, 2,
+            two(lit(LitKind::Atom, field), var(subject))),
         runtimeError("pattern mismatch"));
     auto byKey = matchBool(
-        callE("maps", "is_key", 2, two(lit(LitKind::String, field), var(subject))),
-        callE("maps", "get", 2, two(lit(LitKind::String, field), var(subject))), std::move(byAtom));
+        callE(
+            primitives::kMapModule, primitives::kHas, 2,
+            two(lit(LitKind::String, field), var(subject))),
+        callE(
+            primitives::kMapModule, primitives::kGet, 2,
+            two(lit(LitKind::String, field), var(subject))),
+        std::move(byAtom));
     return matchBool(intrin(Op::IsMap, one(var(subject))), std::move(byKey), std::move(byTag));
 }
 
@@ -718,7 +728,9 @@ auto Lowering::valueTest(const semantic::ValueTest& test, const AtomicRef& v, bo
         lambda.body = std::move(element);
         auto fun = std::make_unique<Expr>();
         fun->node = std::move(lambda);
-        return callE("lists", "all", 2, two(std::move(fun), std::move(collection)));
+        return callE(
+            primitives::kListModule, primitives::kAll, 2,
+            two(std::move(fun), std::move(collection)));
     };
     switch (test.kind) {
         case Kind::Any: return nullptr;

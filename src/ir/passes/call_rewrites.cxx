@@ -1,4 +1,5 @@
 #include "call_rewrites.hxx"
+#include "../primitives.hxx"
 
 #include "../clone.hxx"
 
@@ -57,7 +58,7 @@ auto flooredModulo(const Call& call, CallRewriteContext& context) -> ExprPtr {
                     intrinsic(Op::Mod, var(shifted), divisor())})});
 }
 
-// The call a list's lets end in: what `lists:append` is handed as that list.
+// The call a list's lets end in: what an append is handed as that list.
 auto tailOf(ExprPtr& e) -> ExprPtr& {
     if (auto* let = std::get_if<Let>(&e->node)) {
         return tailOf(let->body);
@@ -65,8 +66,8 @@ auto tailOf(ExprPtr& e) -> ExprPtr& {
     return e;
 }
 
-// `lists:append(R, B)` where R ends in reversing a list, `[...a.reverse,
-// ...b]`: `lists:reverse(A, B)`, which reverses A onto B in one pass instead
+// Appending B to R, where R ends in reversing a list, `[...a.reverse,
+// ...b]`: the primitive that reverses A onto B in one pass instead
 // of reversing it and copying the result again (kexhq/kex#1276). B's lets now
 // run before the reverse, which cannot fail on a list and has no effect.
 auto reverseOnto(const Call& call, CallRewriteContext&) -> ExprPtr {
@@ -81,8 +82,8 @@ auto reverseOnto(const Call& call, CallRewriteContext&) -> ExprPtr {
         return nullptr;
     }
     Call onto;
-    onto.module = "lists";
-    onto.name = "reverse";
+    onto.module = primitives::kListModule;
+    onto.name = primitives::kReverseOnto;
     onto.arity = 2;
     onto.args.push_back(cloneExpr(*reversed->args[0]));
     onto.args.push_back(cloneExpr(*call.args[1]));
@@ -91,9 +92,9 @@ auto reverseOnto(const Call& call, CallRewriteContext&) -> ExprPtr {
     return front;
 }
 
-auto bif(const std::string& name, ExprPtr left, ExprPtr right) -> ExprPtr {
+auto primitive(const std::string& name, ExprPtr left, ExprPtr right) -> ExprPtr {
     Call call;
-    call.module = names::kErlangBifModule;
+    call.module = primitives::kModule;
     call.name = name;
     call.arity = 2;
     call.args.push_back(std::move(left));
@@ -115,33 +116,36 @@ auto maskOf(unsigned long position) -> mpz_class {
 // negative, and keeps it for any other distance (kexhq/kex#1440).
 auto shiftBy(const Call& call, const std::string& shift) -> ExprPtr {
     return literalBitPosition(call.args[1])
-               ? bif(shift, cloneExpr(*call.args[0]), cloneExpr(*call.args[1]))
+               ? primitive(shift, cloneExpr(*call.args[0]), cloneExpr(*call.args[1]))
                : nullptr;
 }
 auto shiftLeft(const Call& call, CallRewriteContext&) -> ExprPtr {
-    return shiftBy(call, names::kErlangShiftLeft);
+    return shiftBy(call, primitives::kShiftLeft);
 }
 auto shiftRight(const Call& call, CallRewriteContext&) -> ExprPtr {
-    return shiftBy(call, names::kErlangShiftRight);
+    return shiftBy(call, primitives::kShiftRight);
 }
 
 // `Bits.set`, `clear` and `toggle` at a literal index: one operation with the
 // bit's mask.
 auto setBit(const Call& call, CallRewriteContext&) -> ExprPtr {
     const auto position = literalBitPosition(call.args[1]);
-    return position ? bif(names::kErlangBitOr, cloneExpr(*call.args[0]), intLit(maskOf(*position)))
-                    : nullptr;
+    return position
+               ? primitive(primitives::kBitOr, cloneExpr(*call.args[0]), intLit(maskOf(*position)))
+               : nullptr;
 }
 auto clearBit(const Call& call, CallRewriteContext&) -> ExprPtr {
     const auto position = literalBitPosition(call.args[1]);
     return position
-               ? bif(names::kErlangBitAnd, cloneExpr(*call.args[0]), intLit(-maskOf(*position) - 1))
+               ? primitive(
+                     primitives::kBitAnd, cloneExpr(*call.args[0]), intLit(-maskOf(*position) - 1))
                : nullptr;
 }
 auto toggleBit(const Call& call, CallRewriteContext&) -> ExprPtr {
     const auto position = literalBitPosition(call.args[1]);
-    return position ? bif(names::kErlangBitXor, cloneExpr(*call.args[0]), intLit(maskOf(*position)))
-                    : nullptr;
+    return position
+               ? primitive(primitives::kBitXor, cloneExpr(*call.args[0]), intLit(maskOf(*position)))
+               : nullptr;
 }
 
 // `Bits.test?` at a literal index: whether the number has the bit's mask.
@@ -152,7 +156,8 @@ auto testBit(const Call& call, CallRewriteContext& context) -> ExprPtr {
     }
     const auto bit = context.fresh("_Bit");
     return exprOf(
-        Let{bit, bif(names::kErlangBitAnd, cloneExpr(*call.args[0]), intLit(maskOf(*position))),
+        Let{bit,
+            primitive(primitives::kBitAnd, cloneExpr(*call.args[0]), intLit(maskOf(*position))),
             intrinsic(Op::Neq, var(bit), intLit(0))});
 }
 
@@ -161,7 +166,7 @@ using Key = std::tuple<std::string, std::string, std::size_t>;
 auto registry() -> const std::map<Key, CallRewrite>& {
     static const std::map<Key, CallRewrite> rewrites = {
         {{"kex_intrinsic_integer", "modulo", 2}, flooredModulo},
-        {{"lists", "append", 2}, reverseOnto},
+        {{primitives::kListModule, primitives::kAppend, 2}, reverseOnto},
         {{"kex_intrinsic_bits", "shiftLeft", 2}, shiftLeft},
         {{"kex_intrinsic_bits", "shiftRight", 2}, shiftRight},
         {{"kex_intrinsic_bits", "set", 2}, setBit},

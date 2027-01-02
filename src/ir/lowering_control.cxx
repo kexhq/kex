@@ -1,5 +1,6 @@
 // Control flow functions of Lowering, out of line (see lowering.hxx).
 #include "lowering.hxx"
+#include "primitives.hxx"
 #include "../ast/walk.hxx"
 
 #include <algorithm>
@@ -733,7 +734,7 @@ auto Lowering::lowerLoopBodyFrom(
                 const auto loc = faultPrefix();
                 auto ex = std::make_unique<Expr>();
                 ex->node = Call{
-                    "erlang", "error", 1,
+                    primitives::kModule, primitives::kFail, 1,
                     one(lit(
                         LitKind::String,
                         loc + "runtime error: cannot use '!' on immutable binding: " + id->name)),
