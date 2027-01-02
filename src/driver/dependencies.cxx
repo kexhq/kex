@@ -450,7 +450,13 @@ auto loadDependencies(
                 }
                 auto resolved = resolver.resolve(modName);
                 if (!resolved) {
-                    unresolved.insert(modName);
+                    // The standard library uses no module of the project: a name of its
+                    // own that is no module (`Weekday.Weekday`, a type in date.kex) was
+                    // searched for in every file below the source roots, which in a REPL
+                    // is the whole working directory.
+                    if (!kex::isStandardLibrarySource(from)) {
+                        unresolved.insert(modName);
+                    }
                     continue;
                 }
                 // Before the already-loaded check: a file uses what it uses, whoever
@@ -570,19 +576,10 @@ auto loadDependencies(
                 // (kexhq/kex#562), instead of telling the user to rename the stdlib.
                 if (header && ownFile &&
                     !declaredModuleNames(*depProg).contains(resolved->moduleName)) {
-                    const auto inStandardLibrary = [&] {
-                        const auto file = std::filesystem::weakly_canonical(*path);
-                        for (const auto& root : kex::standardLibraryModuleRoots()) {
-                            const auto relative =
-                                file.lexically_relative(std::filesystem::weakly_canonical(root));
-                            if (!relative.empty() && *relative.begin() != "..") {
-                                return true;
-                            }
+                    if (kex::isStandardLibrarySource(*path)) {
+                        if (!kex::isStandardLibrarySource(from)) {
+                            unresolved.insert(modName);
                         }
-                        return false;
-                    };
-                    if (inStandardLibrary()) {
-                        unresolved.insert(modName);
                         continue;
                     }
                 }
@@ -710,6 +707,15 @@ auto mergeDependencies(
     // "Unknown module" or "Undefined function".
     if (!unresolved.empty()) {
         const auto declared = declaredModuleNames(program);
+        // A REPL with no project under it has the working directory as its root,
+        // which may be a home directory: reading every file below it held the
+        // prompt, and Tab, for ten seconds at a mistyped module name. The checker
+        // still says the module is unknown.
+        auto searched = roots;
+        if (g_dependencyFailureThrows) {
+            std::error_code ec;
+            std::erase(searched, std::filesystem::weakly_canonical(".", ec).string());
+        }
         for (const auto& name : unresolved) {
             if (declared.contains(name)) {
                 continue;
@@ -718,7 +724,7 @@ auto mergeDependencies(
                                interfaces->modules.contains(kex::names::moduleAtom(name)))) {
                 continue;
             }
-            const auto found = fileDeclaringModule(name, roots);
+            const auto found = fileDeclaringModule(name, searched);
             if (!found) {
                 continue;
             }
