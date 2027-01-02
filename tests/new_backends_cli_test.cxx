@@ -2205,6 +2205,10 @@ end
                 "io.printError/1",
                 "io.printLine/1",
                 "io.value_type_name/1",
+                "json.decode/1",
+                "json.decodeCommented/1",
+                "json.encode/1",
+                "json.locateError/2",
                 "kex.inspect/2",
                 "kex.kind/1",
                 "kex.show/1",
@@ -3388,6 +3392,163 @@ Shapes.Shape has no constructor Ring
 {"list":[1,2.5,null,true],"point":{"x":1,"y":5,"label":null},"text":"a\"b\n"}
 { "list": [1, 2.5, Null, true], "point": { "label": Null, "x": 1, "y": 5 }, "text": "a\"b\n" }
 Error(UnexpectedEnd(5))
+)OUT");
+        });
+        it("read and write JSON, and say what is wrong with it", []() {
+            programPrints(
+                R"KEX(using JSON
+
+record Point do
+  x : Integer
+  label : String? = None
+end
+
+type Light = Red | Dimmed(Integer)
+
+foul read(text: String) -> Void do
+  match JSON.parse(text) do
+    Ok(value) => IO.printLine(JSON.stringify(value))
+    Error(e) => IO.printLine("${text}: ${e.message}")
+  end
+end
+
+foul readCommented(text: String) -> Void do
+  match JSON.parse(text, options: { allowComments: true }) do
+    Ok(value) => IO.printLine(JSON.stringify(value))
+    Error(e) => IO.printLine(e.message)
+  end
+end
+
+let nested(depth: Integer) -> String = "${"[".repeat(depth)}1${"]".repeat(depth)}"
+
+main do
+  [
+    " [1, -2, 0, -0, 1.0, 1.50, -0.0, 1e2, 1E-2, 12.5e+3] ",
+    "[123456789012345678, 1234567890123456789, -123456789012345678901234567890, 9007199254740993]",
+    "{\"b\": 1, \"a\": {\"x\": [true, false, null]}, \"b\": 2, \"\": {}, \"c\": []}",
+    "\"plain\"", "\"a\\\"b\\\\c\\/d\\b\\f\\n\\r\\t\\u0041\\u00e9\\u0001é\\ud83d\\ude00 😀\"",
+    "null", "true", " \n\t 7 \r\n", "{ \"a\" : [ 1 , 2 ] , \"b\" : { } }",
+    "", "   ", "[1, 2", "[1 2]", "[1,]", "[,1]", "{\"a\" 1}", "{\"a\":}", "{a: 1}", "{\"a\": 1,}", "{\"a\": 1",
+    "tru", "nulls", "fals]", "01", "-", "1.", ".5", "1e", "1e+", "+1", "1e400", "-01", "[1] 2", "1 2",
+    "\"open", "\"bad \\x\"", "\"\\u12\"", "\"\\u12g4\"", "\"\\ud800\"", "\"\\udc00\"", "\"\\ud800\\u0041\"", "\"\\", "\"tab\there\"", "\"line\nhere\"",
+    "// no\n1", "/* no */ 1", "]", "}", "[\"a\", 'b']", "NaN", "[1}", "{\"a\": 1]", "{1: 2}", "{\"a\":: 1}",
+  ].each { |text| read(text) }
+
+  ["// a\n1", "/* b */ [1, /* c */ 2] // end", "{ /* k */ \"a\" /* l */ : /**/ 1 }", "[1, // one\n 2]",
+   "\"// text\"", "1 /* open", "1 / 2", "//", "/* only */", "[1 /", "/", "1 /*/"].each { |text| readCommented(text) }
+
+  IO.printLine(JSON.stringify(Point { x: 1 }))
+  IO.printLine(JSON.stringify([Point { x: 1, label: Just("a\"b") }, Point { x: -3 }]))
+  IO.printLine(JSON.stringify({ name: "Ada", "two words": 1.0, last: [None, Just(2), Just(None)] }))
+  IO.printLine(JSON.stringify(Map.from([(1, "one"), (2, "two")])))
+  IO.printLine(JSON.stringify([:"two words", :plain]))
+  IO.printLine(JSON.stringify((1, "a", 'c')))
+  IO.printLine(JSON.stringify([Red]))
+  IO.printLine(JSON.stringify(Dimmed(2)))
+  IO.printLine(JSON.stringify([JSON.Null, None, true]))
+  IO.printLine(JSON.stringify([1.0e20, 1.5e-7, 123456789.125, 100000000000000000000]))
+  IO.printLine(JSON.stringify([Ok(1), Ok("a")]))
+  IO.printLine(JSON.stringify([1..3]))
+  IO.printLine(JSON.stringify(Binary.fromBytes([1, 2])))
+  IO.printLine(JSON.stringify([Type.of(1).name, "\u{2028}\u{0}\u{1f}"]))
+  IO.printLine(JSON.stringify({}))
+
+  [999, 1000, 1001, 2000].each do |depth|
+    match JSON.parse(nested(depth)) do
+      Ok(value) => IO.printLine(JSON.stringify(value).length)
+      Error(e) => IO.printLine(e.message)
+    end
+  end
+end
+)KEX",
+                R"OUT([1,-2,0,0,1.0,1.5,-0.0,100.0,0.01,12500.0]
+[123456789012345678,1234567890123456789,-123456789012345678901234567890,9007199254740993]
+{"":{},"a":{"x":[true,false,null]},"b":2,"c":[]}
+"plain"
+"a\"b\\c/d\b\f\n\r\tAé\u0001é😀 😀"
+null
+true
+7
+{"a":[1,2],"b":{}}
+: unexpected end of input at 0
+   : unexpected end of input at 3
+[1, 2: unexpected end of input at 5
+[1 2]: unexpected character 2 at 3
+[1,]: unexpected character ] at 3
+[,1]: unexpected character , at 1
+{"a" 1}: unexpected character expected : at 5
+{"a":}: unexpected character } at 5
+{a: 1}: unexpected character expected object key at 1
+{"a": 1,}: unexpected character } at 8
+{"a": 1: unexpected end of input at 7
+tru: expected true at 0
+nulls: unexpected text after the value at 4
+fals]: expected false at 0
+01: invalid number 01 at 0
+-: invalid number - at 0
+1.: invalid number 1. at 0
+.5: unexpected character . at 0
+1e: invalid number 1e at 0
+1e+: invalid number 1e+ at 0
++1: unexpected character + at 0
+1e400: invalid number 1e400 at 0
+-01: invalid number -01 at 0
+[1] 2: unexpected text after the value at 4
+1 2: unexpected text after the value at 2
+"open: unexpected end of input at 5
+"bad \x": invalid escape \x at 5
+"\u12": invalid \u escape at 1: "
+"\u12g4": invalid \u escape at 1: g
+"\ud800": invalid \u escape at 1: missing low surrogate
+"\udc00": invalid \u escape at 1: unexpected low surrogate
+"\ud800\u0041": invalid \u escape at 7: invalid low surrogate
+"\: unexpected end of input at 2
+"tab	here": unexpected character 	 at 4
+"line
+here": unexpected character 
+ at 5
+// no
+1: unexpected character / at 0
+/* no */ 1: unexpected character / at 0
+]: unexpected character ] at 0
+}: unexpected character } at 0
+["a", 'b']: unexpected character ' at 6
+NaN: unexpected character N at 0
+[1}: unexpected character } at 2
+{"a": 1]: unexpected character ] at 7
+{1: 2}: unexpected character expected object key at 1
+{"a":: 1}: unexpected character : at 5
+1
+[1,2]
+{"a":1}
+[1,2]
+"// text"
+unterminated comment at 2
+unexpected text after the value at 2
+unexpected end of input at 2
+unexpected end of input at 10
+unexpected character / at 3
+unexpected character / at 0
+unterminated comment at 2
+{"x":1,"label":null}
+[{"x":1,"label":"a\"b"},{"x":-3,"label":null}]
+{"last":[null,2,null],"name":"Ada","two words":1.0}
+{"1":"one","2":"two"}
+["two words","plain"]
+[1,"a","c"]
+["Red"]
+null
+[null,null,true]
+[1.0e20,1.5e-7,123456789.125,100000000000000000000]
+[null,null]
+[null]
+null
+["Integer"," \u0000\u001f"]
+{}
+1999
+2001
+2003
+4001
 )OUT");
         });
         it("build and read lists far longer than a browser's stack is deep", []() {

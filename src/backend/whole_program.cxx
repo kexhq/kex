@@ -61,14 +61,11 @@ const std::set<std::string> kReadLayouts = {"type.fieldsOf",       "type.fieldLa
                                             "type.constructorsOf", "type.constructorLayoutsOf",
                                             "type.construct",      "type.constructVariant"};
 
-// BEAM has faster ones of its own, and the library does the same in Kex where
-// there is none: that gives `None`.
-const std::set<std::string> kLeftToKex = {
-    "json.decode", "json.decodeCommented", "json.locateError", "json.encode"};
-
 // What an intrinsic makes of the library's, which no code of the program does.
 const std::map<std::string, Tags> kMadeBy = {
     {"type.ofValue", {{"Type", 3}}},
+    {"json.decode", {{"JSON.Null", 0}}},
+    {"json.decodeCommented", {{"JSON.Null", 0}}},
     {"binary.fromBytes", {{"Binary", 1}}},
     {"binary.fromHex", {{"Binary", 1}}},
     {"binary.fromBase64", {{"Binary", 1}}},
@@ -747,9 +744,6 @@ private:
     auto intrinsic(const std::string& name, std::vector<ExprPtr> args, const std::string& site)
         -> ExprPtr {
         const auto arity = static_cast<int>(args.size());
-        if (kLeftToKex.contains(name)) {
-            return ir::lit(ir::LitKind::None, "none");
-        }
         m_readsLayouts = m_readsLayouts || kReadLayouts.contains(name);
         m_makesByName =
             m_makesByName ||

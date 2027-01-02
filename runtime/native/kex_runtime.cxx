@@ -4727,6 +4727,406 @@ extern "C" [[noreturn]] auto kex_fun_patternMismatch(Value where, Value value) -
     kex_value_error(kex_join(message));
 }
 
+// ── JSON ────────────────────────────────────────────────────────────────────
+//
+// The library reads and writes JSON in Kex too. These do the same faster, and
+// give None for what they leave to it: text that is not JSON, for it says what
+// is wrong and where, and values with no plain form in JSON.
+
+// How many lists and objects may be in each other, before it is the library's.
+static constexpr int kDeepestJson = 1000;
+
+class JsonReader {
+public:
+    JsonReader(Text text, bool allowsComments)
+        : m_text(text), m_null(atomNamed("JSON.Null")), m_allowsComments(allowsComments) {}
+
+    // `Just` the whole text's value, or None.
+    auto document() -> Value {
+        const auto result = value();
+        skipSpace();
+        return m_isLeft || m_at != m_text.count ? known.none : justOf(result);
+    }
+
+private:
+    // Leaves the text to the library. The value is never used.
+    auto leave() -> Value {
+        m_isLeft = true;
+        return known.none;
+    }
+
+    // The byte `ahead` of the next one, or 0 past the end: no text of JSON has one.
+    auto peek(int64_t ahead = 0) const -> char {
+        return m_at + ahead < m_text.count ? m_text.bytes[m_at + ahead] : '\0';
+    }
+
+    // Goes past a comment, if there is one: whether there was.
+    auto skipComment() -> bool {
+        if (!m_allowsComments || peek() != '/' || (peek(1) != '/' && peek(1) != '*')) {
+            return false;
+        }
+        const bool isLine = peek(1) == '/';
+        m_at += 2;
+        while (m_at < m_text.count) {
+            if (isLine && peek() == '\n') {
+                return true;
+            }
+            if (!isLine && peek() == '*' && peek(1) == '/') {
+                m_at += 2;
+                return true;
+            }
+            m_at++;
+        }
+        m_isLeft = m_isLeft || !isLine;
+        return isLine;
+    }
+
+    // The next byte that is no space, which stays the next one.
+    auto skipSpace() -> char {
+        while (true) {
+            const auto next = peek();
+            if (next == ' ' || next == '\n' || next == '\r' || next == '\t') {
+                m_at++;
+            } else if (!skipComment()) {
+                return next;
+            }
+        }
+    }
+
+    // Goes past `first` or `second`, whichever is next: whether it was `first`.
+    auto isFirstOf(char first, char second) -> bool {
+        const auto next = skipSpace();
+        if (m_isLeft || (next != first && next != second)) {
+            leave();
+            return false;
+        }
+        m_at++;
+        return next == first;
+    }
+
+    auto value() -> Value {
+        switch (skipSpace()) {
+            case '"': return string();
+            case '{': return object();
+            case '[': return array();
+            case 't': return word("true", known.yes);
+            case 'f': return word("false", known.no);
+            case 'n': return word("null", m_null);
+            default: return number();
+        }
+    }
+
+    auto word(const char* spelled, Value meant) -> Value {
+        const auto whole = text(spelled);
+        if (!startsWith(after(m_text, m_at), whole)) {
+            return leave();
+        }
+        m_at += whole.count;
+        return meant;
+    }
+
+    // Goes past digits: whether there were any.
+    auto skipDigits() -> bool {
+        const auto count = digitsFrom(m_text, m_at, 10);
+        m_at += count;
+        return count > 0;
+    }
+
+    auto number() -> Value {
+        const auto start = m_at;
+        m_at += peek() == '-' ? 1 : 0;
+        const bool isZero = peek() == '0';
+        const auto digits = m_at;
+        if (!skipDigits() || (isZero && m_at - digits > 1)) {
+            return leave();
+        }
+        bool isWhole = true;
+        if (peek() == '.') {
+            isWhole = false;
+            m_at++;
+            if (!skipDigits()) {
+                return leave();
+            }
+        }
+        if (peek() == 'e' || peek() == 'E') {
+            isWhole = false;
+            m_at++;
+            m_at += peek() == '+' || peek() == '-' ? 1 : 0;
+            if (!skipDigits()) {
+                return leave();
+            }
+        }
+        const Text written = {m_text.bytes + start, m_at - start};
+        if (isWhole && m_at - digits <= 18) {
+            int64_t whole = 0;
+            for (auto at = digits; at < m_at; at++) {
+                whole = whole * 10 + (m_text.bytes[at] - '0');
+            }
+            return small(digits > start ? -whole : whole);
+        }
+        const auto read = isWhole ? integerIn(written, 10) : floatIn(written);
+        return read == known.none ? leave() : partsOf(read)[1];
+    }
+
+    auto string() -> Value {
+        const auto start = ++m_at;
+        while (static_cast<unsigned char>(peek()) >= ' ' && peek() != '"' && peek() != '\\') {
+            m_at++;
+        }
+        const Text plain = {m_text.bytes + start, m_at - start};
+        if (peek() == '"') {
+            m_at++;
+            return stringOf(plain);
+        }
+        Writer out(Kind::String, plain.count * 2 + 16);
+        out.add(plain);
+        while (peek() != '"') {
+            if (static_cast<unsigned char>(peek()) < ' ') {
+                return leave();
+            }
+            if (peek() == '\\') {
+                addEscape(out);
+                if (m_isLeft) {
+                    return known.none;
+                }
+                continue;
+            }
+            out.add({m_text.bytes + m_at, 1});
+            m_at++;
+        }
+        m_at++;
+        return out.value();
+    }
+
+    auto addEscape(Writer& out) -> void {
+        const auto escaped = peek(1);
+        m_at += 2;
+        switch (escaped) {
+            case '"': return out.add(text("\""));
+            case '\\': return out.add(text("\\"));
+            case '/': return out.add(text("/"));
+            case 'b': return out.add(text("\b"));
+            case 'f': return out.add(text("\f"));
+            case 'n': return out.add(text("\n"));
+            case 'r': return out.add(text("\r"));
+            case 't': return out.add(text("\t"));
+            case 'u': break;
+            default: leave(); return;
+        }
+        auto codePoint = hexQuad();
+        // The first half of a character, which the second has to follow.
+        if (codePoint >= 0xD800 && codePoint < 0xDC00) {
+            const bool isFollowed = peek() == '\\' && peek(1) == 'u';
+            m_at += 2;
+            const auto second = isFollowed ? hexQuad() : -1;
+            codePoint = second >= 0xDC00 && second < 0xE000
+                            ? 0x10000 + ((codePoint - 0xD800) << 10) + (second - 0xDC00)
+                            : -1;
+        } else if (codePoint >= 0xDC00 && codePoint < 0xE000) {
+            codePoint = -1;
+        }
+        if (codePoint < 0) {
+            leave();
+            return;
+        }
+        addUtf8(out, codePoint);
+    }
+
+    // The number of four hexadecimal digits, or -1.
+    auto hexQuad() -> int64_t {
+        int64_t number = 0;
+        for (int i = 0; i < 4; i++) {
+            const auto digit = digitOf(peek());
+            if (digit >= 16) {
+                return -1;
+            }
+            number = number * 16 + digit;
+            m_at++;
+        }
+        return number;
+    }
+
+    auto array() -> Value {
+        m_at++;
+        if (skipSpace() == ']') {
+            m_at++;
+            return known.nil;
+        }
+        if (++m_depth > kDeepestJson) {
+            return leave();
+        }
+        ListWriter elements;
+        do {
+            elements.add(value());
+        } while (isFirstOf(',', ']'));
+        m_depth--;
+        return elements.before(known.nil);
+    }
+
+    auto object() -> Value {
+        m_at++;
+        if (skipSpace() == '}') {
+            m_at++;
+            return known.emptyMap;
+        }
+        if (++m_depth > kDeepestJson) {
+            return leave();
+        }
+        auto map = known.emptyMap;
+        do {
+            if (skipSpace() != '"') {
+                return leave();
+            }
+            const auto key = string();
+            isFirstOf(':', ':');
+            const auto each = value();
+            if (m_isLeft) {
+                return known.none;
+            }
+            // The last of two with one key stays, as in the library.
+            map = kex_map_put(map, key, each);
+        } while (isFirstOf(',', '}'));
+        m_depth--;
+        return map;
+    }
+
+    Text m_text;
+    Value m_null;
+    bool m_allowsComments;
+    int64_t m_at = 0;
+    int m_depth = 0;
+    bool m_isLeft = false;
+};
+
+// intrinsic json.decode/1
+extern "C" auto kex_json_decode(Value written) -> Value {
+    return JsonReader(textOf(written), false).document();
+}
+
+// intrinsic json.decodeCommented/1
+extern "C" auto kex_json_decodeCommented(Value written) -> Value {
+    return JsonReader(textOf(written), true).document();
+}
+
+// What is wrong, and where: the library finds that itself.
+// intrinsic json.locateError/2
+extern "C" auto kex_json_locateError(Value, Value) -> Value {
+    return known.none;
+}
+
+static auto addJsonString(Writer& out, Text string) -> void {
+    out.add(text("\""));
+    int64_t start = 0;
+    for (int64_t at = 0; at < string.count; at++) {
+        const auto byte = string.bytes[at];
+        if (static_cast<unsigned char>(byte) >= ' ' && byte != '"' && byte != '\\') {
+            continue;
+        }
+        out.add({string.bytes + start, at - start});
+        start = at + 1;
+        switch (byte) {
+            case '"': out.add(text("\\\"")); break;
+            case '\\': out.add(text("\\\\")); break;
+            case '\b': out.add(text("\\b")); break;
+            case '\f': out.add(text("\\f")); break;
+            case '\n': out.add(text("\\n")); break;
+            case '\r': out.add(text("\\r")); break;
+            case '\t': out.add(text("\\t")); break;
+            default:
+                out.add(text(byte < 16 ? "\\u000" : "\\u001"));
+                out.add({&"0123456789abcdef"[byte % 16], 1});
+        }
+    }
+    out.add(after(string, start));
+    out.add(text("\""));
+}
+
+// Writes `value`: whether it could, for the rest is the library's.
+static auto addJson(Writer& out, Value value, int depth) -> bool;
+
+static auto addJsonObject(Writer& out, Value map, int depth) -> bool {
+    bool isFirst = true;
+    out.add(text("{"));
+    for (auto rest = kex_map_entries(map); isKind(rest, Kind::Cell); rest = partsOf(rest)[1]) {
+        const auto entry = partsOf(partsOf(rest)[0]);
+        const bool isAtom = isKind(entry[0], Kind::Atom) && isPlainAtom(entry[0]);
+        if (!isAtom && !isKind(entry[0], Kind::String)) {
+            return false;
+        }
+        out.add(text(isFirst ? "" : ","));
+        isFirst = false;
+        addJsonString(out, textOf(entry[0]));
+        out.add(text(":"));
+        if (!addJson(out, entry[1], depth)) {
+            return false;
+        }
+    }
+    out.add(text("}"));
+    return true;
+}
+
+static auto addJsonRecord(Writer& out, Value record, int depth) -> bool {
+    const auto* shape = shapeOf(record);
+    // A `Type` is a record with other fields than `Type.of` tells of it.
+    if (!shape || !shape->fields || sameText(shape->tag, text("Type"))) {
+        return false;
+    }
+    for (int64_t i = 0; i < shape->arity; i++) {
+        out.add(text(i == 0 ? "{" : ","));
+        addJsonString(out, shape->fields[i]);
+        out.add(text(":"));
+        if (!addJson(out, partsOf(record)[i + 1], depth)) {
+            return false;
+        }
+    }
+    out.add(text("}"));
+    return true;
+}
+
+static auto addJson(Writer& out, Value value, int depth) -> bool {
+    if (depth > kDeepestJson) {
+        return false;
+    }
+    if (isKind(value, Kind::String)) {
+        addJsonString(out, textOf(value));
+        return true;
+    }
+    if (isNumber(value) || value == known.yes || value == known.no) {
+        addShown(out, value);
+        return true;
+    }
+    if (isList(value)) {
+        out.add(text("["));
+        for (auto rest = value; isKind(rest, Kind::Cell); rest = partsOf(rest)[1]) {
+            out.add(text(rest == value ? "" : ","));
+            if (!addJson(out, partsOf(rest)[0], depth + 1)) {
+                return false;
+            }
+        }
+        out.add(text("]"));
+        return true;
+    }
+    if (isMap(value)) {
+        return addJsonObject(out, value, depth + 1);
+    }
+    if (value == known.none ||
+        (isKind(value, Kind::Atom) && sameText(textOf(value), text("JSON.Null")))) {
+        out.add(text("null"));
+        return true;
+    }
+    if (!isKind(value, Kind::Tagged)) {
+        return false;
+    }
+    return partsOf(value)[0] == known.just ? addJson(out, partsOf(value)[1], depth + 1)
+                                           : addJsonRecord(out, value, depth + 1);
+}
+
+// intrinsic json.encode/1
+extern "C" auto kex_json_encode(Value value) -> Value {
+    Writer out(Kind::String, kShownRoom);
+    return addJson(out, value, 0) ? justOf(out.value()) : known.none;
+}
+
 // ── Bytes ───────────────────────────────────────────────────────────────────
 
 // How many bytes the UTF-8 character at `at` has, or 0 when none starts there.

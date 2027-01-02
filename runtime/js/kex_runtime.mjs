@@ -109,7 +109,7 @@ export class TryFailure extends Error {
 
 /** What a `rescue` is given, or a function that `.try` leaves (`tryOnly`); the rest goes on. */
 export function rescued(caught, tryOnly, outer) {
-  if (caught instanceof RangeError && /call stack/.test(caught.message)) {
+  if (caught instanceof RangeError && caught.message.includes("call stack")) {
     caught = new KexError("runtime error: stack overflow: recursion too deep");
   }
   if (!(caught instanceof TryFailure) && (tryOnly || !(caught instanceof KexError))) throw caught;
@@ -3134,6 +3134,201 @@ export function io_inspectRendered(value, rendered) {
 // intrinsic fun.patternMismatch/2
 export const fun_patternMismatch = (where, value) =>
   fail(`${where}runtime error: pattern mismatch — got ${io_inspect_plain(value)}`);
+
+// ── JSON ────────────────────────────────────────────────────────────────────
+//
+// The library reads and writes JSON in Kex too. These do the same faster, and
+// give None for what they leave to it: text that is not JSON, for it says what
+// is wrong and where, and values with no plain form in JSON.
+
+/** Thrown where the text or the value is left to the library. */
+const leftToLibrary = new Error("left to the library");
+
+const jsonNumber = /-?(?:0|[1-9][0-9]*)(\.[0-9]+)?([eE][+-]?[0-9]+)?/y;
+const halfCharacter = /[\ud800-\udbff](?![\udc00-\udfff])|(?:[^\ud800-\udbff]|^)[\udc00-\udfff]/;
+
+const codes = Object.fromEntries(Array.from(" \n\r\t\"\\/[]{},:tfn", (each) => [each, each.charCodeAt(0)]));
+
+class JsonReader {
+  /** @param {string} text @param {boolean} allowsComments */
+  constructor(text, allowsComments) {
+    this.text = text;
+    this.allowsComments = allowsComments;
+    this.at = 0;
+  }
+
+  document() {
+    const value = this.value();
+    this.skipSpace();
+    if (this.at !== this.text.length) throw leftToLibrary;
+    return value;
+  }
+
+  /** The code of the next character that is no space, which stays the next one. */
+  skipSpace() {
+    for (;;) {
+      const code = this.text.charCodeAt(this.at);
+      if (code === codes[" "] || code === codes["\n"] || code === codes["\r"] || code === codes["\t"]) this.at++;
+      else if (code !== codes["/"] || !this.allowsComments || !this.skipComment()) return code;
+    }
+  }
+
+  /** Goes past the comment that is next: whether there was one. */
+  skipComment() {
+    const isLine = this.text.startsWith("//", this.at);
+    if (!isLine && !this.text.startsWith("/*", this.at)) return false;
+    const end = this.text.indexOf(isLine ? "\n" : "*/", this.at + 2);
+    if (end < 0 && !isLine) throw leftToLibrary;
+    this.at = end < 0 ? this.text.length : isLine ? end : end + 2;
+    return true;
+  }
+
+  /** Goes past `first` or `second`, whichever is next: whether it was `first`. */
+  isFirstOf(first, second) {
+    const code = this.skipSpace();
+    if (code !== first && code !== second) throw leftToLibrary;
+    this.at++;
+    return code === first;
+  }
+
+  /** @returns {Value} */
+  value() {
+    switch (this.skipSpace()) {
+      case codes['"']: return this.string();
+      case codes["{"]: return this.object();
+      case codes["["]: return this.array();
+      case codes.t: return this.word("true", true);
+      case codes.f: return this.word("false", false);
+      case codes.n: return this.word("null", atom("JSON.Null"));
+      default: return this.number();
+    }
+  }
+
+  word(word, value) {
+    if (!this.text.startsWith(word, this.at)) throw leftToLibrary;
+    this.at += word.length;
+    return value;
+  }
+
+  number() {
+    jsonNumber.lastIndex = this.at;
+    const found = jsonNumber.exec(this.text);
+    if (!found) throw leftToLibrary;
+    this.at = jsonNumber.lastIndex;
+    const [written, fraction, exponent] = found;
+    const number = Number(written);
+    if (fraction === undefined && exponent === undefined) {
+      // `-0` is the Integer 0.
+      return Number.isSafeInteger(number) ? number + 0 : BigInt(written);
+    }
+    if (!Number.isFinite(number)) throw leftToLibrary;
+    return new Float(number);
+  }
+
+  string() {
+    const start = this.at++;
+    let isPlain = true;
+    for (;;) {
+      const code = this.text.charCodeAt(this.at);
+      if (code === codes['"']) break;
+      // Not past the end either, where it is NaN.
+      if (!(code >= 32)) throw leftToLibrary;
+      isPlain &&= code !== codes["\\"];
+      this.at += code === codes["\\"] ? 2 : 1;
+    }
+    this.at++;
+    return isPlain ? this.text.slice(start + 1, this.at - 1) : unescaped(this.text.slice(start, this.at));
+  }
+
+  array() {
+    this.at++;
+    if (this.skipSpace() === codes["]"]) {
+      this.at++;
+      return nil;
+    }
+    const first = new Cons(this.value(), nil);
+    let last = first;
+    while (this.isFirstOf(codes[","], codes["]"])) last = last.tail = new Cons(this.value(), nil);
+    return first;
+  }
+
+  object() {
+    this.at++;
+    let map = emptyMap;
+    if (this.skipSpace() === codes["}"]) {
+      this.at++;
+      return map;
+    }
+    do {
+      if (this.skipSpace() !== codes['"']) throw leftToLibrary;
+      const key = this.string();
+      this.isFirstOf(codes[":"], codes[":"]);
+      // The last of two with one key stays, as in the library.
+      map = map_put(map, key, this.value());
+    } while (this.isFirstOf(codes[","], codes["}"]));
+    return map;
+  }
+}
+
+/** The text of a JSON string with escapes, its quotes included. */
+function unescaped(written) {
+  let text;
+  try {
+    text = JSON.parse(written);
+  } catch {
+    throw leftToLibrary;
+  }
+  // `"\ud800"` is half of a character, which no Kex String has.
+  if (halfCharacter.test(text)) throw leftToLibrary;
+  return text;
+}
+
+/** `Just` what `work` gives, or None where it leaves that to the library. */
+function unlessLeft(work) {
+  try {
+    return just(work());
+  } catch (error) {
+    if (error === leftToLibrary) return atom("None");
+    throw error;
+  }
+}
+
+// intrinsic json.decode/1
+export const json_decode = (text) => unlessLeft(() => new JsonReader(text, false).document());
+
+// intrinsic json.decodeCommented/1
+export const json_decodeCommented = (text) => unlessLeft(() => new JsonReader(text, true).document());
+
+// What is wrong, and where: the library finds that itself.
+// intrinsic json.locateError/2
+export const json_locateError = () => atom("None");
+
+function jsonKey(key) {
+  if (typeof key === "string") return JSON.stringify(key);
+  if (key instanceof Atom && typeName(key) === "Atom") return JSON.stringify(key.name);
+  throw leftToLibrary;
+}
+
+/** @param {Value} value @returns {string} */
+function jsonOf(value) {
+  if (typeof value === "string") return JSON.stringify(value);
+  if (isNumber(value)) return show(value);
+  if (typeof value === "boolean") return String(value);
+  if (value === atom("None") || value === atom("JSON.Null")) return "null";
+  if (isTagged(value, "Just", 1)) return jsonOf(value.fields[0]);
+  if (isList(value)) return `[${elementsOf(value).map(jsonOf).join(",")}]`;
+  if (isMap(value)) {
+    const fields = elementsOf(map_entries(value)).map(([key, each]) => `${jsonKey(key)}:${jsonOf(each)}`);
+    return `{${fields.join(",")}}`;
+  }
+  // A `Type` is a record with other fields than `Type.of` tells of it.
+  const names = value instanceof Tagged && value.tag !== "Type" ? shapeOf(value)?.fields : undefined;
+  if (!names) throw leftToLibrary;
+  return `{${names.map((name, i) => `${JSON.stringify(name)}:${jsonOf(value.fields[i])}`).join(",")}}`;
+}
+
+// intrinsic json.encode/1
+export const json_encode = (value) => unlessLeft(() => jsonOf(value));
 
 // ── Input and output ────────────────────────────────────────────────────────
 
