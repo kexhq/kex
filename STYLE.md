@@ -840,6 +840,18 @@ ordering compares across them, and a literal pattern matches either side:
 `match x do 0 => ... end` catches `0.0`. Do not convert to compare, and do not
 write two clauses where one literal pattern covers both.
 
+**[A]** **A number of five digits or more has `_` between its thousands.** The
+size is then read at a glance, not counted:
+
+```kex
+let limit = args.first.to(Integer).or(2_000_000)     # not: 2000000
+let milliseconds = nanos / 1_000_000.0               # not: 1000000.0
+```
+
+Four digits stay together: `1000`, `1024`. So does a number that is a name and
+not an amount, such as an error code or a constant of another API, and a
+generated table.
+
 **[L]** Equality on floats is still equality on floats: `total == 0.1 + 0.2` is
 false for the usual reason, tower or no tower. Compare a computed float against
 a tolerance, and keep `==` for values you can name exactly — a literal, a

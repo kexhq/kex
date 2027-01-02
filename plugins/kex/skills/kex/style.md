@@ -105,6 +105,8 @@ end
   `[1, 2, 3]`. One space inside braces: `{ "name": "Kex" }`, `{ |n| n > 3 }`.
 - A parameter is `name: Type`; a record field is `name : Type`. The
   difference is deliberate.
+- `_` between the thousands of a number of five digits or more: `10_000`,
+  `1_000_000.0`. Four digits stay together: `1000`.
 - Comments are `# ` with one space, on their own line above the code or two
   spaces after it.
 
