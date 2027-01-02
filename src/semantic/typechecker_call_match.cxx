@@ -789,74 +789,20 @@ auto TypeChecker::chooseMatch(CallSite& site) -> std::optional<TypePtr> {
         }
     }
 
-    // When every full match is vacuous (params all Unknown/TypeVar, or only trait bounds — e.g. a
-    // trait default function with no type annotation) but concrete-typed arity matches exist that
-    // DIDN'T match while agreeing on the receiver, prefer the concrete sigs for error reporting so
-    // real type mismatches aren't masked by the generic overload.
-    if (!site.fullMatches.empty()) {
-        auto isVacuous = [&](const Signature* sig) {
-            return std::none_of(sig->params.begin(), sig->params.end(), [&](const TypePtr& p) {
-                return parameterKind(p) == ParameterKind::Concrete;
-            });
-        };
-        bool allVacuous = true;
-        for (const auto* fm : site.fullMatches) {
-            if (!isVacuous(fm)) {
-                allVacuous = false;
-                break;
-            }
-        }
-        // A receiver written as a type (`make Number do let to(...)`, read from source with its
-        // shape only) is more than a candidate that takes ANY receiver says: such a candidate is
-        // not the receiver's own, and its concrete parameters must not clear the full match. The
-        // prelude's `Number.to(String, format)` lost to the generic `to(A, Type<B>, Integer)` this
-        // way wherever interfaces come from source (the browser REPL), so `x.to(String,
-        // Number.format...)` was refused and `using Complex` never checked.
-        const auto anyReceiver = [&](const Signature* sig) {
-            return !sig->params.empty() &&
-                   parameterKind(sig->params.front()) == ParameterKind::Open;
-        };
-        const bool fullMatchNamesReceiver =
-            site.isDotCall &&
-            std::any_of(
-                site.fullMatches.begin(), site.fullMatches.end(),
-                [&](const Signature* sig) { return !sig->params.empty() && !anyReceiver(sig); });
-        if (allVacuous) {
-            bool hasConcrete = false;
-            for (const auto* am : site.arityMatches) {
-                if (isVacuous(am) ||
-                    std::find(site.fullMatches.begin(), site.fullMatches.end(), am) !=
-                        site.fullMatches.end()) {
-                    continue;
-                }
-                if (fullMatchNamesReceiver && anyReceiver(am)) {
-                    continue;
-                }
-                // Only a concrete sig that accepts the FIRST argument speaks
-                // for this call. For a receiver call that argument is the
-                // receiver, and a concrete sig for some other receiver type
-                // must not mask a legitimately matching generic default (a
-                // user type's trait default function, say).
-                //
-                // The same holds for a plain call, where the rule used to be
-                // skipped: the prelude's receiver functions are all callable
-                // bare through UFCS, so `merge : {A: B} -> {A: B} -> {A: B}`
-                // was a "concrete candidate" for a user's own
-                // `merge : Number -> Number -> Number`, cleared its full match
-                // and reported `merge(4, 2)` as expecting a Map. Any prelude
-                // function name a program reused as a free function with
-                // trait-bounded parameters was unusable (kexhq/kex#208).
-                if (!am->params.empty() && !site.argTypes.empty() &&
-                    !argumentFits(site, 0, am->params[0])) {
-                    continue;
-                }
-                hasConcrete = true;
-                break;
-            }
-            if (hasConcrete) {
-                site.fullMatches.clear();
-            }
-        }
+    // A type's own function replaces the trait's default: `[1, 2].contains?("a")` is List's
+    // `contains?`, refused, not the one `Enumerable` has for any element. One written for some type
+    // (`to(String)`) is another function beside `to(Integer)`.
+    if (!site.argTypes.empty() && !isOpenType(site.argTypes.front()) &&
+        std::ranges::any_of(site.arityMatches, [&](const Signature* own) {
+            return !own->params.empty() && !isOpenType(own->params.front()) &&
+                   argumentFits(site, 0, own->params.front());
+        })) {
+        std::erase_if(site.fullMatches, [&](const Signature* candidate) {
+            return isTraitDefault(*candidate, site.name) &&
+                   std::ranges::none_of(candidate->params, [&](const TypePtr& param) {
+                       return parameterKind(param) == ParameterKind::Concrete;
+                   });
+        });
     }
 
     // With no evidence about the receiver, prefer an overload whose receiver is itself generic.

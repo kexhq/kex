@@ -207,8 +207,6 @@ auto TypeChecker::resetForCheck() -> void {
     m_importedTypeBindings.clear();
     m_slotFunctionNames.clear();
     m_makeFunctionNames.clear();
-    m_makeFunctionReceivers.clear();
-    m_makeFunctionArities.clear();
     m_qualifiedPublished.clear();
     m_overloadPurity.clear();
     m_scopedDeclaredSignatures.clear();

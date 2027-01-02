@@ -66,6 +66,18 @@ auto TypeChecker::reportArityMismatch(CallSite& site) -> TypePtr {
     return (*site.sigs)[0].result;
 }
 
+auto TypeChecker::isTraitDefault(const Signature& signature, const std::string& name) const
+    -> bool {
+    if (signature.params.empty()) {
+        return false;
+    }
+    const auto receiver = resolve(signature.params.front());
+    const auto* bound = std::get_if<ConstrainedType>(&receiver->kind);
+    const auto* trait = bound ? m_traits.get(bound->traitName) : nullptr;
+    return trait &&
+           std::ranges::find(trait->defaultFunctions, name) != trait->defaultFunctions.end();
+}
+
 auto TypeChecker::reportMismatch(CallSite& site) -> TypePtr {
     // A union argument the overloads cover member by member: each member has one that takes it, so
     // the value picks the clause when the call runs. No single overload takes the whole union,
@@ -82,114 +94,13 @@ auto TypeChecker::reportMismatch(CallSite& site) -> TypePtr {
     // the headline message, then list every candidate signature tried,
     // Elm-style. Prefer a concrete sig that agrees on the receiver over a
     // vacuous or foreign-receiver one for error reporting.
-    //
-    // Before any of that: a make-block function of this name whose receiver
-    // accepts the call's first argument answers this call on both backends,
-    // even though its signature is only registered once its definition is
-    // reached — a sibling defined lower in the block (a `private do` helper
-    // is the usual shape) is missing from the candidates above, and the
-    // mismatch would be reported against an unrelated import that happens
-    // to own the name. The runtime dispatches to the block's own function;
-    // the checker must not reject what the backends run (kexhq/kex#292).
-    if (!site.argTypes.empty()) {
-        if (auto owners = m_makeFunctionReceivers.find(site.name);
-            owners != m_makeFunctionReceivers.end()) {
-            auto receiverArg = resolve(site.argTypes.front());
-            // Only when the block's own signature is genuinely missing from `arityMatches` — the
-            // registration-order gap this exists for. Once it IS registered, it is already one of
-            // the candidates just rejected on the merits, and must report the same argument-type
-            // error it always did rather than being waved through by receiver alone
-            // (`5.describe(42)` on `make Int do describe :> String -> String ... end`). A generic
-            // receiver (`Qty<A>` for `make Qty<D>`) takes the argument without being equal to it:
-            // `q2.plus(q3)` with two different `D`s was waved through.
-            const auto takesReceiver = [&](const Signature& sig) {
-                if (sig.params.empty()) {
-                    return false;
-                }
-                const auto candidate = resolve(sig.params.front());
-                if (typesEqual(candidate, receiverArg)) {
-                    return true;
-                }
-                const auto* own = std::get_if<NamedType>(&candidate->kind);
-                const auto* given = std::get_if<NamedType>(&receiverArg->kind);
-                return own && given && own->name == given->name &&
-                       argMatchesParam(receiverArg, candidate);
-            };
-            bool receiverAlreadyCandidate = std::any_of(
-                site.arityMatches.begin(), site.arityMatches.end(),
-                [&](const Signature* sig) { return takesReceiver(*sig); });
-            // Registered but not among `arityMatches`, because it does not take these arguments, is
-            // no gap either: `255.to(String, radix: "x")` beside a program's own `to(String, fmt:
-            // Fmt)` was waved through as Unknown, and BEAM then failed with badarg. Only one that
-            // refuses them counts: a function that would take the call but is merely out of the
-            // candidates' reach (a `make Outer.Tcp.Conn` inside `module Outer`, called from `main`)
-            // is still the gap.
-            const auto refuses = [&](const Signature& sig) {
-                if (!takesReceiver(sig)) {
-                    return false;
-                }
-                if (sig.params.size() != site.argTypes.size()) {
-                    return true;
-                }
-                for (size_t i = 1; i < site.argTypes.size(); ++i) {
-                    if (!argMatchesParam(site.argTypes[i], resolve(sig.params[i]))) {
-                        return true;
-                    }
-                }
-                return false;
-            };
-            if (const auto registered = m_receiverSignatures.find(site.name);
-                registered != m_receiverSignatures.end()) {
-                receiverAlreadyCandidate =
-                    receiverAlreadyCandidate ||
-                    std::any_of(registered->second.begin(), registered->second.end(), refuses);
-            }
-            // The block's function must also take this many arguments: `this.sum()` against `let
-            // sum(books)` is no call to it, and waving it through let the backends pick different
-            // functions.
-            bool arityFits = true;
-            if (auto arities = m_makeFunctionArities.find(site.name);
-                arities != m_makeFunctionArities.end() && !arities->second.empty()) {
-                arityFits = std::any_of(
-                    arities->second.begin(), arities->second.end(), [&](const auto& range) {
-                        return site.argTypes.size() >= range.first &&
-                               site.argTypes.size() <= range.second;
-                    });
-            }
-            if (!receiverAlreadyCandidate && arityFits) {
-                for (const auto& owner : owners->second) {
-                    if (argMatchesParam(receiverArg, resolve(owner))) {
-                        return Type::unknown();
-                    }
-                }
-            }
-        }
-    }
-    // A trait default as the trait itself declares it (`Enumerable -> (T -> Bool) -> [T]`, from the
-    // prelude's interface or the trait's own check) whose element type is still unbound (`Unknown`)
-    // is the template each implementing type gets its own copy of, not a candidate. One whose types
-    // are all written (`Showable -> Type<String> -> String?`) is.
     auto isVacuousSig = [&](const Signature* sig) {
-        if (!sig->params.empty()) {
-            const auto receiver = resolve(sig->params.front());
-            if (isThisPlaceholder(receiver)) {
-                return true;
-            }
-            const bool unbound =
-                std::any_of(sig->params.begin() + 1, sig->params.end(), mentionsUnknownParam);
-            if (const auto* bound = std::get_if<ConstrainedType>(&receiver->kind);
-                unbound && bound) {
-                if (const auto* trait = m_traits.get(bound->traitName);
-                    trait && std::find(
-                                 trait->defaultFunctions.begin(), trait->defaultFunctions.end(),
-                                 site.name) != trait->defaultFunctions.end()) {
-                    return true;
-                }
-            }
-        }
-        return std::none_of(sig->params.begin(), sig->params.end(), [&](const TypePtr& p) {
-            return parameterKind(p) == ParameterKind::Concrete;
-        });
+        return (!sig->params.empty() && isThisPlaceholder(resolve(sig->params.front()))) ||
+               (isTraitDefault(*sig, site.name) &&
+                std::any_of(sig->params.begin(), sig->params.end(), mentionsUnknownParam)) ||
+               std::none_of(sig->params.begin(), sig->params.end(), [&](const TypePtr& p) {
+                   return parameterKind(p) == ParameterKind::Concrete;
+               });
     };
     // When NO candidate agrees on the receiver — `Result<Date, _>.iso`, where every `iso` belongs
     // to some other type — the loop below never fires and the headline names whatever was

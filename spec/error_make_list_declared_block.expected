@@ -1,0 +1,8 @@
+spec/error_make_list_declared_block.kex:15:56: [KEXET-0463]: Error, cannot add Integer and String
+   |
+15 |   IO.printLine(["fig"].foldOver(0) { |sum, word| sum + word })
+   |                                                  ^^^^^^^^^^
+spec/error_make_list_declared_block.kex:14:69: [KEXET-0101]: Error, undefined function `nothing` for `String`
+   |
+14 |   IO.printLine(["fig"].foldOver(0) { |sum, word| sum + word.nothing })
+   |                                                        ^^^^^^^^^^^^

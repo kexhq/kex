@@ -1,0 +1,24 @@
+spec/error_own_function_over_trait_default.kex:5:33: [KEXET-0491]: Error, `contains?` expects argument 2 to be Integer, but got String
+
+contains? : Range<A> -> A -> Bool
+
+contains? : String -> String -> Bool
+
+contains? : [A] -> A -> Bool
+
+contains? : {A: B} -> (A, B) -> Bool
+  |
+5 |   IO.printLine([1, 2].contains?("a"))
+  |                                 ^^^ this has type String
+spec/error_own_function_over_trait_default.kex:6:32: [KEXET-0491]: Error, `contains?` expects argument 2 to be String, but got Integer
+
+contains? : Range<A> -> A -> Bool
+
+contains? : String -> String -> Bool
+
+contains? : [A] -> A -> Bool
+
+contains? : {A: B} -> (A, B) -> Bool
+  |
+6 |   IO.printLine(["x"].contains?(1))
+  |                                ^ this has type Integer

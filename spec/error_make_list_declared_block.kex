@@ -1,0 +1,16 @@
+# kex: check-only
+# The block's `word` is a String, as `foldOver` declares: `nothing` is no function of one.
+make [X] do
+  foldOver :> A -> (A -> X -> A) -> A
+  let foldOver(acc, f) do
+    match this do
+      [] => acc
+      [x | rest] => rest.foldOver(f(acc, x), f)
+    end
+  end
+end
+
+main do
+  IO.printLine(["fig"].foldOver(0) { |sum, word| sum + word.nothing })
+  IO.printLine(["fig"].foldOver(0) { |sum, word| sum + word })
+end

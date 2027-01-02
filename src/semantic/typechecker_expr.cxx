@@ -3663,14 +3663,13 @@ auto TypeChecker::noteAnnotatedReceiver(
 
 auto TypeChecker::annotatedReceiverKey(const TypePtr& receiverType, std::size_t arity) const
     -> std::string {
-    const auto receiver = resolve(receiverType);
-    const auto* named = std::get_if<NamedType>(&receiver->kind);
-    const bool generic =
-        named &&
-        std::all_of(named->typeArgs.begin(), named->typeArgs.end(), [&](const TypePtr& arg) {
-            return std::holds_alternative<TypeVar>(resolve(arg)->kind);
-        });
-    return typeToString(generic ? headShapeOf(receiver) : receiver) + "/" + std::to_string(arity);
+    // Each reading of `make [X]` has an `X` of its own: which one says nothing about the type.
+    const std::function<TypePtr(const TypePtr&)> anyLetter = [&](const TypePtr& type) {
+        const auto part = resolve(type);
+        return std::holds_alternative<TypeVar>(part->kind) ? Type::unknown()
+                                                           : mapTypeChildren(part, anyLetter);
+    };
+    return typeToString(anyLetter(receiverType)) + "/" + std::to_string(arity);
 }
 
 auto TypeChecker::bindThis(const TypePtr& type, const TypePtr& receiver) -> TypePtr {

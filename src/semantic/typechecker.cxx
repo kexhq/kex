@@ -3330,50 +3330,6 @@ auto TypeChecker::registerMakeSignature(const ast::MakeDef& def, const std::stri
             target = std::move(saved);
         }
     } restoreHoles{m_currentMakeHoles, savedMakeHoles};
-    // Every function this block defines, keyed by the RECEIVER it answers on —
-    // needed before the body is checked, when the function's own signature is
-    // not registered yet. A sibling defined lower in the block (a `private
-    // do` helper especially) is then missing from the call-site candidate
-    // list, and a same-named import's mismatch read as this call's error
-    // (kexhq/kex#292).
-    {
-        auto record = [&](const ast::FunctionDef& fn) {
-            auto& owners = m_makeFunctionReceivers[fn.name];
-            auto resolvedReceiver = resolve(receiver);
-            if (std::none_of(owners.begin(), owners.end(), [&](const TypePtr& existing) {
-                    return typesEqual(existing, resolvedReceiver);
-                })) {
-                owners.push_back(std::move(resolvedReceiver));
-            }
-            auto& arities = m_makeFunctionArities[fn.name];
-            for (const auto& clause : fn.clauses) {
-                const auto required = static_cast<std::size_t>(std::count_if(
-                    clause.params.begin(), clause.params.end(),
-                    [](const ast::Param& param) { return !param.defaultValue; }));
-                arities.emplace_back(required + 1, clause.params.size() + 1);
-            }
-        };
-        for (const auto& item : def.body) {
-            if (const auto* fn = std::get_if<std::unique_ptr<ast::FunctionDef>>(&item)) {
-                if (*fn) {
-                    record(**fn);
-                }
-            } else if (
-                const auto* visibility =
-                    std::get_if<std::unique_ptr<ast::VisibilityBlock>>(&item)) {
-                if (!*visibility) {
-                    continue;
-                }
-                for (const auto& inner : (*visibility)->items) {
-                    if (const auto* vfn = std::get_if<std::unique_ptr<ast::FunctionDef>>(&inner)) {
-                        if (*vfn) {
-                            record(**vfn);
-                        }
-                    }
-                }
-            }
-        }
-    }
     // Record which of these functions a `private do ... end` block hides, now
     // that the receiver type has a name to key them by.
     if (auto* named = std::get_if<NamedType>(&receiver->kind)) {
