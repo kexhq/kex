@@ -122,6 +122,54 @@ let place = "";
 
 export const placeNow = () => place;
 
+/** What a `return` in a block leaves the function with that the block is written in. */
+class Returned {
+  constructor(call, value) {
+    this.call = call;
+    this.value = value;
+  }
+}
+
+// intrinsic return.scope/1
+/** Calls a function's whole body, with what a `return` in one of its blocks names this call by. */
+export function return_scope(body) {
+  const call = { isOver: false, process: running };
+  const outer = place;
+  try {
+    return apply(body, call);
+  } catch (caught) {
+    return returnedTo(call, caught, outer);
+  } finally {
+    call.isOver = true;
+  }
+}
+
+// blocks return.scope/1
+export function* return_scope$waiting(body) {
+  const call = { isOver: false, process: running };
+  const outer = place;
+  try {
+    return yield* apply$waiting(body, call);
+  } catch (caught) {
+    return returnedTo(call, caught, outer);
+  } finally {
+    call.isOver = true;
+  }
+}
+
+function returnedTo(call, caught, outer) {
+  if (!(caught instanceof Returned) || caught.call !== call) throw caught;
+  place = outer;
+  return caught.value;
+}
+
+// intrinsic return.leave/2
+/** Goes back to `call`, or gives the value where that is over or another process's. */
+export function return_leave(call, value) {
+  if (call.isOver || call.process !== running) return value;
+  throw new Returned(call, value);
+}
+
 // intrinsic value.enter/1
 /** Before a call of a library function at `site`: where the one around it was called. */
 export function value_enter(site) {

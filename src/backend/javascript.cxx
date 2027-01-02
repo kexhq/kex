@@ -732,9 +732,6 @@ private:
         choose(values(n.subjects), clausesOf(n), into);
     }
     auto write(const ir::Return& n, const Into&) -> void {
-        if (m_inLambda) {
-            unsupported("a `return` in a block", kTarget);
-        }
         emit(n.value, {Into::Return, {}});
     }
     auto write(const ir::TryThrow& n, const Into&) -> void {

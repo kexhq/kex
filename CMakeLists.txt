@@ -318,6 +318,8 @@ add_library(kex_lib
     src/backend/whole_program.cxx
     src/backend/waiting.cxx
     src/backend/conversions.cxx
+    src/backend/block_returns.cxx
+    src/backend/inner_loops.cxx
     src/backend/list_loops.cxx
     src/backend/javascript.cxx
     src/backend/llvm.cxx

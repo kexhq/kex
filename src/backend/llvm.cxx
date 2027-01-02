@@ -1050,9 +1050,6 @@ private:
         choose(values(n.subjects), clausesOf(n), join);
     }
     auto write(const ir::Return& n, Join*) -> void {
-        if (m_inLambda) {
-            unsupported("a `return` in a block", kTarget);
-        }
         emit(n.value, nullptr);
     }
     auto write(const ir::TryThrow& n, Join*) -> void {

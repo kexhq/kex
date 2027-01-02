@@ -1,7 +1,9 @@
 #include "backend.hxx"
+#include "block_returns.hxx"
 #include "conversions.hxx"
-#include "list_loops.hxx"
 #include "emitting.hxx"
+#include "inner_loops.hxx"
+#include "list_loops.hxx"
 
 #include "../common/well_known.hxx"
 #include "../ir/clone.hxx"
@@ -309,6 +311,8 @@ public:
         }
         program.shapes = std::move(m_made);
         buildListsInLoops(program.functions);
+        writeBlockReturns(program.functions);
+        liftInnerLoops(program.functions);
         convertTypes(program.functions);
         if (convertTypes(program.functions) != 0) {
             throw std::logic_error("the types of the program's values do not agree");
