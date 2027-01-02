@@ -61,7 +61,7 @@ make test-wasm    # + runs the interpreter test suite via Node
 
 ## Code Style
 
-- Never let Python, JavaScript, TypeScript into the repository.
+- Never let Python, JavaScript, TypeScript into the repository. The one exception is the browser backend's runtime, in TypeScript, and its tests (`docs/backend-design.md`).
 - C++20
 - Formatted by clang-format 20 per `.clang-format`: run `make format` after editing C++ (it uses `clang-format-20` from PATH when there is one, else plain `clang-format`, which must then be version 20); CI's `format` job (`make format-check`) fails on unformatted code
   - `make format` only touches files git tracks (`git ls-files`), so a new `.cxx`/`.hxx` is skipped until it is `git add`ed: add new files first, then format
