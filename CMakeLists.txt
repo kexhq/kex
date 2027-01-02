@@ -273,6 +273,7 @@ add_library(kex_lib
     src/semantic/receiver_conflicts.cxx
     src/semantic/alias_cycles.cxx
     src/semantic/constructors.cxx
+    src/semantic/make_bounds.cxx
     src/semantic/make_owners.cxx
     src/semantic/make_value_test.cxx
     src/semantic/types.cxx

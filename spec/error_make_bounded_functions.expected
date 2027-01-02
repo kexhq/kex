@@ -1,0 +1,38 @@
+spec/error_make_bounded_functions.kex:15:35: [KEXET-0462]: Error, `other` is not defined for every `A`, which stands for any type
+   |
+15 |   let bad -> Integer = @item.other
+   |                        ^^^^^^^^^^^
+spec/error_make_bounded_functions.kex:18:38: [KEXET-0462]: Error, `cost` is not defined for every `A`, which stands for any type
+   |
+18 |   let unbound -> Integer = @item.cost
+   |                            ^^^^^^^^^^
+spec/error_make_bounded_functions.kex:25:22: [KEXET-0491]: Error, `price` expects argument 1 to be Costed, but got [String]
+
+price : Costed -> Integer
+   |
+23 | let price(x: Costed) -> Integer = x.cost
+   |              ------ expected because of this parameter
+  ...
+25 |   IO.printLine(price(["no"]))
+   |                      ^^^^^^ this has type [String]
+spec/error_make_bounded_functions.kex:26:22: [KEXET-0491]: Error, `price` expects argument 1 to be Costed, but got [[String]]
+
+price : Costed -> Integer
+   |
+23 | let price(x: Costed) -> Integer = x.cost
+   |              ------ expected because of this parameter
+  ...
+26 |   IO.printLine(price([["no"]]))
+   |                      ^^^^^^^^ this has type [[String]]
+spec/error_make_bounded_functions.kex:27:27: [KEXET-0511]: Error, `cost` only works on [String] when String is Costed, and String isn't
+   |
+27 |   IO.printLine(["no"].cost)
+   |                ^^^^^^^^^^^
+spec/error_make_bounded_functions.kex:33:3: [KEXET-0123]: Error, `text` declared to return String but body returns `A`, which stands for any type
+   |
+33 |   let text -> String = @item.merge(@item)
+   |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+spec/error_make_bounded_functions.kex:34:54: [KEXET-0462]: Error, `nothing` is not defined for every `A`, which stands for any type
+   |
+34 |   let chained -> Integer = @item.merge(@item).nothing
+   |                            ^^^^^^^^^^^^^^^^^^^^^^^^^^

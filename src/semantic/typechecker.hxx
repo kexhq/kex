@@ -1436,6 +1436,7 @@ private:
     // returns a type has decided the call.
     struct CallSite;
     auto typeOfOpenReceiver(CallSite& site) -> std::optional<TypePtr>;
+    auto typeOfBoundedReceiver(CallSite& site) -> std::optional<TypePtr>;
     auto layOutArguments(CallSite& site) -> void;
     auto selectedTypeArgument(CallSite& site, std::size_t i, const TypePtr& param) -> TypePtr;
     // How argument `i` of the call goes where `writtenParam` is wanted, and whether it does.
@@ -1524,8 +1525,9 @@ private:
     // their written names (`T`), not as a renamed variable.
     auto withWrittenLetters(const TypePtr& type) const -> TypePtr;
     // Whether `letter` is one the current `make` bounds: the `A` of `make A is
-    // Comparable => Span<A>`.
-    auto hasMakeBound(const TypePtr& letter) const -> bool;
+    // Comparable => Span<A>`, and the trait: one with a `function`, if that is given.
+    auto makeBoundOf(const TypePtr& letter, const std::string& function = {}) const
+        -> std::optional<std::string>;
     // `name` is a record's, and nothing callable has it: `Point(x: 1)` means
     // `Point { x: 1 }`.
     auto recordCalledLikeFunction(const std::string& name) const -> bool;
