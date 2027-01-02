@@ -2267,27 +2267,25 @@ auto collectMetadata(const kex::ast::Program& program, const CollectOptions& opt
     // has to travel with it or a stdlib capability cannot be replaced by any
     // importer (kexhq/kex#143).
     if (!opts.moduleName.empty()) {
-        std::function<bool(const ast::ModuleDef&, const std::string&)> visit =
-            [&](const ast::ModuleDef& mod, const std::string& parent) -> bool {
-            const auto path = ast::nestedModulePath(parent, mod.name);
-            if (path == opts.moduleName) {
-                chunk.metadata.isCapability = mod.isCapability;
-                return true;
-            }
-            for (const auto& item : mod.body) {
-                if (const auto* nested = std::get_if<std::unique_ptr<ast::ModuleDef>>(&item)) {
-                    if (*nested && visit(**nested, path)) {
-                        return true;
+        // Any part may be the one: `module Vault` can come before `capability
+        // Vault`.
+        std::function<void(const ast::ModuleDef&, const std::string&)> visit =
+            [&](const ast::ModuleDef& mod, const std::string& parent) {
+                const auto path = ast::nestedModulePath(parent, mod.name);
+                if (path == opts.moduleName && mod.isCapability) {
+                    chunk.metadata.isCapability = true;
+                }
+                for (const auto& item : mod.body) {
+                    if (const auto* nested = std::get_if<std::unique_ptr<ast::ModuleDef>>(&item);
+                        nested && *nested) {
+                        visit(**nested, path);
                     }
                 }
-            }
-            return false;
-        };
+            };
         for (const auto& item : program.items) {
-            if (const auto* mod = std::get_if<std::unique_ptr<ast::ModuleDef>>(&item)) {
-                if (*mod && visit(**mod, "")) {
-                    break;
-                }
+            if (const auto* mod = std::get_if<std::unique_ptr<ast::ModuleDef>>(&item);
+                mod && *mod) {
+                visit(**mod, "");
             }
         }
         // Every part declared `capability` names its members.

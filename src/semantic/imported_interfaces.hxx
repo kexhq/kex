@@ -82,6 +82,10 @@ struct ImportedModuleInterface {
     // module boundary a stdlib capability is invisible to every consumer
     // (kexhq/kex#143).
     bool isCapability = false;
+    // The members the capability itself declares, where the interface lists
+    // them: a module of the same name may add helpers beside them, which no
+    // stand-in has to define (kexhq/kex#1706).
+    std::vector<std::string> capabilityMembers;
     // One of this build's own modules, checked apart from its importers:
     // `using` it brings its functions in as a merged module
     // of the program would, bare and by UFCS. The prelude's are reached
