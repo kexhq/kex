@@ -1444,6 +1444,7 @@ private:
     auto argumentFit(CallSite& site, std::size_t i, const TypePtr& writtenParam) -> ArgFit;
     auto argumentFits(CallSite& site, std::size_t i, const TypePtr& writtenParam) -> bool;
     auto typeFromReceiver(CallSite& site) -> std::optional<TypePtr>;
+    auto gatherCandidates(CallSite& site) -> std::optional<TypePtr>;
     auto typeFromScope(CallSite& site) -> std::optional<TypePtr>;
     auto findUserFunctions(CallSite& site) -> std::optional<TypePtr>;
     // Where a candidate is from: a plain function in scope, or a `make` not of the library's.
@@ -1457,6 +1458,7 @@ private:
     auto findImportedFunctions(CallSite& site) -> void;
     auto narrowImportedFunctions(CallSite& site) -> std::optional<TypePtr>;
     auto mergeCandidates(CallSite& site) -> std::optional<TypePtr>;
+    auto answerByRequirement(CallSite& site, std::vector<Signature> requirements) -> void;
     auto typeWithoutCandidates(CallSite& site) -> TypePtr;
     auto placeNamedArguments(CallSite& site) -> std::optional<TypePtr>;
     auto typeBeforeMatching(CallSite& site) -> std::optional<TypePtr>;
@@ -2044,10 +2046,11 @@ private:
     // take. None for any other requirement.
     auto constructorRequirementAt(const Signature& required, const TypePtr& implementingType)
         -> std::optional<Signature>;
-    // A requirement of the trait whose default is being checked, as called on
-    // `this` there: the trait's parameters in the default's own letters, the
-    // rest fresh, and the receiver first.
-    auto traitRequirementInDefault(const Signature& required) -> Signature;
+    // A trait's requirement as a function called on `receiver`, which comes first and stands for
+    // `This`. Its letters are fresh, except for the trait's own inside one of its defaults.
+    auto
+    requirementSignature(const Signature& required, const TraitDef& trait, const TypePtr& receiver)
+        -> Signature;
     // An inherited default's result, per implementing type, left for the
     // trait's body to answer: that type, and the result's variable.
     std::unordered_multimap<const ast::FunctionClause*, std::pair<TypePtr, int>>

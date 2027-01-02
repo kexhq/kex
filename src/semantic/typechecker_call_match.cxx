@@ -242,71 +242,8 @@ auto TypeChecker::typeBeforeMatching(CallSite& site) -> std::optional<TypePtr> {
         }
     }
 
-    // Trait-bounded receiver: `item.describe()` where `item: Describable`. The trait function takes
-    // priority over imported overloads of the same name.
-    if (!site.argTypes.empty()) {
-        auto receiver = resolve(site.argTypes[0]);
-        if (auto* ct = std::get_if<ConstrainedType>(&receiver->kind)) {
-            if (const TraitDef* trait = m_traits.get(ct->traitName)) {
-                for (const auto& req : trait->requiredFunctions) {
-                    if (req.name == site.name) {
-                        return req.result;
-                    }
-                }
-            }
-        }
-    }
-
-    // Namespace call heuristic: `BuiltIn.foo(x)` or any call where the
-    // receiver resolves to Unknown (an undefined namespace sentinel like
-    // `BuiltIn`). The UFCS desugaring adds the receiver as argTypes[0], but
-    // if the receiver is Unknown and no overload matches the full arity while
-    // overloads DO match with the receiver dropped, treat it as a plain
-    // function call through a namespace — drop argTypes[0] and re-check.
-    //
-    // Not for a known module's function called by its qualified name
-    // (`Type.fieldValues(value, 0)`): its arguments carry no receiver, so the
-    // first one is an argument, and dropping it because it is an `Any` let an
-    // extra argument through to fail at run time.
-    if (!site.argTypes.empty() && (isUndetermined(site.argTypes[0])) &&
-        !kex::mangle::hasScope(site.name)) {
-        bool anyFullMatch = false;
-        bool anyDroppedMatch = false;
-        for (const auto& sig : *site.sigs) {
-            if (sig.params.size() == site.argTypes.size()) {
-                bool matches = true;
-                for (size_t i = 0; i < sig.params.size(); i++) {
-                    if (!argumentFits(site, i, sig.params[i])) {
-                        matches = false;
-                        break;
-                    }
-                }
-                anyFullMatch = anyFullMatch || matches;
-            }
-            if (sig.params.size() == site.argTypes.size() - 1) {
-                bool matches = true;
-                for (size_t i = 0; i < sig.params.size(); i++) {
-                    if (!argumentFits(site, i + 1, sig.params[i])) {
-                        matches = false;
-                        break;
-                    }
-                }
-                anyDroppedMatch = anyDroppedMatch || matches;
-            }
-        }
-        if (!anyFullMatch && anyDroppedMatch) {
-            return checkCall(site.name, {site.argTypes.begin() + 1, site.argTypes.end()}, site.loc);
-        }
-    }
-
-    // Name collision guard: a make-block function isn't registered here at all (see
-    // checkFunctionDef), so `this.modulo(...)` inside a user-defined `make CustomType do let
-    // modulo(...) ... end` would otherwise get checked against an imported `modulo` signature
-    // purely because the names match — a different, unrelated function. Applies to any receiver
-    // type (NamedType or primitive) — if no overload's first param can accept the receiver, this is
-    // a make-block dot call, not a known function call. For primitive receivers outside of make
-    // blocks (m_currentMakeType is empty), imported interfaces are authoritative and a mismatch is
-    // a real type error.
+    // No function of the name takes this receiver: an error, unless the type has the function in a
+    // way no signature here shows (a field of an imported record, a trait's default).
     if (site.isDotCall && !site.argTypes.empty() &&
         (std::holds_alternative<NamedType>(site.argTypes[0]->kind) ||
          (!site.hasUser && m_currentMakeType &&
@@ -359,16 +296,6 @@ auto TypeChecker::typeBeforeMatching(CallSite& site) -> std::optional<TypePtr> {
                 anyConstrainedFirstParam = false;
             }
         }
-        // A receiver no candidate accepts is usually the guard's case above —
-        // but not when the receiver type is fully known and we are in
-        // ordinary code. `Date.of(...).iso` (a `Date` function on a
-        // `Result<Date, TimeError>`) landed here and was waved through, which
-        // is why it only failed at runtime, as `if_clause` on BEAM. Fall
-        // through to the mismatch report instead.
-        //
-        // Inside a make block the tables are incomplete on purpose (the type
-        // under check has its own functions unregistered — see checkFunctionDef),
-        // and a gradual receiver genuinely isn't known, so both stay permissive.
         // `date.day` is a field read, not a call to Integer's `day`. Local
         // record layouts are known by name; an IMPORTED record's are not —
         // `recordArities` counts fields without naming them — so any field
@@ -401,47 +328,8 @@ auto TypeChecker::typeBeforeMatching(CallSite& site) -> std::optional<TypePtr> {
                 return required->result;
             }
         }
-        // Inside a `make` block, its own type calling one of its own functions is as provable as
-        // outside it: every function of the block is registered before any body is checked
-        // (`this.countdown()` for `countdown(k)`).
-        const bool ownBlockCall = [&] {
-            if (!m_inMakeBlock || !ownFunctionOfMake(site.name)) {
-                return false;
-            }
-            const auto* receiver = std::get_if<NamedType>(&resolve(site.argTypes[0])->kind);
-            const auto* own = std::get_if<NamedType>(&resolve(m_currentMakeType)->kind);
-            return receiver && own && ownTypeIdentity(receiver->name) == ownTypeIdentity(own->name);
-        }();
-        // So is a slot of the receiver's serving, registered before any body too: `this.add()` in
-        // `make Server<Tally>` for `slot add(by)` passed the check, and failed at run time
-        // (kexhq/kex#1091).
-        const bool slotCall = servingSlotWaits(site.argTypes[0], site.name).has_value();
-        // The leniency inside a `make` block is for its own type only, the one whose tables may
-        // still be filling: a receiver of another type is as known there as outside.
-        // `self.watch(worker, ~ended, 7)` in a slot, `self` a `Server<Guard>` inside `make Guard`,
-        // checked clean and failed to lower (kexhq/kex#1158).
-        const bool ownTypeReceiver = [&] {
-            // A module's function, called through its path (`Math.sqrt(this, 0)` in `make
-            // Integer`), is none of the block's own.
-            if (!m_inMakeBlock || !m_currentMakeType || kex::mangle::hasScope(site.name)) {
-                return false;
-            }
-            const auto receiverType = resolve(site.argTypes[0]);
-            const auto ownType = resolve(m_currentMakeType);
-            const auto* receiver = std::get_if<NamedType>(&receiverType->kind);
-            const auto* own = std::get_if<NamedType>(&ownType->kind);
-            if (receiver && own) {
-                return ownTypeIdentity(receiver->name) == ownTypeIdentity(own->name);
-            }
-            // A Bool or an Integer is the block's own type only in `make Bool` or `make Integer`:
-            // `IO.printLine(true, 0)` in `make Probe` checked clean, then printed `true0` on the
-            // walker and was an undefined function on BEAM (found by `make fuzz-metamorphic`).
-            if (!receiver && isFullyConcrete(ownType)) {
-                return typesEqual(receiverType, ownType);
-            }
-            return true;
-        }();
-        const bool provableMismatch = (!ownTypeReceiver || ownBlockCall || slotCall) &&
+        // What a trait default's `This` has beyond its trait is not known there.
+        const bool provableMismatch = !isThisPlaceholder(resolve(site.argTypes[0])) &&
                                       isFullyConcrete(headShapeOf(site.argTypes[0])) &&
                                       !receiverIsField && !traitProvides &&
                                       !anyUnknownParamCandidate;

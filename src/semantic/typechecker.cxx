@@ -5481,13 +5481,14 @@ auto TypeChecker::constructorRequirementAt(
     return applied;
 }
 
-auto TypeChecker::traitRequirementInDefault(const Signature& required) -> Signature {
+auto TypeChecker::requirementSignature(
+    const Signature& required, const TraitDef& trait, const TypePtr& receiver) -> Signature {
     const int varMark = m_nextTypeVar;
-    const auto letters = m_currentTrait
-                             ? m_traitParameterLetters.find({m_currentTrait->name, required.name})
+    // In a default of the trait, the trait's parameters are the default's own letters; the rest are
+    // this call's.
+    const auto letters = m_currentTrait && m_currentTrait->name == trait.name
+                             ? m_traitParameterLetters.find({trait.name, required.name})
                              : m_traitParameterLetters.end();
-    // The trait's parameters are the default's own letters; the rest are this
-    // call's.
     std::unordered_map<int, TypePtr> renamed;
     if (letters != m_traitParameterLetters.end()) {
         for (const auto& [parameter, id] : letters->second) {
@@ -5504,6 +5505,9 @@ auto TypeChecker::traitRequirementInDefault(const Signature& required) -> Signat
             }
             return found->second;
         }
+        if (isThisPlaceholder(type)) {
+            return receiver;
+        }
         return type ? mapTypeChildren(type, rename) : type;
     };
     auto signature = required;
@@ -5512,12 +5516,11 @@ auto TypeChecker::traitRequirementInDefault(const Signature& required) -> Signat
         param = rename(param);
     }
     signature.result = rename(signature.result);
-    // The receiver is `this`, the default's `This`: put before the rest, or in
-    // place of the `F<A>` a trait over a constructor writes.
+    // Put before the rest, or in place of the `F<A>` a trait over a constructor writes.
     if (implicitReceivers(required) == 1) {
-        signature.params.insert(signature.params.begin(), m_currentMakeType);
+        signature.params.insert(signature.params.begin(), receiver);
     } else if (!signature.params.empty()) {
-        signature.params.front() = m_currentMakeType;
+        signature.params.front() = receiver;
     }
     // Its own letters are each call's: one `A` for the seed and the block.
     generalizeSignature(signature, varMark, nullptr, true);

@@ -1,0 +1,21 @@
+# kex: check-only
+# In a `make` block, a call on a value of the block's own type is checked like
+# one outside it. So is a call on a value whose type is not known: no argument
+# is left out to make it fit.
+record Dog do
+  name : String
+end
+
+let pair(a: Integer, b: Integer) -> Integer = a + b
+
+let half(n: Integer) -> Integer = n / 2
+
+make Dog do
+  let again(other: This) -> Integer = other.pair(1)
+end
+
+let wrong(x) = x.half(4)
+
+main do
+  IO.printLine(Dog { name: "rex" }.again(Dog { name: "ada" }))
+end

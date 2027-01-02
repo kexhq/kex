@@ -994,9 +994,11 @@ auto TypeChecker::recordChosen(
 
 auto TypeChecker::typeOfChosen(CallSite& site) -> TypePtr {
     const auto& matched = *site.fullMatches.front();
-    if (site.dotCall) {
+    // A trait's requirement, or the function a field holds, types the call and is not its target.
+    const bool isTarget = !site.authoritative;
+    if (isTarget && site.dotCall) {
         recordDotTarget(site, matched);
-    } else if (site.callExpr && site.sigs == &site.merged) {
+    } else if (isTarget && site.callExpr && site.sigs == &site.merged) {
         if (const auto at = &matched - site.merged.data() - std::ptrdiff_t(site.localSigCount);
             at >= 0 && at < std::ssize(site.importedFunctions)) {
             m_calledModules[site.callExpr] = site.importedFunctions[at]->sourceModule;
@@ -1006,7 +1008,9 @@ auto TypeChecker::typeOfChosen(CallSite& site) -> TypePtr {
     auto letters = bindLetters(site, matched);
     const auto result = normalizeIntersection(applyLetters(site, matched, letters, matched.result));
     checkChosen(site, matched, letters);
-    recordChosen(site, matched, letters, result);
+    if (isTarget) {
+        recordChosen(site, matched, letters, result);
+    }
     return result;
 }
 
