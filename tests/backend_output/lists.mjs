@@ -27,17 +27,25 @@ function kex_lists_main$0() {
   return _ir_R$25;
 }
 
-// kex_lists:doubled/1
-function kex_lists_doubled$0(a0) {
-  if (a0 === kex.nil) {
-    return kex.nil;
+// kex_lists:doubled into/2
+function kex_lists_doubled_into$0(p0, p1) {
+  self: for (;;) {
+    const a0 = p0;
+    const a1 = p1;
+    if (a0 === kex.nil) {
+      const list_rest$1 = kex.nil;
+      return kex.list_fillRest(a1, list_rest$1);
+    }
+    if (kex.isCons(a0)) {
+      const _ir_T$2 = kex.mul(a0.head, 2);
+      const list_next$3 = new kex.Cons(_ir_T$2, kex.nil);
+      kex.list_fillRest(a1, list_next$3);
+      p0 = a0.tail;
+      p1 = list_next$3;
+      continue self;
+    }
+    kex.noClause();
   }
-  if (kex.isCons(a0)) {
-    const _ir_T$1 = kex.mul(a0.head, 2);
-    const _ir_T$2 = kex_lists_doubled$0(a0.tail);
-    return new kex.Cons(_ir_T$1, _ir_T$2);
-  }
-  kex.noClause();
 }
 
 // kex_lists:total/2
@@ -58,27 +66,49 @@ function kex_lists_total$0(p0, p1) {
   }
 }
 
+// kex_lists:map/List__block0 into/2
+function kex_lists_map_List__block0_into$0(p0, p1) {
+  self: for (;;) {
+    const a0 = p0;
+    const a1 = p1;
+    if (a0 === kex.nil) {
+      const list_rest$1 = kex.nil;
+      return kex.list_fillRest(a1, list_rest$1);
+    }
+    if (kex.isCons(a0)) {
+      let _ir_T$2;
+      chosen$3: {
+        if (kex.isCons(a0.head) && kex.sameNumber(a0.head.head, 1) && kex.isCons(a0.head.tail) && kex.sameNumber(a0.head.tail.head, 2) && a0.head.tail.tail === kex.nil) {
+          _ir_T$2 = 12;
+          break chosen$3;
+        }
+        if (kex.isCons(a0.head) && kex.sameNumber(a0.head.head, 1) && kex.isCons(a0.head.tail) && kex.isCons(a0.head.tail.tail) && a0.head.tail.tail.tail === kex.nil) {
+          _ir_T$2 = a0.head.tail.tail.head;
+          break chosen$3;
+        }
+        _ir_T$2 = 0;
+      }
+      const list_next$4 = new kex.Cons(_ir_T$2, kex.nil);
+      kex.list_fillRest(a1, list_next$4);
+      p0 = a0.tail;
+      p1 = list_next$4;
+      continue self;
+    }
+    kex.noClause();
+  }
+}
+
+// kex_lists:doubled/1
+function kex_lists_doubled$0(a0) {
+  const list_last$1 = new kex.Cons(atom_None$2, kex.nil);
+  kex_lists_doubled_into$3(a0, list_last$1);
+  return kex.list_filledRest(list_last$1);
+}
+
 // kex_lists:map/List__block0/1
 function kex_lists_map_List__block0$0(a0) {
-  if (a0 === kex.nil) {
-    return kex.nil;
-  }
-  if (kex.isCons(a0)) {
-    let _ir_T$1;
-    chosen$2: {
-      if (kex.isCons(a0.head) && kex.sameNumber(a0.head.head, 1) && kex.isCons(a0.head.tail) && kex.sameNumber(a0.head.tail.head, 2) && a0.head.tail.tail === kex.nil) {
-        _ir_T$1 = 12;
-        break chosen$2;
-      }
-      if (kex.isCons(a0.head) && kex.sameNumber(a0.head.head, 1) && kex.isCons(a0.head.tail) && kex.isCons(a0.head.tail.tail) && a0.head.tail.tail.tail === kex.nil) {
-        _ir_T$1 = a0.head.tail.tail.head;
-        break chosen$2;
-      }
-      _ir_T$1 = 0;
-    }
-    const _ir_T$3 = kex_lists_map_List__block0$0(a0.tail);
-    return new kex.Cons(_ir_T$1, _ir_T$3);
-  }
-  kex.noClause();
+  const list_last$1 = new kex.Cons(atom_None$2, kex.nil);
+  kex_lists_map_List__block0_into$3(a0, list_last$1);
+  return kex.list_filledRest(list_last$1);
 }
 

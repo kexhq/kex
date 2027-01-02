@@ -196,26 +196,29 @@ entry:
   ret i64 %v0
 }
 
-define internal tailcc i64 @"kex_numbers:map/List__block3/1"(i64 %p0) {
+define internal tailcc i64 @"kex_numbers:map/List__block3 into/2"(i64 %p0, i64 %p1) {
 entry:
   %v0 = load i64, ptr @constant([])
   %v1 = icmp eq i64 %p0, %v0
   br i1 %v1, label %l0, label %l1
 l0:
   %v2 = load i64, ptr @constant([])
-  ret i64 %v2
+  %v3 = call i64 @kex_list_fillRest(i64 %p1, i64 %v2)
+  ret i64 %v3
 l1:
-  %v3 = call i64 @kex_is_cons(i64 %p0)
-  %v4 = load i64, ptr @constant(true)
-  %v5 = icmp eq i64 %v3, %v4
-  br i1 %v5, label %l2, label %l3
+  %v4 = call i64 @kex_is_cons(i64 %p0)
+  %v5 = load i64, ptr @constant(true)
+  %v6 = icmp eq i64 %v4, %v5
+  br i1 %v6, label %l2, label %l3
 l2:
-  %v6 = call i64 @kex_part(i64 %p0, i64 0)
-  %v7 = call i64 @kex_part(i64 %p0, i64 1)
-  %v8 = call tailcc i64 @"kex_numbers:sign/1"(i64 %v6)
-  %v9 = call tailcc i64 @"kex_numbers:map/List__block3/1"(i64 %v7)
-  %v10 = call i64 @kex_cons(i64 %v8, i64 %v9)
-  ret i64 %v10
+  %v7 = call i64 @kex_part(i64 %p0, i64 0)
+  %v8 = call i64 @kex_part(i64 %p0, i64 1)
+  %v9 = call tailcc i64 @"kex_numbers:sign/1"(i64 %v7)
+  %v10 = load i64, ptr @constant([])
+  %v11 = call i64 @kex_cons(i64 %v9, i64 %v10)
+  %v12 = call i64 @kex_list_fillRest(i64 %p1, i64 %v11)
+  %v13 = musttail call tailcc i64 @"kex_numbers:map/List__block3 into/2"(i64 %v8, i64 %v11)
+  ret i64 %v13
 l3:
   call void @kex_no_clause()
   unreachable
@@ -277,5 +280,15 @@ l3:
 l8:
   %v11 = phi i64 [ %v10, %l6 ]
   ret i64 3
+}
+
+define internal tailcc i64 @"kex_numbers:map/List__block3/1"(i64 %p0) {
+entry:
+  %v0 = load i64, ptr @constant(None)
+  %v1 = load i64, ptr @constant([])
+  %v2 = call i64 @kex_cons(i64 %v0, i64 %v1)
+  %v3 = call tailcc i64 @"kex_numbers:map/List__block3 into/2"(i64 %p0, i64 %v2)
+  %v4 = call i64 @kex_list_filledRest(i64 %v2)
+  ret i64 %v4
 }
 

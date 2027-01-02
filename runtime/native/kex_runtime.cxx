@@ -2980,6 +2980,28 @@ extern "C" auto kex_list_sum(Value list) -> Value {
     return sum;
 }
 
+// intrinsic list.fillRest/2
+// Ends a list that is being built, or goes on with it: nothing else has seen it yet.
+extern "C" auto kex_list_fillRest(Value last, Value rest) -> Value {
+    partsOf(last)[1] = rest;
+    return known.voidValue;
+}
+
+// intrinsic list.filledRest/1
+extern "C" auto kex_list_filledRest(Value first) -> Value {
+    return partsOf(first)[1];
+}
+
+// intrinsic lists.reverse/2
+// The elements of `list` from the last to the first, and then those of `tail`.
+extern "C" auto kex_lists_reverse(Value list, Value tail) -> Value {
+    auto reversed = tail;
+    for (auto rest = list; isKind(rest, Kind::Cell); rest = partsOf(rest)[1]) {
+        reversed = kex_cons(partsOf(rest)[0], reversed);
+    }
+    return reversed;
+}
+
 // intrinsic list.product/1
 extern "C" auto kex_list_product(Value list) -> Value {
     auto product = small(1);

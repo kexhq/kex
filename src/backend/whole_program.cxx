@@ -1,5 +1,6 @@
 #include "backend.hxx"
 #include "conversions.hxx"
+#include "list_loops.hxx"
 #include "emitting.hxx"
 
 #include "../common/well_known.hxx"
@@ -310,6 +311,7 @@ public:
             unsupported(all, m_target);
         }
         program.shapes = std::move(m_made);
+        buildListsInLoops(program.functions);
         convertTypes(program.functions);
         if (convertTypes(program.functions) != 0) {
             throw std::logic_error("the types of the program's values do not agree");

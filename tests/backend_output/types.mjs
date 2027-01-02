@@ -32,48 +32,72 @@ function kex_types_main$0() {
   return _ir_R$31;
 }
 
-// kex_types:map/List__block0/1
-function kex_types_map_List__block0$0(a0) {
-  if (a0 === kex.nil) {
-    return kex.nil;
+// kex_types:map/List__block0 into/2
+function kex_types_map_List__block0_into$0(p0, p1) {
+  self: for (;;) {
+    const a0 = p0;
+    const a1 = p1;
+    if (a0 === kex.nil) {
+      const list_rest$1 = kex.nil;
+      return kex.list_fillRest(a1, list_rest$1);
+    }
+    if (kex.isCons(a0)) {
+      const _ir_T$2 = kex_types_area$3(a0.head);
+      const list_next$4 = new kex.Cons(_ir_T$2, kex.nil);
+      kex.list_fillRest(a1, list_next$4);
+      p0 = a0.tail;
+      p1 = list_next$4;
+      continue self;
+    }
+    kex.noClause();
   }
-  if (kex.isCons(a0)) {
-    const _ir_T$1 = kex_types_area$2(a0.head);
-    const _ir_T$3 = kex_types_map_List__block0$0(a0.tail);
-    return new kex.Cons(_ir_T$1, _ir_T$3);
-  }
-  kex.noClause();
 }
 
-// kex_types:map/List__block1/1
-function kex_types_map_List__block1$0(a0) {
-  if (a0 === kex.nil) {
-    return kex.nil;
+// kex_types:map/List__block1 into/2
+function kex_types_map_List__block1_into$0(p0, p1) {
+  self: for (;;) {
+    const a0 = p0;
+    const a1 = p1;
+    if (a0 === kex.nil) {
+      const list_rest$1 = kex.nil;
+      return kex.list_fillRest(a1, list_rest$1);
+    }
+    if (kex.isCons(a0)) {
+      const _ir_T_ir_B$2 = kex.field(a0.head, 2);
+      const _ir_T_ir_B$3 = kex.add(_ir_T_ir_B$2, 1);
+      const _ir_field_ir_B$4 = kex.field(a0.head, 3);
+      const _ir_T$5 = new kex.Tagged("Point", [_ir_T_ir_B$3, _ir_field_ir_B$4]);
+      const list_next$6 = new kex.Cons(_ir_T$5, kex.nil);
+      kex.list_fillRest(a1, list_next$6);
+      p0 = a0.tail;
+      p1 = list_next$6;
+      continue self;
+    }
+    kex.noClause();
   }
-  if (kex.isCons(a0)) {
-    const _ir_T_ir_B$1 = kex.field(a0.head, 2);
-    const _ir_T_ir_B$2 = kex.add(_ir_T_ir_B$1, 1);
-    const _ir_field_ir_B$3 = kex.field(a0.head, 3);
-    const _ir_T$4 = new kex.Tagged("Point", [_ir_T_ir_B$2, _ir_field_ir_B$3]);
-    const _ir_T$5 = kex_types_map_List__block1$0(a0.tail);
-    return new kex.Cons(_ir_T$4, _ir_T$5);
-  }
-  kex.noClause();
 }
 
-// kex_types:map/List__block2/1
-function kex_types_map_List__block2$0(a0) {
-  if (a0 === kex.nil) {
-    return kex.nil;
+// kex_types:map/List__block2 into/2
+function kex_types_map_List__block2_into$0(p0, p1) {
+  self: for (;;) {
+    const a0 = p0;
+    const a1 = p1;
+    if (a0 === kex.nil) {
+      const list_rest$1 = kex.nil;
+      return kex.list_fillRest(a1, list_rest$1);
+    }
+    if (kex.isCons(a0)) {
+      const _ir_T_ir_B$2 = kex.field(a0.head, 2);
+      const _ir_T_ir_B$3 = kex.field(a0.head, 3);
+      const _ir_T$4 = kex.add(_ir_T_ir_B$2, _ir_T_ir_B$3);
+      const list_next$5 = new kex.Cons(_ir_T$4, kex.nil);
+      kex.list_fillRest(a1, list_next$5);
+      p0 = a0.tail;
+      p1 = list_next$5;
+      continue self;
+    }
+    kex.noClause();
   }
-  if (kex.isCons(a0)) {
-    const _ir_T_ir_B$1 = kex.field(a0.head, 2);
-    const _ir_T_ir_B$2 = kex.field(a0.head, 3);
-    const _ir_T$3 = kex.add(_ir_T_ir_B$1, _ir_T_ir_B$2);
-    const _ir_T$4 = kex_types_map_List__block2$0(a0.tail);
-    return new kex.Cons(_ir_T$3, _ir_T$4);
-  }
-  kex.noClause();
 }
 
 // kex_types:area/1
@@ -89,5 +113,26 @@ function kex_types_area$0(a0) {
     return kex.mul(a0.fields[0], a0.fields[1]);
   }
   kex.noClause();
+}
+
+// kex_types:map/List__block0/1
+function kex_types_map_List__block0$0(a0) {
+  const list_last$1 = new kex.Cons(atom_None$2, kex.nil);
+  kex_types_map_List__block0_into$3(a0, list_last$1);
+  return kex.list_filledRest(list_last$1);
+}
+
+// kex_types:map/List__block1/1
+function kex_types_map_List__block1$0(a0) {
+  const list_last$1 = new kex.Cons(atom_None$2, kex.nil);
+  kex_types_map_List__block1_into$3(a0, list_last$1);
+  return kex.list_filledRest(list_last$1);
+}
+
+// kex_types:map/List__block2/1
+function kex_types_map_List__block2$0(a0) {
+  const list_last$1 = new kex.Cons(atom_None$2, kex.nil);
+  kex_types_map_List__block2_into$3(a0, list_last$1);
+  return kex.list_filledRest(list_last$1);
 }
 
