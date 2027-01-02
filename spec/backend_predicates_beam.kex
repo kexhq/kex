@@ -1,7 +1,7 @@
-# kex: run-beam — asserts the BEAM answers of the backend predicates
+# kex: run-beam — asserts what the backend predicates answer in compiled code
 
 main do
   IO.printLine(Kex.BACKEND.interpreted?)
   IO.printLine(Kex.BACKEND.compiled?)
-  IO.printLine(Kex.BACKEND.beam?)
+  IO.printLine(Kex.BACKEND.beam? == (Kex.BACKEND == Kex.Beam))
 end

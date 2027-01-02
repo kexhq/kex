@@ -5,6 +5,7 @@
 #include "inner_loops.hxx"
 #include "list_loops.hxx"
 
+#include "../common/mangle.hxx"
 #include "../common/version.hxx"
 #include "../common/well_known.hxx"
 #include "../ir/clone.hxx"
@@ -295,7 +296,10 @@ auto mailboxLoop(ir::Receive receive, const std::string& name) -> ExprPtr {
 class Gatherer {
 public:
     Gatherer(const std::vector<ir::Module>& modules, const Library& library, const Backend& backend)
-        : m_library(library), m_target(backend.name()), m_intrinsics(backend.intrinsics()) {
+        : m_library(library),
+          m_target(backend.name()),
+          m_backend(backend.constructor()),
+          m_intrinsics(backend.intrinsics()) {
         for (const auto& module : modules) {
             for (const auto& function : module.functions) {
                 m_own[{module.name, function.name, function.arity}] = &function;
@@ -795,6 +799,11 @@ private:
         m_makesByName =
             m_makesByName ||
             (!m_describesDefaults && (name == "type.construct" || name == "type.constructVariant"));
+        if (name == "kex.backend") {
+            auto tag = mangle::constructorTag(names::kBackendType, m_backend);
+            made(tag, 0);
+            return ir::lit(ir::LitKind::Atom, std::move(tag));
+        }
         if (name == "kex.version" || name == "kex.versionPreRelease") {
             return name == "kex.version" ? version()
                                          : ir::lit(ir::LitKind::String, kVersionPreRelease);
@@ -1307,6 +1316,7 @@ private:
 
     const Library& m_library;
     std::string m_target;
+    std::string m_backend;
     const std::set<std::string>& m_intrinsics;
     std::map<Key, const ir::FunDef*> m_own;
     std::set<Key> m_reached;

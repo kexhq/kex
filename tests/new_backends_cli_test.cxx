@@ -3545,6 +3545,37 @@ end
 [true, false]
 )OUT");
         });
+        it("say which backend they are", []() {
+            const auto program = std::string(
+                "main do\n"
+                "  IO.printLine(Kex.BACKEND)\n"
+                "  IO.printLine([Kex.BACKEND.interpreted?, Kex.BACKEND.compiled?, "
+                "Kex.BACKEND.beam?])\n"
+                "  let place = match Kex.BACKEND do\n"
+                "    Kex.JavaScript => \"a page\"\n"
+                "    Kex.Native => \"a program\"\n"
+                "    _ => \"elsewhere\"\n"
+                "  end\n"
+                "  IO.printLine(place)\n"
+                "  IO.printLine([1, 2].map { |n| n + 1 })\n"
+                "end\n");
+            const Folder folder;
+            const auto file = folder.write("program.kex", program);
+            assertEqual(
+                run(kKex + "-q " + file).output,
+                std::string("Beam\n[false, true, true]\nelsewhere\n[2, 3]\n"), "BEAM");
+            if (has("node")) {
+                assertEqual(
+                    throughJavaScript(file).output,
+                    std::string("JavaScript\n[false, true, false]\na page\n[2, 3]\n"),
+                    "JavaScript");
+            }
+            if (has("clang")) {
+                assertEqual(
+                    throughLlvm(file).output,
+                    std::string("Native\n[false, true, false]\na program\n[2, 3]\n"), "native");
+            }
+        });
         it("make texts from bytes, digests and random numbers", []() {
             programPrints(
                 R"KEX(# Texts from bytes, what a reader sees as one character, digests and chance.

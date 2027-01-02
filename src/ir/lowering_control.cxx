@@ -2,6 +2,7 @@
 #include "lowering.hxx"
 #include "runtime_modules.hxx"
 #include "primitives.hxx"
+#include "../semantic/module_reach.hxx"
 #include "../ast/walk.hxx"
 
 #include <algorithm>
@@ -143,7 +144,15 @@ auto Lowering::lowerMatch(const ast::MatchExpr& n, const ArmLowering& lowerArm) 
 
     // `match subj do |x| ... end` binds the subject to `x`, in scope for
     // every clause's guard/body → let-bind it and match the bound var.
-    ExprPtr subjIr = lower(n.subject);
+    // A match that only tells the interpreter from compiled code is settled
+    // here, whatever the backend: this is compiled code, and any of its backends
+    // will do. So the branch folds (`List.map` picks its compiled body by it, and
+    // the specialize-blocks pass must see only that).
+    ExprPtr subjIr =
+        semantic::tellsInterpretedFromCompiled(n)
+            ? lit(LitKind::Atom,
+                  kex::mangle::constructorTag(names::kBackendType, names::kBeamBackend))
+            : lower(n.subject);
     ExprPtr letWrap;
     std::string subjVar;
     std::optional<std::string> subjPrev; // outer mapping to restore on exit

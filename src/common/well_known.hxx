@@ -90,6 +90,9 @@ inline const std::string kSupportsCall = "supports?";
 // backend's intrinsics only.
 inline const std::string kInterpreterBackend = "Interpreter";
 inline const std::string kBeamBackend = "Beam";
+inline const std::string kJavaScriptBackend = "JavaScript";
+inline const std::string kNativeBackend = "Native";
+inline const std::string kBackendType = kRuntimeRoot + ".Backend";
 inline const std::string kBackendIntrinsic = kIntrinsicRoot + ".Kex";
 inline const std::string kBackendFunction = "backend";
 // How a message names each backend.

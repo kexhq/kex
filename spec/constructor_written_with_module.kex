@@ -53,7 +53,7 @@ main do
   IO.printLine(Dot)
   IO.printLine(Geo.Square(2))
   IO.printLine(Geo.Empty)
-  IO.printLine(Kex.BACKEND == Kex.Beam || Kex.BACKEND == Kex.Interpreter)
+  IO.printLine(Kex.BACKEND.beam? == (Kex.BACKEND == Kex.Beam))
   IO.printLine(FS.Permission.Readable)
   IO.printLine(describe(Box(3)))
   IO.printLine(describe(Dot))

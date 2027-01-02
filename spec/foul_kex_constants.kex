@@ -8,7 +8,7 @@ end
 
 let label() -> String = "${TAG}, ${BUILT_WITH >= 0}"
 
-foul running() -> Bool = Kex.BACKEND.interpreted? || Kex.BACKEND.beam?
+foul running() -> Bool = Kex.BACKEND.interpreted? || Kex.BACKEND.compiled?
 
 foul release() -> String = Kex.VERSION.release
 
