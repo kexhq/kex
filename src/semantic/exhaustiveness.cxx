@@ -122,4 +122,19 @@ auto uncovered(
     return search(rows, width, siblings, std::max<std::size_t>(limit, 1));
 }
 
+auto unguardedPatterns(const ast::MatchExpr& node) -> std::vector<const ast::Pattern*> {
+    std::vector<const ast::Pattern*> out;
+    for (const auto& clause : node.clauses) {
+        if (clause.guard && *clause.guard) {
+            continue;
+        }
+        for (const auto& pattern : clause.patterns) {
+            if (pattern) {
+                out.push_back(pattern.get());
+            }
+        }
+    }
+    return out;
+}
+
 } // namespace kex::semantic::exhaustiveness

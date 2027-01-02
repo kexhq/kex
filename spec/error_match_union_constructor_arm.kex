@@ -1,0 +1,28 @@
+# A union's `match` names every member, also beside an arm that is a
+# constructor: `Nothing` takes the member `Empty`, and nothing takes the map.
+type Empty = | Nothing
+type Shown = String | Integer | Empty | {String: Integer}
+
+let label(value: Shown) -> String do
+  match value do
+    text: String => text
+    number: Integer => "${number}"
+    Nothing => "nothing"
+  end
+end
+
+# One constructor of two takes no whole member.
+type Light = Red | Green
+type Signal = Integer | Light
+
+let code(signal: Signal) -> Integer do
+  match signal do
+    number: Integer => number
+    Red => 0
+  end
+end
+
+main do
+  IO.printLine(label({"a": 1}))
+  IO.printLine(code(Green))
+end
