@@ -21,10 +21,10 @@
 #include <poll.h>
 #include <sys/stat.h>
 #include <sys/wait.h>
-#ifdef __linux__
-#include <pty.h>
-#else
+#ifdef __APPLE__
 #include <util.h>
+#else
+#include <pty.h>
 #endif
 
 using namespace test;
