@@ -77,6 +77,13 @@ foul resolveWorkspaceWithInfo(context: Context, toolchain: Tey.Toolchain.Toolcha
       _ => ()
     end
   end
+  context.members.each do |member|
+    let manifest: ManifestPackage = member.memberManifest
+    let itself? = manifest.manifestDependencies.any? do |dependency|
+      dependency.manifestName == manifest.name && dependency.manifestSource != WorkspaceSource
+    end
+    return Error("package `${manifest.name}` cannot depend on itself") if itself?
+  end
   let external = all.filter do |dependency|
     match dependency.manifestSource do
       GitSource(_, _, _, _) => true
@@ -297,29 +304,36 @@ private do
         _ => false
       end
     end
-    let current = Tey.Resolver.resolvePaths(paths, member.memberRoot, locked).try
+    let current = Tey.Resolver.resolvePaths(
+      paths, [(member.memberManifest.name, FS.Path.normalize(member.memberRoot))], locked).try
     let rest = Tey.Resolver.resolvePathDependencies(members.drop(1), locked).try
     return Ok([...current, ...rest])
   end
 
-  foul resolvePaths(dependencies: [Tey.Manifest.Dependency], declaringRoot: String,
+  # `trail` is the package that declares `dependencies`, and before it those
+  # that led there, each with its folder: a folder met again is a circle, which
+  # was followed forever (kexhq/kex#1716).
+  foul resolvePaths(dependencies: [Tey.Manifest.Dependency], trail: [(String, String)],
                     locked: [Tey.Lockfile.Dependency]) -> [Tey.Lockfile.Dependency] or! String do
     return Ok([]) if dependencies.empty?
+    let declaringRoot = trail.last.map { |(_, root)| root }.or("")
     let [dependency | _] = dependencies
     let path = match dependency.manifestSource do
       PathSource(value) => value
-      _ => return Tey.Resolver.resolvePaths(dependencies.drop(1), declaringRoot, locked)
+      _ => return Tey.Resolver.resolvePaths(dependencies.drop(1), trail, locked)
     end
+    let sourceRoot = if FS.Path.absolute?(path)
+      FS.Path.normalize(path)
+    else
+      FS.Path.normalize(FS.Path.join(declaringRoot, path))
+    end
+    let circle = trail.dropWhile { |(_, root)| root != sourceRoot }.map { |(name, _)| name }
+    return Error("packages depend on each other in a circle: ${[...circle, dependency.manifestName].join(" -> ")}") if !circle.empty?
     let snapshot = Tey.Snapshot.create(dependency.manifestName, path,
                                        declaringRoot).try
     let withGroups = Tey.Lockfile.Dependency {
       ...snapshot, groups: dependency.manifestGroups
     }
-    let sourceRoot = if FS.Path.absolute?(path)
-      FS.Path.normalize(path)
-    else
-      FS.Path.join(declaringRoot, path)
-    end
     let manifestText = FS.File.read(FS.Path.join(sourceRoot, "package.kex")).mapError { |error| error.message }.try
     let manifest = Tey.Manifest.read(manifestText).try
     let childPaths = manifest.manifestDependencies.filter do |child|
@@ -328,9 +342,10 @@ private do
     let childGit = manifest.manifestDependencies.filter do |child|
       match child.manifestSource do GitSource(_, _, _, _) => true _ => false end
     end
-    let nestedPaths = Tey.Resolver.resolvePaths(childPaths, sourceRoot, locked).try
+    let nestedPaths = Tey.Resolver.resolvePaths(
+      childPaths, [...trail, (dependency.manifestName, sourceRoot)], locked).try
     let nestedGit = Tey.Resolver.resolveDependencies(childGit, locked).try
-    let rest = Tey.Resolver.resolvePaths(dependencies.drop(1), declaringRoot, locked).try
+    let rest = Tey.Resolver.resolvePaths(dependencies.drop(1), trail, locked).try
     return Ok([withGroups, ...nestedPaths, ...nestedGit, ...rest])
   end
 
