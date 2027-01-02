@@ -846,11 +846,13 @@ size is then read at a glance, not counted:
 ```kex
 let limit = args.first.to(Integer).or(2_000_000)     # not: 2000000
 let milliseconds = nanos / 1_000_000.0               # not: 1000000.0
+let smallest = 0.000_001                             # not: 0.000001
 ```
 
+A long run of zeros after the point is grouped the same way, from the point.
 Four digits stay together: `1000`, `1024`. So does a number that is a name and
-not an amount, such as an error code or a constant of another API, and a
-generated table.
+not an amount, such as an error code or a constant of another API, a measured
+or copied constant (`3.14159`), and a generated table.
 
 **[L]** Equality on floats is still equality on floats: `total == 0.1 + 0.2` is
 false for the usual reason, tower or no tower. Compare a computed float against
