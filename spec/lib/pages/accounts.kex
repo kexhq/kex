@@ -1,0 +1,7 @@
+# Reached only by `~Pages.Accounts.show`, with no `using`
+# (capture_module_in_another_file.kex).
+module Pages.Accounts
+
+foul show(text: String) -> String = "account ${text}"
+
+let title(text: String) -> String = text.upperCase

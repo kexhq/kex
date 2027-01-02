@@ -1,0 +1,7 @@
+# The same names as Pages.Accounts, and a reference to another file's function
+# in a file that is itself reached by a reference.
+module Pages.Rooms
+
+foul show(text: String) -> String = "room ${text}"
+
+let titles(texts: [String]) -> [String] = texts.map(~Pages.Accounts.title)

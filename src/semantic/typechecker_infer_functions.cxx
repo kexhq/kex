@@ -443,8 +443,11 @@ auto TypeChecker::inferKind(const ast::Expr& expr, const ast::CurryExpr& node) -
         }
     } else {
         // A qualified one names its module as a call would: through an alias, an enclosing module,
-        // or a module a `using` opened.
-        const auto key = kex::mangle::qualify(resolveModulePath(node.module, node.name), node.name);
+        // or a module a `using` opened. And as a call would, it has the module's file loaded
+        // (kexhq/kex#1708).
+        const auto modulePath = resolveModulePath(node.module, node.name);
+        noteReferencedModule(modulePath);
+        const auto key = kex::mangle::qualify(modulePath, node.name);
         if (auto user = m_userSignatures.find(key); user != m_userSignatures.end()) {
             candidates = user->second;
         }
@@ -454,7 +457,6 @@ auto TypeChecker::inferKind(const ast::Expr& expr, const ast::CurryExpr& node) -
         // As a call of it would say: `~String.nope` names no function of `String`, and both
         // backends failed when it ran. A `make` function of the type the module names counts
         // (`~String.upperCase`): its receiver is the first argument.
-        const auto modulePath = resolveModulePath(node.module, node.name);
         const bool knownModule =
             m_localModules.contains(modulePath) || m_moduleReexports.contains(modulePath) ||
             m_importedModulePaths.contains(modulePath) ||
