@@ -1,0 +1,62 @@
+# `make X?` extends Optional as `make Optional<X>` does, also beside another type's function of the
+# same name (kexhq/kex#1798), and it implements a trait over a generic type (kexhq/kex#1773).
+make [X] do
+  let sizeOf -> Integer = this.count
+end
+
+make X? do
+  let sizeOf -> Integer do
+    match this do
+      None => 0
+      Just(_) => 1
+    end
+  end
+
+  let label -> String = this.set? then "something" else "nothing"
+end
+
+make Integer do
+  let label -> String = "a number"
+end
+
+trait Pairable<F<_>> do
+  pairWith : F<A> -> F<B> -> (A -> B -> C) -> F<C>
+end
+
+make A?, implement: Pairable do
+  pairWith :> B? -> (A -> B -> C) -> C?
+  let pairWith(other, f) = this.into { |a| other.map { |b| f(a, b) } }
+end
+
+let gather(F is Pairable => steps: [F<A>], start: F<[A]>) -> F<[A]> do
+  return steps.reduce(start) do |gathered, step|
+    step.pairWith(gathered) { |item, done| [item, ...done] }
+  end
+end
+
+module Labels do
+  make [X] do
+    let tagged -> String = "list of ${this.count}"
+  end
+
+  make X? do
+    let tagged -> String = this.set? then "set" else "not set"
+  end
+end
+
+main do
+  let missing : Integer? = None
+  IO.printLine([1, 2].sizeOf)
+  IO.printLine(Just("pear").sizeOf)
+  IO.printLine(missing.sizeOf)
+  IO.printLine(4.label)
+  IO.printLine(Just(4).label)
+  IO.printLine(missing.label)
+  IO.printLine([Just(4), missing].map(&.label))
+  IO.printLine(gather([Just(1), Just(2)], Just([])))
+  using Labels do
+    IO.printLine([1, 2, 3].tagged)
+    IO.printLine(Just(3).tagged)
+    IO.printLine(missing.tagged)
+  end
+end

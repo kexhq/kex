@@ -855,48 +855,57 @@ struct MakeDef {
         body;
 };
 
+// The type arguments of a type, in order, however it is written:
+// `X` for `[X]` and `X?` as for `List<X>` and `Optional<X>`, `K` and `V` for `{K: V}`.
+inline auto writtenTypeArguments(const TypeExpr& type) -> std::vector<const TypeExpr*> {
+    if (const auto* generic = std::get_if<GenericType>(&type.kind)) {
+        std::vector<const TypeExpr*> arguments;
+        for (const auto& argument : generic->args) {
+            arguments.push_back(argument.get());
+        }
+        return arguments;
+    }
+    if (const auto* list = std::get_if<ListType>(&type.kind)) {
+        return {list->element.get()};
+    }
+    if (const auto* map = std::get_if<MapType>(&type.kind)) {
+        return {map->key.get(), map->value.get()};
+    }
+    if (const auto* optional = std::get_if<OptionalType>(&type.kind)) {
+        return {optional->inner.get()};
+    }
+    return {};
+}
+
+// The positions of the type arguments of a `make` block's target written as just `name`.
+inline auto makeTargetPositions(const MakeDef& make, const std::string& name)
+    -> std::vector<std::size_t> {
+    std::vector<std::size_t> positions;
+    const auto arguments =
+        make.target ? writtenTypeArguments(*make.target) : std::vector<const TypeExpr*>{};
+    for (std::size_t i = 0; i < arguments.size(); ++i) {
+        const auto* written = arguments[i] ? std::get_if<TypeName>(&arguments[i]->kind) : nullptr;
+        if (written && written->parts.size() == 1 && written->parts[0] == name) {
+            positions.push_back(i);
+        }
+    }
+    return positions;
+}
+
 // The positions a type lambda leaves open in a `make` target: `make Tagged<_,
 // E>` is {0} (docs/typechecker-hm-plan.md §8.2).
 inline auto makeTypeLambdaHoles(const MakeDef& make) -> std::vector<std::size_t> {
-    std::vector<std::size_t> holes;
-    const auto* generic = make.target ? std::get_if<GenericType>(&make.target->kind) : nullptr;
-    for (std::size_t i = 0; generic && i < generic->args.size(); ++i) {
-        const auto* name =
-            generic->args[i] ? std::get_if<TypeName>(&generic->args[i]->kind) : nullptr;
-        if (name && name->parts.size() == 1 && name->parts[0] == "_") {
-            holes.push_back(i);
-        }
-    }
-    return holes;
+    return makeTargetPositions(make, "_");
 }
 
 // Each bound of `make A is Discrete => Range<A>` (#651) as the position of the
 // type argument it names and the trait as written: {{0, "Discrete"}}.
-// A list target, `make X is Comparable => [X]`, bounds its element as
-// position 0.
 inline auto makeTypeArgBounds(const MakeDef& make)
     -> std::vector<std::pair<std::size_t, std::string>> {
     std::vector<std::pair<std::size_t, std::string>> bounds;
-    if (const auto* list = make.target ? std::get_if<ListType>(&make.target->kind) : nullptr) {
-        const auto* name = list->element ? std::get_if<TypeName>(&list->element->kind) : nullptr;
-        for (const auto& [variable, trait] : make.typeParamBounds) {
-            if (name && name->parts.size() == 1 && name->parts[0] == variable) {
-                bounds.emplace_back(0, trait.dotted());
-            }
-        }
-        return bounds;
-    }
-    const auto* generic = make.target ? std::get_if<GenericType>(&make.target->kind) : nullptr;
-    if (!generic) {
-        return bounds;
-    }
     for (const auto& [variable, trait] : make.typeParamBounds) {
-        for (std::size_t i = 0; i < generic->args.size(); ++i) {
-            const auto* name =
-                generic->args[i] ? std::get_if<TypeName>(&generic->args[i]->kind) : nullptr;
-            if (name && name->parts.size() == 1 && name->parts[0] == variable) {
-                bounds.emplace_back(i, trait.dotted());
-            }
+        for (const auto position : makeTargetPositions(make, variable)) {
+            bounds.emplace_back(position, trait.dotted());
         }
     }
     return bounds;
