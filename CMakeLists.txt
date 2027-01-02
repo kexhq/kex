@@ -279,6 +279,7 @@ add_library(kex_lib
     src/semantic/types.cxx
     src/semantic/undefined_codes.cxx
     src/semantic/traits.cxx
+    src/semantic/imported_capability.cxx
     src/semantic/typechecker.cxx
     src/semantic/typechecker_unify.cxx
     src/semantic/typechecker_expect.cxx
