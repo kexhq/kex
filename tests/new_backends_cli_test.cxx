@@ -216,7 +216,7 @@ int main() {
             prints("examples/fizzbuzz.kex", fizzbuzz);
         });
 
-        it("print what examples/fib.kex, loop_counter.kex and mandelbrot.kex do", []() {
+        it("print what examples/fib.kex, loop_counter.kex and mandelbrot_float.kex do", []() {
             prints("examples/fib.kex", "fib(30) = 832040\n");
             prints(
                 "examples/loop_counter.kex", "0\n"
@@ -237,7 +237,7 @@ int main() {
                                              "t-minus 2\n"
                                              "t-minus 1\n");
             prints(
-                "examples/mandelbrot.kex",
+                "examples/mandelbrot_float.kex",
                 ".............:::::::::::---------------------------------:::::::::::::::::::::\n"
                 "...........::::::::---------------------======+# #++=====-----::::::::::::::::\n"
                 "..........::::::--------------------=======+++** * :.*+=====-----:::::::::::::\n"

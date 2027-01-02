@@ -1,0 +1,117 @@
+# A small ray tracer that draws in text: two balls on a floor, lit from one
+# side, with shadows. Every row is traced in a process of its own.
+record Vec do
+  x : Float
+  y : Float
+  z : Float
+end
+
+make Vec do
+  let +(other: This) -> This = New { x: @x + other.x, y: @y + other.y, z: @z + other.z }
+  let -(other: This) -> This = New { x: @x - other.x, y: @y - other.y, z: @z - other.z }
+  let *(factor: Float) -> This = New { x: @x * factor, y: @y * factor, z: @z * factor }
+
+  let dot(other: This) -> Float = @x * other.x + @y * other.y + @z * other.z
+  let unit -> This = this * (1.0 / Math.sqrt(this.dot(this)))
+end
+
+record Ray do
+  origin    : Vec
+  direction : Vec
+end
+
+make Ray do
+  let at(distance: Float) -> Vec = @origin + @direction * distance
+end
+
+# Anything a ray can hit.
+trait Hittable do
+  # How far along the ray it is, or `None` when the ray misses.
+  distance :> Ray -> Float?
+
+  # The direction the surface faces at a point on it.
+  normal :> Vec -> Vec
+end
+
+record Ball do
+  center : Vec
+  radius : Float
+end
+
+make Ball, implement: Hittable do
+  let distance(ray) do
+    let toRay = ray.origin - @center
+    let b = toRay.dot(ray.direction)
+    let inside = b * b - toRay.dot(toRay) + @radius * @radius
+    return None if inside < 0.0
+
+    let near = -b - Math.sqrt(inside)
+    near > NEAREST then Just(near) else None
+  end
+
+  let normal(point) = (point - @center).unit
+end
+
+record Floor do
+  height : Float
+end
+
+make Floor, implement: Hittable do
+  let distance(ray) do
+    return None if ray.direction.y >= 0.0
+    Just((@height - ray.origin.y) / ray.direction.y)
+  end
+
+  let normal(_) = Vec { x: 0.0, y: 1.0, z: 0.0 }
+end
+
+# Closer than this is the surface the ray started from.
+let NEAREST = 0.001
+
+let WIDTH = 78
+let HEIGHT = 30
+let SHADES = " .:-=+*#%@".chars
+
+let EYE = Vec { x: 0.0, y: 0.6, z: -4.0 }
+let LIGHT = Vec { x: -0.6, y: 0.8, z: -0.6 }.unit
+
+let SCENE: [Hittable] = [
+  Ball { center: Vec { x: -0.7, y: 0.0, z: 0.0 }, radius: 1.0 },
+  Ball { center: Vec { x: 1.1, y: -0.4, z: -0.6 }, radius: 0.6 },
+  Floor { height: -1.0 }
+]
+
+# How bright the ray's first hit is, from 0 to 1. The sky is dark.
+let brightness(ray: Ray) -> Float do
+  let hits = SCENE.filterMap { |shape| shape.distance(ray).map { |far| (far, shape) } }
+  if let Just((far, shape)) = hits.minBy { |far, _| far }
+    let point = ray.at(far)
+    let toLight = Ray { origin: point, direction: LIGHT }
+    let shadow? = SCENE.any? { |other| other.distance(toLight).set? }
+    let lit = shadow? then 0.0 else shape.normal(point).dot(LIGHT).max(0.0)
+    0.15 + 0.85 * lit
+  else
+    0.0
+  end
+end
+
+let pixel(column: Integer, row: Integer) -> Char do
+  # A character is about twice as tall as it is wide.
+  let x = (column - WIDTH / 2) / 26.0
+  let y = (HEIGHT / 2 - row) / 13.0
+  let ray = Ray { origin: EYE, direction: Vec { x: x, y: y - 0.5, z: 2.5 }.unit }
+  SHADES.at((brightness(ray) * 9).round).or(' ')
+end
+
+main do
+  let rows = (0..HEIGHT - 1).map do |row|
+    Task.start { (0..WIDTH - 1).map { |column| pixel(column, row) }.join }
+  end
+
+  Task.awaitAll(rows).each do |row|
+    match row do
+      Ok(text)   => IO.printLine(text)
+      Error(why) => IO.printError("a row failed: ${why}")
+    end
+  end
+end
