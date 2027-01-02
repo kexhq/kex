@@ -30,6 +30,14 @@ inline auto qualify(const std::string& scope, const std::string& name) -> std::s
     return out;
 }
 
+// The owner a `make Type<Point>` block's functions are kept under, `head` being
+// the name the type value itself carries (`Type.of(point).name`): each type's
+// own, apart from `make Type<Size>`'s and from `make Type<T>`'s, which is
+// `Type`. No type is written this way, so it is never taken for a spelling.
+inline auto typeValueOwner(const std::string& head) -> std::string {
+    return "Type(" + head + ")";
+}
+
 // Everything before the LAST separator, or "" when there is none.
 inline auto scopeOf(const std::string& name) -> std::string {
     const auto pos = name.rfind(kSeparator);

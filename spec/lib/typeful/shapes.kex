@@ -1,0 +1,18 @@
+module Typeful.Shapes
+
+record Point do
+  x : Integer
+end
+
+record Size do
+  w : Integer
+end
+
+make Type<Point> do
+  let zero -> Point = Point { x: 1 }
+  let named(n: Integer) = Point { x: n }
+end
+
+make Type<Size> do
+  let zero -> Size = Size { w: 2 }
+end

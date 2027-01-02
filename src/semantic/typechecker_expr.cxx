@@ -3038,6 +3038,41 @@ auto TypeChecker::inferExpr(const ast::Expr& expr) -> TypePtr {
                     }
                     return nullptr;
                 };
+                // The type the name stands for, where it is what a call is on.
+                TypePtr aliasedType;
+                // A function `make Type<X>` declares is called through X's name on
+                // the type value X, as `t.origin` is on `t = Type.of(point)`:
+                // `Point.origin`, `Komplex.of(10, 22)` (`type Komplex = (Number,
+                // Number)`), `Integer.zero`, `List.empty` of a `make Type<[A]>`. A
+                // name the scope resolves to a module (`Table` under `using
+                // Shelf.Table, as: Table`) names that module, whatever type shares
+                // its spelling, unless the module is the type's own and has no such
+                // function.
+                if (isNamespaceCall && !isLocalNamespace &&
+                    std::holds_alternative<ast::UpperIdentifier>(node.receiver->kind) &&
+                    !kex::startsUppercase(node.method) && [&] {
+                        const auto& written =
+                            std::get<ast::UpperIdentifier>(node.receiver->kind).name;
+                        const bool reachesType =
+                            isImportedNamespace
+                                ? moduleNamesType(*importedPath) &&
+                                      !m_importedInterfaces->modules.at(*importedPath)
+                                           .exports.count(node.method)
+                                : !namesModule(written);
+                        // A name that is a type, not a constant or a constructor
+                        // spelled like one (`PRESETS.get(key)`).
+                        return reachesType && namesKnownType(written) && !constantType(written) &&
+                               !nullaryConstructorType(written);
+                    }()) {
+                    if (const auto named = typeNameReference(*node.receiver)) {
+                        if (const auto receiver = typeValueReceiver(named, node.method)) {
+                            isNamespaceCall = false;
+                            isImportedNamespace = false;
+                            aliasedType = receiver;
+                            m_calledTypeValues.insert(node.receiver.get());
+                        }
+                    }
+                }
                 // A `make` function of the type a module is named like, called
                 // through that name (`String.length("ab")`, `Integer.abs(-3)`):
                 // the first argument is the receiver, as for `List.first(xs)`.
@@ -3145,68 +3180,9 @@ auto TypeChecker::inferExpr(const ast::Expr& expr) -> TypePtr {
                 bool throughTypeName = false;
                 // `List.identity`: the type itself is the receiver (below).
                 bool typeIsReceiver = false;
-                TypePtr aliasedType;
                 // Through a structural alias (`Komplex.of(10, 22)`), the type the first
                 // argument must have: it is the value the function is called on.
                 TypePtr aliasShape;
-                // A function `make Type<X>` declares for that very type is
-                // called through X's name on the type value X, as `t.origin` is
-                // on `t = Type.of(point)`: `Point.origin`, `Komplex.of(10, 22)`
-                // (`type Komplex = (Number, Number)`). Through the name, the
-                // call went to a `Point` value, or to the first argument as a
-                // `Komplex`, and no such function was found. A name the scope
-                // resolves to a module (`Table` under `using Shelf.Table, as:
-                // Table`) names that module, whatever type shares its spelling.
-                if (isNamespaceCall && !isLocalNamespace && !isImportedNamespace &&
-                    std::holds_alternative<ast::UpperIdentifier>(node.receiver->kind) &&
-                    !namesModule(std::get<ast::UpperIdentifier>(node.receiver->kind).name) &&
-                    !kex::startsUppercase(node.method) && [&] {
-                        // A name that is a type, not a constant or a constructor
-                        // spelled like one (`PRESETS.get(key)`).
-                        const auto& written =
-                            std::get<ast::UpperIdentifier>(node.receiver->kind).name;
-                        return namesKnownType(written) && !constantType(written) &&
-                               !nullaryConstructorType(written);
-                    }()) {
-                    if (const auto named = typeNameReference(*node.receiver)) {
-                        const auto type = expandTypeAliases(resolve(named));
-                        // A concrete type on both sides: a letter (`A.identity`)
-                        // is a type passed in, and `make Type<T>` is every type's.
-                        const auto concrete = [](const TypePtr& t) {
-                            return !anyType(t, [](const TypePtr& part) {
-                                return std::holds_alternative<TypeVar>(part->kind) ||
-                                       std::holds_alternative<UnknownType>(part->kind);
-                            });
-                        };
-                        const auto onThisType = [&](const Signature& signature) {
-                            if (signature.params.empty()) {
-                                return false;
-                            }
-                            const auto* receiver =
-                                std::get_if<NamedType>(&resolve(signature.params.front())->kind);
-                            if (!receiver || receiver->name != kex::names::kTypeRecord ||
-                                receiver->typeArgs.size() != 1) {
-                                return false;
-                            }
-                            const auto declared =
-                                expandTypeAliases(resolve(receiver->typeArgs.front()));
-                            return concrete(declared) && typesEqual(declared, type);
-                        };
-                        const auto own = m_methodSignatures.find(node.method);
-                        const auto imported = importedCandidates(node.method);
-                        if ((own != m_methodSignatures.end() &&
-                             std::any_of(own->second.begin(), own->second.end(), onThisType)) ||
-                            std::any_of(
-                                imported.begin(), imported.end(),
-                                [&](const ImportedFunction* function) {
-                                    return onThisType(function->signature);
-                                })) {
-                            isNamespaceCall = false;
-                            isImportedNamespace = false;
-                            m_calledTypeValues.insert(node.receiver.get());
-                        }
-                    }
-                }
                 // The same through an alias read as the module (`Team.handle?(text)`
                 // under `using App.Models.Team, as: Team`): a module named like its
                 // type, the function its `make` block's, not an export.
@@ -5910,6 +5886,79 @@ auto TypeChecker::inferBinaryOp(
 auto TypeChecker::typeNameReference(const ast::Expr& expr) -> TypePtr {
     const auto* named = std::get_if<ast::UpperIdentifier>(&expr.kind);
     return named ? typeNamed(named->name, expr.location) : nullptr;
+}
+
+auto TypeChecker::typeValueOwner(const TypePtr& type) -> std::string {
+    const auto resolved = resolve(type);
+    const auto* record = resolved ? std::get_if<NamedType>(&resolved->kind) : nullptr;
+    if (!record || record->name != kex::names::kTypeRecord || record->typeArgs.size() != 1) {
+        return {};
+    }
+    const auto head = typeValueName(expandTypeAliases(resolve(record->typeArgs.front())));
+    if (head.empty()) {
+        return {};
+    }
+    auto owner = kex::mangle::typeValueOwner(head);
+    m_typeValueOwners[owner] = head;
+    return owner;
+}
+
+// The receiver a call of `method` on the type `written` names has, where a
+// `make Type<X>` declares the function for that type: `Type<Point>`, and for
+// `make Type<[A]>` a `Type<[?]>` whose element is the call's own. Null where
+// none does. `make Type<T>` is every type's, and no type's own.
+auto TypeChecker::typeValueReceiver(const TypePtr& written, const std::string& method) -> TypePtr {
+    const auto type = expandTypeAliases(resolve(written));
+    const auto open = [](const TypePtr& t) {
+        return anyType(t, [](const TypePtr& part) {
+            return std::holds_alternative<TypeVar>(part->kind) ||
+                   std::holds_alternative<UnknownType>(part->kind);
+        });
+    };
+    // By the name their type values carry: `A?` is one type however it is held.
+    const auto sameHead = [&](const TypePtr& declared) {
+        const auto own = typeValueName(declared);
+        return !own.empty() && resolveRecordName(own) == resolveRecordName(typeValueName(type));
+    };
+    const auto onThisType = [&](const Signature& signature) -> TypePtr {
+        if (signature.params.empty()) {
+            return nullptr;
+        }
+        const auto* receiver = std::get_if<NamedType>(&resolve(signature.params.front())->kind);
+        if (!receiver || receiver->name != kex::names::kTypeRecord ||
+            receiver->typeArgs.size() != 1) {
+            return nullptr;
+        }
+        const auto declared = expandTypeAliases(resolve(receiver->typeArgs.front()));
+        if (!open(declared)) {
+            return typesEqual(declared, type) ? Type::named(kex::names::kTypeRecord, {type})
+                                              : nullptr;
+        }
+        if (!sameHead(declared)) {
+            return nullptr;
+        }
+        const std::function<TypePtr(const TypePtr&)> fresh = [&](const TypePtr& part) -> TypePtr {
+            if (!part || std::holds_alternative<TypeVar>(part->kind) ||
+                std::holds_alternative<UnknownType>(part->kind)) {
+                return freshTypeVar();
+            }
+            return mapTypeChildren(part, fresh);
+        };
+        return Type::named(kex::names::kTypeRecord, {fresh(declared)});
+    };
+    if (const auto own = m_methodSignatures.find(method); own != m_methodSignatures.end()) {
+        for (const auto& signature : own->second) {
+            if (auto receiver = onThisType(signature)) {
+                return receiver;
+            }
+        }
+    }
+    for (const auto* function : importedCandidates(method)) {
+        if (auto receiver = onThisType(function->signature)) {
+            return receiver;
+        }
+    }
+    return nullptr;
 }
 
 auto TypeChecker::aliasNameCall(
@@ -8787,6 +8836,11 @@ auto TypeChecker::checkCallCore(
         const auto* wanted = std::get_if<NamedType>(&resolve(param)->kind);
         if (!wanted || wanted->name != kex::names::kTypeRecord || wanted->typeArgs.size() != 1 ||
             i >= argExprs.size() || !argExprs[i]) {
+            return nullptr;
+        }
+        // Decided already, with the element types the name leaves out: `Optional`
+        // in `Optional.zero` is the `Type<A?>` its `make` is for.
+        if (m_calledTypeValues.contains(argExprs[i])) {
             return nullptr;
         }
         // A written type (`to([Integer])`, `to(List<Integer>)`) is the
@@ -11811,6 +11865,9 @@ auto TypeChecker::checkCallCore(
                 for (const auto& param : matched.params) {
                     target.localDispatchTypes.push_back(typeToString(resolve(param)));
                 }
+                if (!matched.typeValueOwner.empty() && !target.localDispatchTypes.empty()) {
+                    target.localDispatchTypes.front() = matched.typeValueOwner;
+                }
                 m_resolvedCalls[methodCall] = std::move(target);
             }
         }
@@ -14456,6 +14513,15 @@ auto enclosedBy(const std::string& written, char open, char close) -> bool {
 
 auto TypeChecker::typeTestOf(const std::string& scope, const std::string& written) const
     -> TypeTest {
+    if (const auto owner = m_typeValueOwners.find(written); owner != m_typeValueOwners.end()) {
+        return {
+            .form = TypeForm::Named,
+            .name = kex::names::kTypeRecord,
+            .identity = kex::names::kTypeRecord,
+            .written = written,
+            .writtenIdentity = written,
+            .typeValue = owner->second};
+    }
     auto test = valueFormOf(scope, written);
     // The type named as written, aliases not followed.
     const auto structural = written.empty() || written.find("->") != std::string::npos ||

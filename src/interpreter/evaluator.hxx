@@ -531,6 +531,7 @@ private:
     // of which none takes `count` arguments.
     auto rejectsArity(const std::string& lookupName, const ValuePtr& value, size_t count) const
         -> bool;
+    auto typeValueOwnerOf(const ValuePtr& value, const std::string& method) const -> std::string;
     auto resolveMethodName(
         const ValuePtr& receiver,
         const std::string& method,

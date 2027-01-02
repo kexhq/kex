@@ -304,6 +304,20 @@ auto sourceModulesNamedBy(const kex::ast::Program& program) -> std::unordered_se
     return modules;
 }
 
+// Whether `path` is one of the prelude's own sources, which every program has
+// compiled already. A type's name alone names no module: `Optional.zero`
+// under a `make Type<A?>` read optional.kex again, as a file of the program.
+auto isPreludeSource(const std::filesystem::path& path) -> bool {
+    static const auto sources = [] {
+        std::set<std::filesystem::path> files;
+        for (const auto& file : kex::preludeSourceFiles()) {
+            files.insert(std::filesystem::weakly_canonical(file));
+        }
+        return files;
+    }();
+    return sources.contains(std::filesystem::weakly_canonical(path));
+}
+
 auto prependItems(kex::ast::Program& program, std::vector<kex::ast::TopLevelItem> items) -> void {
     items.reserve(items.size() + program.items.size());
     for (auto& item : program.items) {
@@ -457,6 +471,10 @@ auto loadDependencies(
                     if (!kex::isStandardLibrarySource(from)) {
                         unresolved.insert(modName);
                     }
+                    continue;
+                }
+                if (interfaces && std::ranges::binary_search(referencedOrdered, modName) &&
+                    isPreludeSource(resolved->path)) {
                     continue;
                 }
                 // Before the already-loaded check: a file uses what it uses, whoever
