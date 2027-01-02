@@ -96,7 +96,6 @@ spec/testing_dsl.spec.kex	refused: file.read/1
 spec/timeout_duration_or_integer.kex	refused: process.run/3
 spec/to_known_and_unknown_types.kex	differs
 spec/trait_dispatch_generic_receiver.kex	refused: directory.current/0
-spec/traverse_sequence.kex	differs
 spec/type_pattern_recursive_alias.kex	refused
 spec/ufcs_free_function_vs_unimported_receiver.kex	refused: nethttp.getHeader/2
 spec/uri_net_map_overloads.kex	refused: nethttp.headers/1

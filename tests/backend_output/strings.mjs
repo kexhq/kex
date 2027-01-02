@@ -42,28 +42,36 @@ function kex_strings_each_List__block0$0(p0) {
   }
 }
 
-// kex_strings:map/List__block1/1
-function kex_strings_map_List__block1$0(a0) {
-  if (a0 === kex.nil) {
-    return kex.nil;
-  }
-  if (kex.isCons(a0)) {
-    let _ir_T$1;
-    chosen$2: {
-      if (a0.head === "Anna") {
-        _ir_T$1 = true;
-        break chosen$2;
-      }
-      if (a0.head === "Béla") {
-        _ir_T$1 = true;
-        break chosen$2;
-      }
-      _ir_T$1 = false;
+// kex_strings:map/List__block1 into/2
+function kex_strings_map_List__block1_into$0(p0, p1) {
+  self: for (;;) {
+    const a0 = p0;
+    const a1 = p1;
+    if (a0 === kex.nil) {
+      const list_rest$1 = kex.nil;
+      return kex.list_fillRest(a1, list_rest$1);
     }
-    const _ir_T$3 = kex_strings_map_List__block1$0(a0.tail);
-    return new kex.Cons(_ir_T$1, _ir_T$3);
+    if (kex.isCons(a0)) {
+      let _ir_T$2;
+      chosen$3: {
+        if (a0.head === "Anna") {
+          _ir_T$2 = true;
+          break chosen$3;
+        }
+        if (a0.head === "Béla") {
+          _ir_T$2 = true;
+          break chosen$3;
+        }
+        _ir_T$2 = false;
+      }
+      const list_next$4 = new kex.Cons(_ir_T$2, kex.nil);
+      kex.list_fillRest(a1, list_next$4);
+      p0 = a0.tail;
+      p1 = list_next$4;
+      continue self;
+    }
+    kex.noClause();
   }
-  kex.noClause();
 }
 
 // kex_strings:greeting/2
@@ -72,5 +80,12 @@ function kex_strings_greeting$0(a0, a1) {
   const placed_$2 = kex.kex_show(a1);
   const _ir_T$3 = kex.value_leave(outer_site_$1, placed_$2);
   return kex.join("Szia, ", a0, "! (", _ir_T$3, ") ő");
+}
+
+// kex_strings:map/List__block1/1
+function kex_strings_map_List__block1$0(a0) {
+  const list_last$1 = new kex.Cons(atom_None$2, kex.nil);
+  kex_strings_map_List__block1_into$3(a0, list_last$1);
+  return kex.list_filledRest(list_last$1);
 }
 

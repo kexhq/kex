@@ -485,14 +485,15 @@ private do
 
   let parseArray(cursor: Input, allowComments: Bool) -> Result<(Value, Input), JSONError> do
     var current = skipIgnored(cursor.advance, allowComments).try
+    # Newest first: adding at the end would copy the list for every element.
     var values: [Value] = []
     return Ok((values, current.advance)) if current.peek == Just(']')
     loop do
       let (value, afterValue) = parseValue(current, allowComments).try
-      values.push!(value)
+      values = [value | values]
       current = skipIgnored(afterValue, allowComments).try
       match current.peek do
-        Just(']') => return Ok((values, current.advance))
+        Just(']') => return Ok((values.reverse, current.advance))
         Just(',') => do
           current = skipIgnored(current.advance, allowComments).try
           return Error(UnexpectedCharacter("]", current.pos)) if current.peek == Just(']')

@@ -2214,6 +2214,8 @@ end
                 "list.count/2",
                 "list.drop/2",
                 "list.each/2",
+                "list.fillRest/2",
+                "list.filledRest/1",
                 "list.filter/2",
                 "list.find/2",
                 "list.first/1",
@@ -2247,6 +2249,7 @@ end
                 "list.zip/2",
                 "lists.all/2",
                 "lists.append/2",
+                "lists.reverse/2",
                 "map.count/1",
                 "map.delete/2",
                 "map.entries/1",
@@ -3385,6 +3388,52 @@ Shapes.Shape has no constructor Ring
 {"list":[1,2.5,null,true],"point":{"x":1,"y":5,"label":null},"text":"a\"b\n"}
 { "list": [1, 2.5, Null, true], "point": { "label": Null, "x": 1, "y": 5 }, "text": "a\"b\n" }
 Error(UnexpectedEnd(5))
+)OUT");
+        });
+        it("build and read lists far longer than a browser's stack is deep", []() {
+            programPrints(
+                R"KEX(# Lists far longer than a browser's stack is deep.
+squares : [Integer] -> [Integer]
+let squares([]) = []
+let squares([x | rest]) = [x * x | squares(rest)]
+
+twice : [Integer] -> [Integer]
+let twice([]) = []
+let twice([x | rest]) = [x, -x | twice(rest)]
+
+evens : [Integer] -> [Integer]
+let evens([]) = []
+let evens([x | rest]) = x.even? then [x | evens(rest)] else evens(rest)
+
+ending : [Integer] -> [Integer]
+let ending([]) = [0].map { |x| x - 1 }
+let ending([x | rest]) = [x | ending(rest)]
+
+foul later(x: Integer) -> Integer do
+  Task.sleep(0) if x % 50000 == 0
+  x + 1
+end
+
+main do
+  let long = (1..200000).items
+  IO.printLine([long.map { |x| x + 1 }.sum, squares(long).count, twice(long).sum, evens(long).count])
+  IO.printLine(ending(long).last)
+  IO.printLine(long.filter { |x| x % 3 == 0 }.map { |x| "${x}" }.join("").count)
+  IO.printLine(long.map { |x| later(x) }.sum)
+  IO.printLine(long.zip(long).count)
+  IO.printLine((1..200000).map { |x| "a${x % 7}" }.join("\n").lines.map { |line| line.split("a") }.count)
+  IO.printLine(JSON.parse(JSON.stringify(long)).map { |parsed| parsed == long })
+  IO.printLine([twice([1, 2]), squares([]), evens([1])])
+end
+)KEX",
+                R"OUT([20000300000, 200000, 0, 100000]
+-1
+362961
+20000300000
+200000
+200000
+true
+[[1, -1, 2, -2], [], []]
 )OUT");
         });
         it("calculate with bits, sort by a block and find atoms", []() {

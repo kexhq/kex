@@ -82,47 +82,50 @@ entry:
   ret i64 %v0
 }
 
-define internal tailcc i64 @"kex_strings:map/List__block1/1"(i64 %p0) {
+define internal tailcc i64 @"kex_strings:map/List__block1 into/2"(i64 %p0, i64 %p1) {
 entry:
   %v0 = load i64, ptr @constant([])
   %v1 = icmp eq i64 %p0, %v0
   br i1 %v1, label %l0, label %l1
 l0:
   %v2 = load i64, ptr @constant([])
-  ret i64 %v2
+  %v3 = call i64 @kex_list_fillRest(i64 %p1, i64 %v2)
+  ret i64 %v3
 l1:
-  %v3 = call i64 @kex_is_cons(i64 %p0)
-  %v4 = load i64, ptr @constant(true)
-  %v5 = icmp eq i64 %v3, %v4
-  br i1 %v5, label %l2, label %l3
+  %v4 = call i64 @kex_is_cons(i64 %p0)
+  %v5 = load i64, ptr @constant(true)
+  %v6 = icmp eq i64 %v4, %v5
+  br i1 %v6, label %l2, label %l3
 l2:
-  %v6 = call i64 @kex_part(i64 %p0, i64 0)
-  %v7 = call i64 @kex_part(i64 %p0, i64 1)
-  %v8 = load i64, ptr @constant(Anna)
-  %v9 = call i64 @kex_equal(i64 %v6, i64 %v8)
-  %v10 = load i64, ptr @constant(true)
-  %v11 = icmp eq i64 %v9, %v10
-  br i1 %v11, label %l4, label %l5
+  %v7 = call i64 @kex_part(i64 %p0, i64 0)
+  %v8 = call i64 @kex_part(i64 %p0, i64 1)
+  %v9 = load i64, ptr @constant(Anna)
+  %v10 = call i64 @kex_equal(i64 %v7, i64 %v9)
+  %v11 = load i64, ptr @constant(true)
+  %v12 = icmp eq i64 %v10, %v11
+  br i1 %v12, label %l4, label %l5
 l4:
-  %v12 = load i64, ptr @constant(true)
+  %v13 = load i64, ptr @constant(true)
   br label %l6
 l5:
-  %v13 = load i64, ptr @constant(B\C3\A9la)
-  %v14 = call i64 @kex_equal(i64 %v6, i64 %v13)
-  %v15 = load i64, ptr @constant(true)
-  %v16 = icmp eq i64 %v14, %v15
-  br i1 %v16, label %l7, label %l8
+  %v14 = load i64, ptr @constant(B\C3\A9la)
+  %v15 = call i64 @kex_equal(i64 %v7, i64 %v14)
+  %v16 = load i64, ptr @constant(true)
+  %v17 = icmp eq i64 %v15, %v16
+  br i1 %v17, label %l7, label %l8
 l7:
-  %v17 = load i64, ptr @constant(true)
+  %v18 = load i64, ptr @constant(true)
   br label %l6
 l8:
-  %v18 = load i64, ptr @constant(false)
+  %v19 = load i64, ptr @constant(false)
   br label %l6
 l6:
-  %v19 = phi i64 [ %v12, %l4 ], [ %v17, %l7 ], [ %v18, %l8 ]
-  %v20 = call tailcc i64 @"kex_strings:map/List__block1/1"(i64 %v7)
-  %v21 = call i64 @kex_cons(i64 %v19, i64 %v20)
-  ret i64 %v21
+  %v20 = phi i64 [ %v13, %l4 ], [ %v18, %l7 ], [ %v19, %l8 ]
+  %v21 = load i64, ptr @constant([])
+  %v22 = call i64 @kex_cons(i64 %v20, i64 %v21)
+  %v23 = call i64 @kex_list_fillRest(i64 %p1, i64 %v22)
+  %v24 = musttail call tailcc i64 @"kex_strings:map/List__block1 into/2"(i64 %v8, i64 %v22)
+  ret i64 %v24
 l3:
   call void @kex_no_clause()
   unreachable
@@ -145,5 +148,15 @@ entry:
   call void @kex_set_part(i64 %v7, i64 4, i64 %v6)
   %v8 = call i64 @kex_join(i64 %v7)
   ret i64 %v8
+}
+
+define internal tailcc i64 @"kex_strings:map/List__block1/1"(i64 %p0) {
+entry:
+  %v0 = load i64, ptr @constant(None)
+  %v1 = load i64, ptr @constant([])
+  %v2 = call i64 @kex_cons(i64 %v0, i64 %v1)
+  %v3 = call tailcc i64 @"kex_strings:map/List__block1 into/2"(i64 %p0, i64 %v2)
+  %v4 = call i64 @kex_list_filledRest(i64 %v2)
+  ret i64 %v4
 }
 

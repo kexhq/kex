@@ -1142,6 +1142,24 @@ export function list_drop(list, count) {
 // intrinsic list.sum/1
 export const list_sum = (list) => elementsOf(list).reduce((sum, element) => add(sum, element, ""), 0);
 
+// intrinsic list.fillRest/2
+/** Ends a list that is being built, or goes on with it: nothing else has seen it yet. */
+export function list_fillRest(last, rest) {
+  last.tail = rest;
+  return voidValue;
+}
+
+// intrinsic list.filledRest/1
+export const list_filledRest = (first) => first.tail;
+
+// intrinsic lists.reverse/2
+/** The elements of `list` from the last to the first, and then those of `tail`. */
+export function lists_reverse(list, tail) {
+  let reversed = tail;
+  for (let rest = list; isCons(rest); rest = rest.tail) reversed = new Cons(rest.head, reversed);
+  return reversed;
+}
+
 // intrinsic list.product/1
 export const list_product = (list) => elementsOf(list).reduce((product, element) => mul(product, element, ""), 1);
 
@@ -1954,11 +1972,19 @@ export const number_gte = (a, b, _site) => atLeast(a, b);
 
 // ── Bytes ───────────────────────────────────────────────────────────────────
 
-/** A text's UTF-8, kept for the last one: a parser asks for one text again and again. */
+/**
+ * A text's UTF-8, kept for the last long one: a parser asks for its input again and
+ * again, and for short texts in between.
+ */
 let encoded = { text: "", bytes: new Uint8Array() };
+const encoder = new TextEncoder();
+const shortText = 128;
 
 function bytesOf(text) {
-  if (encoded.text !== text) encoded = { text, bytes: new TextEncoder().encode(text) };
+  if (text.length <= shortText) return encoder.encode(text);
+  if (encoded.text !== text) encoded = { text, bytes: encoder.encode(text) };
+  // Of two equal texts this one is asked for next, and compares at once with itself.
+  else encoded.text = text;
   return encoded.bytes;
 }
 

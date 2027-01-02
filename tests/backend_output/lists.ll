@@ -58,26 +58,29 @@ entry:
   ret i64 %v0
 }
 
-define internal tailcc i64 @"kex_lists:doubled/1"(i64 %p0) {
+define internal tailcc i64 @"kex_lists:doubled into/2"(i64 %p0, i64 %p1) {
 entry:
   %v0 = load i64, ptr @constant([])
   %v1 = icmp eq i64 %p0, %v0
   br i1 %v1, label %l0, label %l1
 l0:
   %v2 = load i64, ptr @constant([])
-  ret i64 %v2
+  %v3 = call i64 @kex_list_fillRest(i64 %p1, i64 %v2)
+  ret i64 %v3
 l1:
-  %v3 = call i64 @kex_is_cons(i64 %p0)
-  %v4 = load i64, ptr @constant(true)
-  %v5 = icmp eq i64 %v3, %v4
-  br i1 %v5, label %l2, label %l3
+  %v4 = call i64 @kex_is_cons(i64 %p0)
+  %v5 = load i64, ptr @constant(true)
+  %v6 = icmp eq i64 %v4, %v5
+  br i1 %v6, label %l2, label %l3
 l2:
-  %v6 = call i64 @kex_part(i64 %p0, i64 0)
-  %v7 = call i64 @kex_part(i64 %p0, i64 1)
-  %v8 = call i64 @kex_mul(i64 %v6, i64 5, ptr null, i64 0)
-  %v9 = call tailcc i64 @"kex_lists:doubled/1"(i64 %v7)
-  %v10 = call i64 @kex_cons(i64 %v8, i64 %v9)
-  ret i64 %v10
+  %v7 = call i64 @kex_part(i64 %p0, i64 0)
+  %v8 = call i64 @kex_part(i64 %p0, i64 1)
+  %v9 = call i64 @kex_mul(i64 %v7, i64 5, ptr null, i64 0)
+  %v10 = load i64, ptr @constant([])
+  %v11 = call i64 @kex_cons(i64 %v9, i64 %v10)
+  %v12 = call i64 @kex_list_fillRest(i64 %p1, i64 %v11)
+  %v13 = musttail call tailcc i64 @"kex_lists:doubled into/2"(i64 %v8, i64 %v11)
+  ret i64 %v13
 l3:
   call void @kex_no_clause()
   unreachable
@@ -106,91 +109,114 @@ l3:
   unreachable
 }
 
-define internal tailcc i64 @"kex_lists:map/List__block0/1"(i64 %p0) {
+define internal tailcc i64 @"kex_lists:map/List__block0 into/2"(i64 %p0, i64 %p1) {
 entry:
   %v0 = load i64, ptr @constant([])
   %v1 = icmp eq i64 %p0, %v0
   br i1 %v1, label %l0, label %l1
 l0:
   %v2 = load i64, ptr @constant([])
-  ret i64 %v2
+  %v3 = call i64 @kex_list_fillRest(i64 %p1, i64 %v2)
+  ret i64 %v3
 l1:
-  %v3 = call i64 @kex_is_cons(i64 %p0)
-  %v4 = load i64, ptr @constant(true)
-  %v5 = icmp eq i64 %v3, %v4
-  br i1 %v5, label %l2, label %l3
+  %v4 = call i64 @kex_is_cons(i64 %p0)
+  %v5 = load i64, ptr @constant(true)
+  %v6 = icmp eq i64 %v4, %v5
+  br i1 %v6, label %l2, label %l3
 l2:
-  %v6 = call i64 @kex_part(i64 %p0, i64 0)
-  %v7 = call i64 @kex_part(i64 %p0, i64 1)
-  %v8 = call i64 @kex_is_cons(i64 %v6)
-  %v9 = load i64, ptr @constant(true)
-  %v10 = icmp eq i64 %v8, %v9
-  br i1 %v10, label %l4, label %l5
+  %v7 = call i64 @kex_part(i64 %p0, i64 0)
+  %v8 = call i64 @kex_part(i64 %p0, i64 1)
+  %v9 = call i64 @kex_is_cons(i64 %v7)
+  %v10 = load i64, ptr @constant(true)
+  %v11 = icmp eq i64 %v9, %v10
+  br i1 %v11, label %l4, label %l5
 l4:
-  %v11 = call i64 @kex_part(i64 %v6, i64 0)
-  %v12 = call i64 @kex_same_number(i64 %v11, i64 3)
-  %v13 = load i64, ptr @constant(true)
-  %v14 = icmp eq i64 %v12, %v13
-  br i1 %v14, label %l6, label %l5
+  %v12 = call i64 @kex_part(i64 %v7, i64 0)
+  %v13 = call i64 @kex_same_number(i64 %v12, i64 3)
+  %v14 = load i64, ptr @constant(true)
+  %v15 = icmp eq i64 %v13, %v14
+  br i1 %v15, label %l6, label %l5
 l6:
-  %v15 = call i64 @kex_part(i64 %v6, i64 1)
-  %v16 = call i64 @kex_is_cons(i64 %v15)
-  %v17 = load i64, ptr @constant(true)
-  %v18 = icmp eq i64 %v16, %v17
-  br i1 %v18, label %l7, label %l5
+  %v16 = call i64 @kex_part(i64 %v7, i64 1)
+  %v17 = call i64 @kex_is_cons(i64 %v16)
+  %v18 = load i64, ptr @constant(true)
+  %v19 = icmp eq i64 %v17, %v18
+  br i1 %v19, label %l7, label %l5
 l7:
-  %v19 = call i64 @kex_part(i64 %v15, i64 0)
-  %v20 = call i64 @kex_same_number(i64 %v19, i64 5)
-  %v21 = load i64, ptr @constant(true)
-  %v22 = icmp eq i64 %v20, %v21
-  br i1 %v22, label %l8, label %l5
+  %v20 = call i64 @kex_part(i64 %v16, i64 0)
+  %v21 = call i64 @kex_same_number(i64 %v20, i64 5)
+  %v22 = load i64, ptr @constant(true)
+  %v23 = icmp eq i64 %v21, %v22
+  br i1 %v23, label %l8, label %l5
 l8:
-  %v23 = call i64 @kex_part(i64 %v15, i64 1)
-  %v24 = load i64, ptr @constant([])
-  %v25 = icmp eq i64 %v23, %v24
-  br i1 %v25, label %l9, label %l5
+  %v24 = call i64 @kex_part(i64 %v16, i64 1)
+  %v25 = load i64, ptr @constant([])
+  %v26 = icmp eq i64 %v24, %v25
+  br i1 %v26, label %l9, label %l5
 l9:
   br label %l10
 l5:
-  %v26 = call i64 @kex_is_cons(i64 %v6)
-  %v27 = load i64, ptr @constant(true)
-  %v28 = icmp eq i64 %v26, %v27
-  br i1 %v28, label %l11, label %l12
+  %v27 = call i64 @kex_is_cons(i64 %v7)
+  %v28 = load i64, ptr @constant(true)
+  %v29 = icmp eq i64 %v27, %v28
+  br i1 %v29, label %l11, label %l12
 l11:
-  %v29 = call i64 @kex_part(i64 %v6, i64 0)
-  %v30 = call i64 @kex_same_number(i64 %v29, i64 3)
-  %v31 = load i64, ptr @constant(true)
-  %v32 = icmp eq i64 %v30, %v31
-  br i1 %v32, label %l13, label %l12
+  %v30 = call i64 @kex_part(i64 %v7, i64 0)
+  %v31 = call i64 @kex_same_number(i64 %v30, i64 3)
+  %v32 = load i64, ptr @constant(true)
+  %v33 = icmp eq i64 %v31, %v32
+  br i1 %v33, label %l13, label %l12
 l13:
-  %v33 = call i64 @kex_part(i64 %v6, i64 1)
-  %v34 = call i64 @kex_is_cons(i64 %v33)
-  %v35 = load i64, ptr @constant(true)
-  %v36 = icmp eq i64 %v34, %v35
-  br i1 %v36, label %l14, label %l12
+  %v34 = call i64 @kex_part(i64 %v7, i64 1)
+  %v35 = call i64 @kex_is_cons(i64 %v34)
+  %v36 = load i64, ptr @constant(true)
+  %v37 = icmp eq i64 %v35, %v36
+  br i1 %v37, label %l14, label %l12
 l14:
-  %v37 = call i64 @kex_part(i64 %v33, i64 1)
-  %v38 = call i64 @kex_is_cons(i64 %v37)
-  %v39 = load i64, ptr @constant(true)
-  %v40 = icmp eq i64 %v38, %v39
-  br i1 %v40, label %l15, label %l12
+  %v38 = call i64 @kex_part(i64 %v34, i64 1)
+  %v39 = call i64 @kex_is_cons(i64 %v38)
+  %v40 = load i64, ptr @constant(true)
+  %v41 = icmp eq i64 %v39, %v40
+  br i1 %v41, label %l15, label %l12
 l15:
-  %v41 = call i64 @kex_part(i64 %v37, i64 0)
-  %v42 = call i64 @kex_part(i64 %v37, i64 1)
-  %v43 = load i64, ptr @constant([])
-  %v44 = icmp eq i64 %v42, %v43
-  br i1 %v44, label %l16, label %l12
+  %v42 = call i64 @kex_part(i64 %v38, i64 0)
+  %v43 = call i64 @kex_part(i64 %v38, i64 1)
+  %v44 = load i64, ptr @constant([])
+  %v45 = icmp eq i64 %v43, %v44
+  br i1 %v45, label %l16, label %l12
 l16:
   br label %l10
 l12:
   br label %l10
 l10:
-  %v45 = phi i64 [ 25, %l9 ], [ %v41, %l16 ], [ 1, %l12 ]
-  %v46 = call tailcc i64 @"kex_lists:map/List__block0/1"(i64 %v7)
-  %v47 = call i64 @kex_cons(i64 %v45, i64 %v46)
-  ret i64 %v47
+  %v46 = phi i64 [ 25, %l9 ], [ %v42, %l16 ], [ 1, %l12 ]
+  %v47 = load i64, ptr @constant([])
+  %v48 = call i64 @kex_cons(i64 %v46, i64 %v47)
+  %v49 = call i64 @kex_list_fillRest(i64 %p1, i64 %v48)
+  %v50 = musttail call tailcc i64 @"kex_lists:map/List__block0 into/2"(i64 %v8, i64 %v48)
+  ret i64 %v50
 l3:
   call void @kex_no_clause()
   unreachable
+}
+
+define internal tailcc i64 @"kex_lists:doubled/1"(i64 %p0) {
+entry:
+  %v0 = load i64, ptr @constant(None)
+  %v1 = load i64, ptr @constant([])
+  %v2 = call i64 @kex_cons(i64 %v0, i64 %v1)
+  %v3 = call tailcc i64 @"kex_lists:doubled into/2"(i64 %p0, i64 %v2)
+  %v4 = call i64 @kex_list_filledRest(i64 %v2)
+  ret i64 %v4
+}
+
+define internal tailcc i64 @"kex_lists:map/List__block0/1"(i64 %p0) {
+entry:
+  %v0 = load i64, ptr @constant(None)
+  %v1 = load i64, ptr @constant([])
+  %v2 = call i64 @kex_cons(i64 %v0, i64 %v1)
+  %v3 = call tailcc i64 @"kex_lists:map/List__block0 into/2"(i64 %p0, i64 %v2)
+  %v4 = call i64 @kex_list_filledRest(i64 %v2)
+  ret i64 %v4
 }
 

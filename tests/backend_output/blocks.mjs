@@ -38,46 +38,70 @@ function kex_blocks_main$0() {
   return _ir_R$36;
 }
 
-// kex_blocks:map/List__block0/1
-function kex_blocks_map_List__block0$0(a0) {
-  if (a0 === kex.nil) {
-    return kex.nil;
-  }
-  if (kex.isCons(a0)) {
-    const _ir_T_ir_B$1 = kex.add(a0.head, 5);
-    const _ir_T$2 = kex.add(_ir_T_ir_B$1, 5);
-    const _ir_T$3 = kex_blocks_map_List__block0$0(a0.tail);
-    return new kex.Cons(_ir_T$2, _ir_T$3);
-  }
-  kex.noClause();
-}
-
-// kex_blocks:map/List__block1/1
-function kex_blocks_map_List__block1$0(a0) {
-  if (a0 === kex.nil) {
-    return kex.nil;
-  }
-  if (kex.isCons(a0)) {
-    const _ir_T$1 = (n_ir_B$2) => {
-      return kex.add(n_ir_B$2, a0.head);
+// kex_blocks:map/List__block0 into/2
+function kex_blocks_map_List__block0_into$0(p0, p1) {
+  self: for (;;) {
+    const a0 = p0;
+    const a1 = p1;
+    if (a0 === kex.nil) {
+      const list_rest$1 = kex.nil;
+      return kex.list_fillRest(a1, list_rest$1);
     }
-    const _ir_T$3 = kex_blocks_map_List__block1$0(a0.tail);
-    return new kex.Cons(_ir_T$1, _ir_T$3);
+    if (kex.isCons(a0)) {
+      const _ir_T_ir_B$2 = kex.add(a0.head, 5);
+      const _ir_T$3 = kex.add(_ir_T_ir_B$2, 5);
+      const list_next$4 = new kex.Cons(_ir_T$3, kex.nil);
+      kex.list_fillRest(a1, list_next$4);
+      p0 = a0.tail;
+      p1 = list_next$4;
+      continue self;
+    }
+    kex.noClause();
   }
-  kex.noClause();
 }
 
-// kex_blocks:map/List__block2/1
-function kex_blocks_map_List__block2$0(a0) {
-  if (a0 === kex.nil) {
-    return kex.nil;
+// kex_blocks:map/List__block1 into/2
+function kex_blocks_map_List__block1_into$0(p0, p1) {
+  self: for (;;) {
+    const a0 = p0;
+    const a1 = p1;
+    if (a0 === kex.nil) {
+      const list_rest$1 = kex.nil;
+      return kex.list_fillRest(a1, list_rest$1);
+    }
+    if (kex.isCons(a0)) {
+      const _ir_T$2 = (n_ir_B$3) => {
+        return kex.add(n_ir_B$3, a0.head);
+      }
+      const list_next$4 = new kex.Cons(_ir_T$2, kex.nil);
+      kex.list_fillRest(a1, list_next$4);
+      p0 = a0.tail;
+      p1 = list_next$4;
+      continue self;
+    }
+    kex.noClause();
   }
-  if (kex.isCons(a0)) {
-    const _ir_T$1 = kex_blocks_twice$2(1, a0.head);
-    const _ir_T$3 = kex_blocks_map_List__block2$0(a0.tail);
-    return new kex.Cons(_ir_T$1, _ir_T$3);
+}
+
+// kex_blocks:map/List__block2 into/2
+function kex_blocks_map_List__block2_into$0(p0, p1) {
+  self: for (;;) {
+    const a0 = p0;
+    const a1 = p1;
+    if (a0 === kex.nil) {
+      const list_rest$1 = kex.nil;
+      return kex.list_fillRest(a1, list_rest$1);
+    }
+    if (kex.isCons(a0)) {
+      const _ir_T$2 = kex_blocks_twice$3(1, a0.head);
+      const list_next$4 = new kex.Cons(_ir_T$2, kex.nil);
+      kex.list_fillRest(a1, list_next$4);
+      p0 = a0.tail;
+      p1 = list_next$4;
+      continue self;
+    }
+    kex.noClause();
   }
-  kex.noClause();
 }
 
 // kex_blocks:counted/1
@@ -102,5 +126,26 @@ function kex_blocks_counted$0(a0) {
 function kex_blocks_twice$0(a0, a1) {
   const _ir_T$1 = kex.apply(a1, a0);
   return kex.apply(a1, _ir_T$1);
+}
+
+// kex_blocks:map/List__block0/1
+function kex_blocks_map_List__block0$0(a0) {
+  const list_last$1 = new kex.Cons(atom_None$2, kex.nil);
+  kex_blocks_map_List__block0_into$3(a0, list_last$1);
+  return kex.list_filledRest(list_last$1);
+}
+
+// kex_blocks:map/List__block1/1
+function kex_blocks_map_List__block1$0(a0) {
+  const list_last$1 = new kex.Cons(atom_None$2, kex.nil);
+  kex_blocks_map_List__block1_into$3(a0, list_last$1);
+  return kex.list_filledRest(list_last$1);
+}
+
+// kex_blocks:map/List__block2/1
+function kex_blocks_map_List__block2$0(a0) {
+  const list_last$1 = new kex.Cons(atom_None$2, kex.nil);
+  kex_blocks_map_List__block2_into$3(a0, list_last$1);
+  return kex.list_filledRest(list_last$1);
 }
 
