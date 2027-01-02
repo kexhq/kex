@@ -9,6 +9,7 @@
 // tail position never grows the stack, whatever its arguments are.
 #include "emitting.hxx"
 
+#include "../common/well_known.hxx"
 #include "../common/utf8.hxx"
 #include "../ir/clone.hxx"
 #include "../ir/walk.hxx"
@@ -1261,6 +1262,9 @@ class Native : public Backend {
 public:
     auto name() const -> std::string override {
         return kTarget;
+    }
+    auto constructor() const -> std::string override {
+        return names::kNativeBackend;
     }
     auto intrinsics() const -> const std::set<std::string>& override {
         static const auto defined = intrinsicsIn(kNativeRuntime);

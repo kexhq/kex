@@ -632,7 +632,13 @@ auto importRuntimeFunctions(const std::string& runtimeDir, const std::string& mo
         return {};
     }
     try {
-        return importErlangFunctions(beam::readBeamFile(path.string()));
+        auto functions = importErlangFunctions(beam::readBeamFile(path.string()));
+        // Each backend answers with its own name, so none is copied into code
+        // that the others compile too.
+        std::erase_if(functions, [&](const FunDef& function) {
+            return module == runtime::kKex && function.name == names::kBackendFunction;
+        });
+        return functions;
     } catch (const std::exception&) {
         return {};
     }

@@ -2874,13 +2874,13 @@ A `die` in the evaluated code ends that evaluation, not the program running it.
 
 ```kex
 module Kex do
-  type Backend = Interpreter | Beam
+  type Backend = Interpreter | Beam | JavaScript | Native
 end
 ```
 
 | Function | Description |
 |---|---|
-| `Kex.BACKEND` | Active backend (`Kex.Interpreter` or `Kex.Beam`); `foul` |
+| `Kex.BACKEND` | Active backend (`Kex.Interpreter`, `Kex.Beam`, `Kex.JavaScript` or `Kex.Native`); `foul` |
 | `Kex.BACKEND.interpreted?` / `.compiled?` / `.beam?` | Which kind of backend it is |
 | `Kex.VERSION` | The running toolchain's version (`.release`, `.number`, `.revision`); `foul` |
 | `Kex.BUILD_ARGS` | The build's `--define KEY=VALUE` settings, read only by compile-time code; `foul` |

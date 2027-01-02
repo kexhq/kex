@@ -3,6 +3,8 @@
 // program writes, the module's public functions with theirs. Whether an
 // intrinsic exists and is usable is the running backend's question; nothing
 // here lists features or backends.
+#include "module_reach.hxx"
+
 #include "analyzer.hxx"
 #include "../ast/walk.hxx"
 #include "../common/mangle.hxx"
@@ -89,6 +91,15 @@ auto underCondition(const std::string& condition, const std::string& entry) -> s
 }
 
 } // namespace
+
+auto tellsInterpretedFromCompiled(const ast::MatchExpr& match) -> bool {
+    static const auto interpreter =
+        kex::mangle::constructorTag(names::kBackendType, names::kInterpreterBackend);
+    return matchesOnBackend(match) && std::ranges::all_of(match.clauses, [](const auto& clause) {
+               const auto named = backendNamedBy(clause);
+               return named.empty() || named == names::kInterpreterBackend || named == interpreter;
+           });
+}
 
 auto Analyzer::computeReachedIntrinsics(const ast::Program& program) -> void {
     m_reachedIntrinsics.clear();

@@ -1213,12 +1213,6 @@ auto Lowering::lowerRuntimeCall(const ast::DotCall& n, const std::string& path) 
         // compiled it: `BEAM.beam_lib` is `beam_lib`.
         module = scope.substr(scope.find('.') + 1);
     }
-    // What this lowering compiles for is the BEAM: `Kex.Intrinsic.Kex.backend()`
-    // is that constant here, so a branch on it folds (`List.map` picks its
-    // compiled body by it, and the specialize-blocks pass must see only that).
-    if (forBeam && module == runtime::kKex && n.name == "backend" && n.args.empty() && !n.block) {
-        return lit(LitKind::Atom, kex::mangle::constructorTag("Kex.Backend", "Beam"));
-    }
     // An intrinsic the runtime does not define fails as a Kex error that
     // says so, rather than as an `undef` (#856).
     if (names::isIntrinsicPath(path)) {

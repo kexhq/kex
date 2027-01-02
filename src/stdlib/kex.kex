@@ -5,12 +5,13 @@
 #   Kex.VERSION.release                # => "0.4.0"
 #   Net.Socket.TLS.module.supported?   # => false under `kex -R`
 module Kex do
-  # The backend running the program: the tree-walking +Interpreter+ or the
-  # +Beam+ virtual machine.
+  # The backend running the program: the tree-walking +Interpreter+, the
+  # +Beam+ virtual machine, +JavaScript+, or +Native+ machine code.
   #
-  # It names the backend. To ask whether something works here, ask the
-  # module: +FS.module.supported?+, +System.module.supports?(:run)+.
-  type Backend = Interpreter | Beam
+  # It names how the program was compiled, not where it runs. To ask whether
+  # something works here, ask the module: +FS.module.supported?+,
+  # +System.module.supports?(:run)+.
+  type Backend = Interpreter | Beam | JavaScript | Native
 
   make Backend do
     # Returns +true+ for the tree-walking interpreter.
@@ -22,8 +23,7 @@ module Kex do
     interpreted? :> Bool
     let interpreted? = this == Interpreter
 
-    # Returns +true+ for a backend that runs compiled code, which today is
-    # only the BEAM.
+    # Returns +true+ for a backend that runs compiled code.
     #
     # @return [Bool] +true+ for every backend but the interpreter
     #

@@ -30,6 +30,8 @@ public:
 
     // What messages call it.
     virtual auto name() const -> std::string = 0;
+    // The constructor of `Kex.Backend` that `Kex.BACKEND` is in its programs.
+    virtual auto constructor() const -> std::string = 0;
     // What its runtime defines, as `range.bounds/1`. A program that needs
     // another is refused.
     virtual auto intrinsics() const -> const std::set<std::string>& = 0;
