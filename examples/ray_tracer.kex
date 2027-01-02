@@ -2,7 +2,7 @@
 # from one side, with shadows. Every row is traced in a process of its own.
 #
 #   kex ray_tracer.kex               # draws in text
-#   kex ray_tracer.kex picture.ppm   # writes a picture in color
+#   kex ray_tracer.kex picture       # writes picture.ppm, in color
 using FS
 
 record Vec do
@@ -227,7 +227,9 @@ foul rows(width: Integer, height: Integer, draw: Integer -> Integer -> String) -
 end
 
 main(args) do
-  if let Just(path) = args.first
+  if let Just(name) = args.first
+    let path = name.endsWith?(".ppm") then name else name + ".ppm"
+
     # A PPM file is the size and the largest value, then the pixels.
     match File.write(path, "P3\n640 480\n255\n" + rows(640, 480, ~pixel).join) do
       Ok(_)      => IO.printLine("wrote ${path}")
