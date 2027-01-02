@@ -150,6 +150,9 @@ struct Handler {
     Handler* outer;
     // The one of a function that `.try` leaves takes only that.
     bool tryOnly;
+    // The number of the call a `return` in a block goes back to, which takes
+    // nothing else, or 0.
+    int64_t call;
     // The `calledAt` there.
     Value site;
 };
@@ -165,6 +168,7 @@ static Value calledAt{};
 extern "C" auto kex_try_begin(Handler* handler, int64_t tryOnly) -> void {
     handler->outer = handlers;
     handler->tryOnly = tryOnly != 0;
+    handler->call = 0;
     handler->site = calledAt;
     handlers = handler;
 }
@@ -269,7 +273,7 @@ extern "C" auto kex_value_leave(Value outer, Value result) -> Value {
 // or the end of the program.
 [[noreturn]] static auto failWith(Text a, Text b = text(""), Text c = text(""), Text d = text(""))
     -> void {
-    while (handlers && handlers->tryOnly) {
+    while (handlers && (handlers->tryOnly || handlers->call != 0)) {
         handlers = handlers->outer;
     }
     const auto message = placed(textOf(joined(a, b, c, d)));
@@ -7178,10 +7182,41 @@ extern "C" auto kex_io_printLine(Value value) -> Value {
 
 // A failed `.try` goes to the innermost `trying`, whichever it is.
 extern "C" [[noreturn]] auto kex_try_failed(Value value) -> void {
+    while (handlers && handlers->call != 0) {
+        handlers = handlers->outer;
+    }
     if (!handlers) {
         failWith(text(".try failed with no rescue handler: "), textOf(kex_kex_show(value)));
     }
     goOnWith(value);
+}
+
+// intrinsic return.scope/1
+// Calls a function's whole body, with the number that a `return` in one of its
+// blocks names this call by.
+extern "C" auto kex_return_scope(Value body) -> Value {
+    static int64_t calls = 0;
+    Handler handler;
+    kex_try_begin(&handler, 0);
+    handler.call = ++calls;
+    if (_setjmp(handler.place) != 0) {
+        return failure;
+    }
+    const auto result = kex_apply1(body, small(handler.call));
+    kex_try_end(&handler);
+    return result;
+}
+
+// intrinsic return.leave/2
+// Goes back to that call, or gives the value where it is over or another process's.
+extern "C" auto kex_return_leave(Value call, Value value) -> Value {
+    for (auto* each = handlers; each; each = each->outer) {
+        if (each->call == numberOf(call)) {
+            handlers = each;
+            goOnWith(value);
+        }
+    }
+    return value;
 }
 
 // ── Tests ───────────────────────────────────────────────────────────────────

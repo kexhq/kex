@@ -2364,6 +2364,8 @@ end
                 "regex.split/3",
                 "regex.tag/2",
                 "regex.validate/1",
+                "return.leave/2",
+                "return.scope/1",
                 "shared.delete/1",
                 "shared.get/1",
                 "shared.named/1",
@@ -3392,6 +3394,147 @@ Shapes.Shape has no constructor Ring
 {"list":[1,2.5,null,true],"point":{"x":1,"y":5,"label":null},"text":"a\"b\n"}
 { "list": [1, 2.5, Null, true], "point": { "label": Null, "x": 1, "y": 5 }, "text": "a\"b\n" }
 Error(UnexpectedEnd(5))
+)OUT");
+        });
+        it("leave a function from a block, whichever call it is of", []() {
+            programPrints(
+                R"KEX(# A `return` in a block, where more than one call could be meant.
+let depthFirst(tree: [[Integer]], depth: Integer) -> Integer do
+  tree.each do |row|
+    row.each do |n|
+      return depthFirst(tree.drop(1), depth + 1) * 10 + depth if n == 0
+      return n if n > 5
+    end
+  end
+  -1
+end
+
+# The same function, entered again from its own block: each leaves its own call.
+let again(n: Integer) -> Integer do
+  [1, 2].each do |i|
+    let inner = n > 0 then again(n - 1) else 0
+    return inner + i * 10 if i == 2
+  end
+  0
+end
+
+# It leaves a `rescue` and a `.try` on the way, and both work after it.
+let parsed(texts: [String]) -> Result<Integer, String> do
+  texts.each { |text| return Ok(0) if text == "stop" }
+  let first = texts.first.to(Result, "nothing").try
+  let n = first.to(Integer).to(Result, "no number: ${first}").try
+  texts.each { |_| return Ok(n) if n > 10 }
+  let last = texts.last.to(Result, "nothing").try
+  Error("none to ${last}")
+end
+
+let guarded(n: Integer) -> String do
+  let text = trying do
+    [n].each do |x|
+      return "left" if x == 1
+      Error("bad ${x + 7 / (x - 2)}") if x == 2
+    end
+    "through"
+  rescue
+    _ => "rescued"
+  end
+  "after: ${text}"
+end
+
+let average(numbers: [Float]) -> Float do
+  numbers.each { |n| return 0.5 if n < 0.0 }
+  numbers.sum / 2.0
+end
+
+# The call is over when the block runs.
+let kept(limit: Integer) -> (Integer -> String) do
+  let block = do |n|
+    [n].each { |x| return "over" if x > limit }
+    "under"
+  end
+  return block
+end
+
+# A process runs the block: no call of its own to leave.
+foul elsewhere(n: Integer) -> Integer do
+  let task = Task.start do
+    return n * 2 if n > 1
+    n
+  end
+  let result = task.await
+  IO.printLine("still here")
+  result.or(-1)
+end
+
+# It waits in the block, in a function that a block leaves.
+foul waited(items: [Integer]) -> Integer do
+  items.each do |item|
+    let doubled = Task.start { item * 2 }.await.or(0)
+    return doubled if doubled > 3
+  end
+  0
+end
+
+main do
+  IO.printLine(depthFirst([[1, 0], [2, 9]], 1))
+  IO.printLine(again(3))
+  IO.printLine([parsed(["1", "20"]), parsed(["1", "x"]), parsed(["stop", "x"]), parsed([])])
+  IO.printLine([guarded(1), guarded(2), guarded(3), guarded(1)])
+  IO.printLine([average([1.0, 2.0]), average([1.0, -2.0])])
+  IO.printLine([4, 1].map(kept(3)))
+  IO.printLine(elsewhere(4))
+  IO.printLine(elsewhere(1))
+  IO.printLine(waited([1, 2, 3]))
+  IO.printLine(waited([1]))
+  let many = (1..20000).map { |n| parsed(["${n}"]).or(0) }
+  IO.printLine(many.sum)
+end
+)KEX",
+                R"OUT(91
+80
+[Error("none to 20"), Error("none to x"), Ok(0), Error("nothing")]
+["left", "after: rescued", "after: through", "left"]
+[1.5, 0.5]
+["under", "under"]
+still here
+8
+still here
+1
+4
+0
+200009945
+)OUT");
+        });
+        it("call a loop from a block", []() {
+            programPrints(
+                R"KEX(# Loops that call themselves from a block, or in the middle.
+type Tree = Integer | [Tree]
+type Nested = String | [Nested] | {String: Nested}
+
+let kind(value: Any, name: String) -> String do
+  let label = "${name}:"
+  match value do
+    t: Tree => "${label} tree"
+    n: Nested => "${label} nested"
+    _ => "${label} other"
+  end
+end
+
+let both(a: Any, b: Any) -> Bool = match (a, b) do
+  (x: Tree, y: Tree) => true
+  _ => false
+end
+
+main do
+  let deep = (1..3000).reduce([1]) { |inner, _| [[1, 2].count, 3].count > 1 then inner else [0] }
+  IO.printLine([kind(1, "a"), kind([1, [2, [3]]], "b"), kind(["a", ["b"]], "c"), kind([1, ["a"]], "d")])
+  IO.printLine([kind({ "x": ["y", { "z": "w" }] }, "e"), kind({ "x": 1 }, "f"), kind([], "g"), kind(deep, "h")])
+  IO.printLine([both(1, [2]), both([1], ["a"])])
+end
+)KEX",
+                R"OUT(["a: tree", "b: tree", "c: nested", "d: other"]
+["e: nested", "f: other", "g: tree", "h: tree"]
+[true, false]
 )OUT");
         });
         it("read and write JSON, and say what is wrong with it", []() {

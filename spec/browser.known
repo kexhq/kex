@@ -79,24 +79,17 @@ spec/record_name_value_collision.kex	refused: nethttp.redactedHeaders/1
 spec/regex_global_matches.kex	differs
 spec/regex_match_limit.kex	differs
 spec/retry_constructor_scope.kex	refused: retry.randomUnit/0
-spec/return_guard_end_of_branch.kex	refused
-spec/return_in_block_scope.kex	refused
-spec/return_in_block_through_rescue.kex	refused
-spec/return_in_nested_block.kex	refused
 spec/serving_counter.kex	refused: filehandle.reset/1
 spec/shared_constructor_name_display.kex	refused: digest.fileSha256/1
 spec/short_name_after_using.kex	refused: file.read/1
-spec/stdlib_block_specialization.kex	refused
 spec/string_bytes_tuple_items.kex	refused: string.fromBytes/1
 spec/string_codepoint_parity.kex	refused: string.graphemeCount/1
 spec/string_graphemes.kex	refused: string.graphemeCount/1
 spec/system_os.spec.kex	refused: system.bitWidth/0
-spec/tail_returns.kex	refused
 spec/testing_dsl.spec.kex	refused: file.read/1
 spec/timeout_duration_or_integer.kex	refused: process.run/3
 spec/to_known_and_unknown_types.kex	differs
 spec/trait_dispatch_generic_receiver.kex	refused: directory.current/0
-spec/type_pattern_recursive_alias.kex	refused
 spec/ufcs_free_function_vs_unimported_receiver.kex	refused: nethttp.getHeader/2
 spec/uri_net_map_overloads.kex	refused: nethttp.headers/1
 spec/uri_normalize_resolve_parity.kex	refused: uri.formParse/1

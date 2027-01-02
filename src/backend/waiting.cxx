@@ -179,17 +179,19 @@ auto Waiting::walkMatch(const auto& match, const Names& names) -> bool {
 }
 
 auto Waiting::walkCall(const ir::Call& call, const Names& names) -> bool {
-    bool isGiven = false;
+    std::size_t given = 0;
     for (const auto& arg : call.args) {
-        isGiven = known(*arg, names).waits || isGiven;
+        given += known(*arg, names).waits ? 1 : 0;
     }
+    const bool isGiven = given > 0;
     const auto called = calledBy(call);
     const bool keeps = isIntrinsic(call) && m_intrinsics.keeps.contains(called);
     if (isGiven && !keeps) {
         // A block beside it may be given it: a statement, and the blocks in it.
         for (const auto& arg : call.args) {
-            if (const auto* block = known(*arg, names).block;
-                block && m_fed[m_inWaiting ? 1 : 0].insert(block).second) {
+            const auto [waits, block] = known(*arg, names);
+            if (block && given > (waits ? 1 : 0) &&
+                m_fed[m_inWaiting ? 1 : 0].insert(block).second) {
                 m_changed = true;
             }
         }

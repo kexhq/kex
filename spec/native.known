@@ -43,23 +43,16 @@ spec/process_streams.kex	refused: process.run/2
 spec/random_secure_bytes.kex	refused: random.secureBytes/1
 spec/record_name_value_collision.kex	refused: nethttp.redactedHeaders/1
 spec/retry_constructor_scope.kex	refused: retry.randomUnit/0
-spec/return_guard_end_of_branch.kex	refused
-spec/return_in_block_scope.kex	refused
-spec/return_in_block_through_rescue.kex	refused
-spec/return_in_nested_block.kex	refused
 spec/shared_constructor_name_display.kex	refused: digest.fileSha256/1
 spec/short_name_after_using.kex	refused: nethttp.redactedHeaders/1
-spec/stdlib_block_specialization.kex	refused
 spec/string_bytes_tuple_items.kex	refused: string.fromBytes/1
 spec/string_codepoint_parity.kex	refused: string.graphemeCount/1
 spec/string_graphemes.kex	refused: string.graphemeCount/1
 spec/string_hungarian.kex	differs
 spec/string_unicode_case.kex	differs
 spec/string_utf8.kex	differs
-spec/tail_returns.kex	refused
 spec/timeout_duration_or_integer.kex	refused: process.run/3
 spec/to_known_and_unknown_types.kex	differs
-spec/type_pattern_recursive_alias.kex	refused
 spec/ufcs_free_function_vs_unimported_receiver.kex	refused: nethttp.getHeader/2
 spec/unicode_names.kex	differs
 spec/uri_net_map_overloads.kex	refused: nethttp.headers/1
