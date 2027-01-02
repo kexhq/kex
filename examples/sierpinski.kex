@@ -1,0 +1,14 @@
+# The Sierpinski triangle: start from one star, and at each step put two copies
+# of the picture side by side under the one you have.
+sierpinski : Integer -> [String]
+let sierpinski(0) = ["*"]
+let sierpinski(n) do
+  let smaller = sierpinski(n - 1)
+  let margin = " ".repeat(smaller.count)
+
+  [...smaller.map { |row| margin + row + margin }, ...smaller.map { |row| "${row} ${row}" }]
+end
+
+main do
+  sierpinski(4).each { |row| IO.printLine(row) }
+end

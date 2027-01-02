@@ -1,0 +1,26 @@
+#!/usr/bin/env -S kex -R
+
+# Lists a directory. It runs in the interpreter (`-R`), which starts faster than
+# compiling the program and starting the BEAM, so it suits short scripts like this.
+
+which : String -> String
+let which(".") = "current directory"
+let which("..") = "parent directory"
+let which(path) = "directory '${path}'"
+
+main(args) do
+  let path = args.first.or(".")
+
+  if !FS.Directory.exists?(path)
+    IO.printError("Path '${path}' does not exist or is not a directory.")
+    System.exit(1)
+  end
+
+  match FS.Directory.list(path) do
+    Ok(entries)  => entries.each(~IO.printLine)
+    Error(error) => do
+      IO.printError("Failed to list ${which(path)}: ${error.message}.")
+      System.exit(1)
+    end
+  end
+end

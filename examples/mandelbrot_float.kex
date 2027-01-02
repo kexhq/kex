@@ -1,0 +1,19 @@
+# How many steps z = z² + c takes to leave the circle of radius 2, up to `limit`.
+let escape(cr: Float, ci: Float, zr: Float, zi: Float, step: Integer, limit: Integer) -> Integer do
+  return step if step == limit || zr * zr + zi * zi > 4.0
+
+  escape(cr, ci, zr * zr - zi * zi + cr, 2.0 * zr * zi + ci, step + 1, limit)
+end
+
+let SHADES = [" ", ".", ":", "-", "=", "+", "*", "#", "%", "@"]
+
+let pixel(x: Integer, y: Integer) -> String do
+  let steps = escape(-2.1 + x * 0.04, -1.2 + y * 0.1, 0.0, 0.0, 0, 50)
+  steps == 50 then "@" else SHADES.at(steps % 9).or(" ")
+end
+
+main do
+  (0..24).each do |y|
+    IO.printLine((0..77).map { |x| pixel(x, y) }.join)
+  end
+end

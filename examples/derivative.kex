@@ -1,0 +1,87 @@
+# Symbolic differentiation: a formula is a value, its derivative is another
+# formula, and both are written back as text.
+type Expr = Num(Integer)
+          | X
+          | Add(Expr, Expr)
+          | Mul(Expr, Expr)
+          | Pow(Expr, Integer)
+          | Sin(Expr)
+          | Cos(Expr)
+
+make Expr do
+  # The rules of calculus, one clause each.
+  derivative :> This
+  let derivative(@Num(_))    = Num(0)
+  let derivative(@X)         = Num(1)
+  let derivative(@Add(a, b)) = Add(a.derivative, b.derivative)
+  let derivative(@Mul(a, b)) = Add(Mul(a.derivative, b), Mul(a, b.derivative))
+  let derivative(@Pow(a, n)) = Mul(Mul(Num(n), Pow(a, n - 1)), a.derivative)
+  let derivative(@Sin(a))    = Mul(Cos(a), a.derivative)
+  let derivative(@Cos(a))    = Mul(Mul(Num(-1), Sin(a)), a.derivative)
+
+  # The same formula without the zeros and ones the rules leave behind.
+  simplified :> This
+  let simplified(@Add(a, b)) = sum(a.simplified, b.simplified)
+  let simplified(@Mul(a, b)) = product(a.simplified, b.simplified)
+  let simplified(@Pow(a, n)) = power(a.simplified, n)
+  let simplified(@Sin(a))    = Sin(a.simplified)
+  let simplified(@Cos(a))    = Cos(a.simplified)
+  let simplified(@other)     = other
+
+  # The value of the formula at `x`.
+  at :> Float -> Float
+  let at(@Num(n), _)    = n * 1.0
+  let at(@X, x)         = x
+  let at(@Add(a, b), x) = a.at(x) + b.at(x)
+  let at(@Mul(a, b), x) = a.at(x) * b.at(x)
+  let at(@Pow(a, n), x) = Math.pow(a.at(x), n)
+  let at(@Sin(a), x)    = Math.sin(a.at(x))
+  let at(@Cos(a), x)    = Math.cos(a.at(x))
+
+  text :> String
+  let text(@Num(n))    = "${n}"
+  let text(@X)         = "x"
+  let text(@Add(a, b)) = "(${a.text} + ${b.text})"
+  let text(@Mul(a, b)) = "${a.text} * ${b.text}"
+  let text(@Pow(a, n)) = "${a.text}^${n}"
+  let text(@Sin(a))    = "sin(${a.text})"
+  let text(@Cos(a))    = "cos(${a.text})"
+end
+
+sum : Expr -> Expr -> Expr
+let sum(Num(a), Num(b)) = Num(a + b)
+let sum(Num(0), b)      = b
+let sum(a, Num(0))      = a
+let sum(a, b)           = Add(a, b)
+
+product : Expr -> Expr -> Expr
+let product(Num(a), Num(b))         = Num(a * b)
+let product(Num(0), _)              = Num(0)
+let product(_, Num(0))              = Num(0)
+let product(Num(1), b)              = b
+let product(a, Num(1))              = a
+let product(Num(a), Mul(Num(b), c)) = product(Num(a * b), c)
+let product(a, Num(n))              = product(Num(n), a)
+let product(a, b)                   = Mul(a, b)
+
+power : Expr -> Integer -> Expr
+let power(_, 0) = Num(1)
+let power(a, 1) = a
+let power(a, n) = Pow(a, n)
+
+main do
+  let formulas = [
+    Pow(X, 3),
+    Add(Mul(Num(3), Pow(X, 2)), Add(Mul(Num(2), X), Num(7))),
+    Mul(X, Sin(X)),
+    Sin(Pow(X, 2)),
+    Pow(Add(X, Num(1)), 4)
+  ]
+
+  formulas.each do |formula|
+    let slope = formula.derivative.simplified
+    IO.printLine("f(x)  = ${formula.text}")
+    IO.printLine("f'(x) = ${slope.text}")
+    IO.printLine("f'(2) = ${slope.at(2.0)}\n")
+  end
+end

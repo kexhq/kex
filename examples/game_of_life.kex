@@ -1,0 +1,41 @@
+# Conway's Game of Life on an endless board: a world is the set of its living
+# cells, and a generation counts how often each cell is next to one of them.
+using Data.Set
+
+type Cell = (Integer, Integer)
+
+let neighbours(cell: Cell) -> [Cell] do
+  let (x, y) = cell
+  [
+    (x - 1, y - 1), (x, y - 1), (x + 1, y - 1),
+    (x - 1, y),                 (x + 1, y),
+    (x - 1, y + 1), (x, y + 1), (x + 1, y + 1)
+  ]
+end
+
+# A cell with three living neighbours is alive next, and so is a living one
+# with two.
+let nextGeneration(world: Set<Cell>) -> Set<Cell> do
+  let around = world.items.map(~neighbours).flatten.tally
+  let alive = around.filter { |cell, count| count == 3 || count == 2 && world.contains?(cell) }
+  Set.from(alive.keys)
+end
+
+let picture(world: Set<Cell>, width: Integer, height: Integer) -> String do
+  (0..height - 1).map do |y|
+    (0..width - 1).map { |x| world.contains?((x, y)) then "█" else "·" }.join
+  end.join("\n")
+end
+
+# A glider: after four generations it is the same shape, one cell further
+# right and down.
+let GLIDER = [(1, 0), (2, 1), (0, 2), (1, 2), (2, 2)]
+
+main do
+  var world = Set.from(GLIDER)
+  (0..8).each do |generation|
+    IO.printLine("generation ${generation}")
+    IO.printLine(picture(world, 8, 6))
+    world = nextGeneration(world)
+  end
+end

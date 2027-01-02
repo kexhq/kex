@@ -1,0 +1,241 @@
+# A small ray tracer: balls, a box and a cone on a checkered floor, lit
+# from one side, with shadows. Every row is traced in a process of its own.
+#
+#   kex ray_tracer.kex               # draws in text
+#   kex ray_tracer.kex picture       # writes picture.ppm, in color
+using FS
+
+record Vec do
+  x : Float
+  y : Float
+  z : Float
+end
+
+make Vec do
+  let +(other: This) -> This = New { x: @x + other.x, y: @y + other.y, z: @z + other.z }
+  let -(other: This) -> This = New { x: @x - other.x, y: @y - other.y, z: @z - other.z }
+  let *(factor: Float) -> This = New { x: @x * factor, y: @y * factor, z: @z * factor }
+
+  let dot(other: This) -> Float = @x * other.x + @y * other.y + @z * other.z
+  let unit -> This = this * (1.0 / Math.sqrt(this.dot(this)))
+end
+
+record Ray do
+  origin    : Vec
+  direction : Vec
+end
+
+make Ray do
+  let at(distance: Float) -> Vec = @origin + @direction * distance
+end
+
+# Anything a ray can hit.
+trait Hittable do
+  # How far along the ray it is, or `None` when the ray misses.
+  distance :> Ray -> Float?
+
+  # The direction the surface faces at a point on it.
+  normal :> Vec -> Vec
+
+  # Its color at a point on it: red, green and blue, from 0 to 1.
+  color :> Vec -> Vec
+end
+
+record Ball do
+  center : Vec
+  radius : Float
+  paint  : Vec
+end
+
+make Ball, implement: Hittable do
+  let distance(ray) do
+    let toRay = ray.origin - @center
+    let b = toRay.dot(ray.direction)
+    let inside = b * b - toRay.dot(toRay) + @radius * @radius
+    return None if inside < 0.0
+
+    let near = -b - Math.sqrt(inside)
+    near > NEAREST then Just(near) else None
+  end
+
+  let normal(point) = (point - @center).unit
+  let color(_) = @paint
+end
+
+# A box, given by its center and the distance from there to its sides.
+record Box do
+  center : Vec
+  half   : Vec
+  paint  : Vec
+end
+
+make Box, implement: Hittable do
+  # The ray is inside the box while it is between all three pairs of sides.
+  let distance(ray) do
+    let from = ray.origin - @center
+    let spans = [
+      between(from.x, ray.direction.x, @half.x),
+      between(from.y, ray.direction.y, @half.y),
+      between(from.z, ray.direction.z, @half.z)
+    ]
+    let enter = spans.map { |near, _| near }.reduce(-Float.MAX) { |a, b| a.max(b) }
+    let leave = spans.map { |_, far| far }.reduce(Float.MAX) { |a, b| a.min(b) }
+    enter > NEAREST && enter < leave then Just(enter) else None
+  end
+
+  # The side the point is on is the one it is furthest out towards.
+  let normal(point) do
+    let from = point - @center
+    let (x, y, z) = (from.x / @half.x, from.y / @half.y, from.z / @half.z)
+    return Vec { x: x.round * 1.0, y: 0.0, z: 0.0 } if x.abs >= y.abs && x.abs >= z.abs
+    return Vec { x: 0.0, y: y.round * 1.0, z: 0.0 } if y.abs >= z.abs
+    Vec { x: 0.0, y: 0.0, z: z.round * 1.0 }
+  end
+
+  let color(_) = @paint
+end
+
+# Where a ray enters and leaves the space between two opposite sides.
+let between(from: Float, direction: Float, half: Float) -> (Float, Float) do
+  # A ray along the sides never crosses them, so lean it a hair.
+  let slope = direction == 0.0 then 0.000000001 else direction
+  let (a, b) = ((-half - from) / slope, (half - from) / slope)
+  (a.min(b), a.max(b))
+end
+
+# An upright cone, given by its tip.
+record Cone do
+  tip    : Vec
+  height : Float
+  radius : Float
+  paint  : Vec
+end
+
+make Cone, implement: Hittable do
+  let distance(ray) do
+    let from = ray.origin - @tip
+    let way = ray.direction
+    let a = way.x * way.x + way.z * way.z - this.spread * way.y * way.y
+    let b = from.x * way.x + from.z * way.z - this.spread * from.y * way.y
+    let c = from.x * from.x + from.z * from.z - this.spread * from.y * from.y
+    let inside = b * b - a * c
+    return None if inside < 0.0 || a == 0.0
+
+    # The formula is for a cone without an end, and its mirror image above.
+    let root = Math.sqrt(inside)
+    [(-b - root) / a, (-b + root) / a]
+      .filter { |far| far > NEAREST && this.reaches?(ray.at(far).y) }
+      .min
+  end
+
+  let normal(point) do
+    let from = point - @tip
+    Vec { x: from.x, y: -(this.spread * from.y), z: from.z }.unit
+  end
+
+  let color(_) = @paint
+
+  private do
+    let spread -> Float = (@radius / @height) * (@radius / @height)
+    let reaches?(y: Float) -> Bool = y <= @tip.y && y >= @tip.y - @height
+  end
+end
+
+record Floor do
+  height : Float
+end
+
+make Floor, implement: Hittable do
+  let distance(ray) do
+    return None if ray.direction.y >= 0.0
+    Just((@height - ray.origin.y) / ray.direction.y)
+  end
+
+  let normal(_) = Vec { x: 0.0, y: 1.0, z: 0.0 }
+
+  let color(point) do
+    let even? = (point.x.floor + point.z.floor).even?
+    even? then Vec { x: 0.9, y: 0.9, z: 0.85 } else Vec { x: 0.25, y: 0.3, z: 0.35 }
+  end
+end
+
+# Closer than this is the surface the ray started from.
+let NEAREST = 0.001
+
+let SHADES = " .:-=+*#%@".chars
+
+let EYE = Vec { x: 0.0, y: 0.6, z: -4.0 }
+let LIGHT = Vec { x: -0.6, y: 0.8, z: -0.6 }.unit
+
+let SKY = Vec { x: 0.55, y: 0.7, z: 0.9 }
+
+let RED = Vec { x: 0.9, y: 0.3, z: 0.25 }
+let BLUE = Vec { x: 0.25, y: 0.5, z: 0.9 }
+let GREEN = Vec { x: 0.35, y: 0.75, z: 0.4 }
+let YELLOW = Vec { x: 0.95, y: 0.75, z: 0.25 }
+
+let SCENE: [Hittable] = [
+  Ball { center: Vec { x: -0.7, y: 0.0, z: 0.0 }, radius: 1.0, paint: RED },
+  Ball { center: Vec { x: 0.75, y: -0.6, z: -1.2 }, radius: 0.4, paint: BLUE },
+  Box { center: Vec { x: 1.5, y: -0.4, z: 0.8 }, half: Vec { x: 0.6, y: 0.6, z: 0.6 }, paint: GREEN },
+  Cone { tip: Vec { x: -0.15, y: -0.2, z: -1.1 }, height: 0.8, radius: 0.35, paint: YELLOW },
+  Floor { height: -1.0 }
+]
+
+# What a ray runs into first: how brightly it is lit, from 0 to 1, and its color.
+record Hit do
+  light : Float
+  color : Vec
+end
+
+# The first hit of the ray, or `None` when it goes off into the sky.
+let trace(ray: Ray) -> Hit? do
+  let hits = SCENE.filterMap { |shape| shape.distance(ray).map { |far| (far, shape) } }
+  hits.minBy { |far, _| far }.map do |(far, shape)|
+    let point = ray.at(far)
+    let toLight = Ray { origin: point, direction: LIGHT }
+    let shadow? = SCENE.any? { |other| other.distance(toLight).set? }
+    let lit = shadow? then 0.0 else shape.normal(point).dot(LIGHT).max(0.0)
+    Hit { light: 0.15 + 0.85 * lit, color: shape.color(point) }
+  end
+end
+
+# The ray through a point of the picture, with (0, 0) in the middle.
+let rayThrough(x: Float, y: Float) -> Ray do
+  Ray { origin: EYE, direction: Vec { x: x, y: y - 0.5, z: 2.5 }.unit }
+end
+
+# One character of the text. It is about twice as tall as it is wide.
+let character(column: Integer, row: Integer) -> String do
+  let light = trace(rayThrough((column - 39) / 26.0, (15 - row) / 13.0)).map(&.light).or(0.0)
+  SHADES.at((light * 9).round).or(' ').to(String).or(" ")
+end
+
+# One pixel of the picture: red, green and blue, from 0 to 255.
+let pixel(column: Integer, row: Integer) -> String do
+  let hit = trace(rayThrough((column - 320) / 213.0, (240 - row) / 213.0))
+  let color = hit.map { |hit| hit.color * hit.light }.or(SKY)
+  [color.x, color.y, color.z].map { |part| (part * 255).round }.join(" ") + "\n"
+end
+
+# Every row of a picture, each drawn by a process of its own.
+foul rows(width: Integer, height: Integer, draw: Integer -> Integer -> String) -> [String] do
+  let tasks = (0..height - 1).map do |row|
+    Task.start { (0..width - 1).map { |column| draw(column, row) }.join }
+  end
+  Task.awaitAll(tasks).map(&.or(""))
+end
+
+main(args) do
+  if let Just(name) = args.first
+    let path = Path.withExtension(name, "ppm")
+
+    # A PPM file is the size and the largest value, then the pixels.
+    match File.write(path, "P3\n640 480\n255\n" + rows(640, 480, ~pixel).join) do
+      Ok(_)      => IO.printLine("wrote ${path}")
+      Error(why) => IO.printError("cannot write ${path}: ${why}")
+    end
+  else
+    rows(78, 30, ~character).each { |row| IO.printLine(row) }
+  end
+end
