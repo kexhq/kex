@@ -12,6 +12,13 @@ describe("Tey.Generator protocol") do
                           DeleteFile("old.yml")])
   end
 
+  it("reads what a generator says, without what would drive the terminal") do
+    let said = Tey.Generator.message("{\"version\": 1, \"operations\": [], \"message\": \"Next:\\n  tey \\u001b[2Jserver\\n\"}")
+    Assert.equal(said, "Next:\n  tey [2Jserver")
+    Assert.equal(Tey.Generator.message("{\"version\": 1, \"operations\": []}"), "")
+    Assert.equal(Tey.Generator.message("{\"version\": 1, \"operations\": [], \"message\": 4}"), "")
+  end
+
   it("rejects unknown versions and operations") do
     let version: [Operation] or! String = Tey.Generator.decode(`
       {"version": 2, "operations": []}
@@ -86,5 +93,34 @@ describe("Tey.Generator paths") do
     assert(FS.File.read("${root}/existing").try == "old")
     Tey.Generator.apply([WriteFile("existing", "new")], root, true).try
     assert(FS.File.read("${root}/existing").try == "new")
+  end
+
+  it("does not ask about files it is told are fresh, or that change nothing") do
+    FS.File.write("${root}/fresh", "old")
+    FS.File.write("${root}/same", "kept")
+    Tey.Generator.apply([WriteFile("fresh", "new"), WriteFile("same", "kept")], root, false, ["fresh"]).try
+    assert(FS.File.read("${root}/fresh").try == "new")
+  end
+end
+
+describe("Tey.Commands.freshFiles") do
+  before { Mock.FS.clear }
+  after { Mock.FS.clear }
+
+  it("names what `tey init` wrote and nobody has changed") do
+    Tey.Commands.scaffoldFiles("shop", false).each { |(path, content)| Mock.FS.File("/shop/${path}", content) }
+    let paths = ["src/main.kex", "package.kex", "README.md", ".gitattributes", ".gitignore"]
+    Assert.equal(Tey.Commands.freshFiles("/shop", []), paths)
+
+    # A dependency that `tey add` wrote is no change if it is kept; anything else is.
+    let manifest = FS.File.read("/shop/package.kex").try
+    Mock.FS.File("/shop/package.kex", manifest.trim.replace("true)", "true)\n  tey(\"metro\", git: \"https://github.com/kexhq/metro\", tag: \"~> 0.3\")"))
+    Mock.FS.File("/shop/README.md", "# My shop")
+    let added = [WriteFile("package.kex", FS.File.read("/shop/package.kex").try)]
+    let without = [WriteFile("package.kex", manifest)]
+    Assert.falsy(Tey.Commands.freshFiles("/shop", without).contains?("package.kex"))
+    Assert.equal(Tey.Commands.freshFiles("/shop", added), paths.reject { |path| path == "README.md" })
+    Mock.FS.File("/shop/package.kex", manifest.replace("0.1.0", "0.2.0"))
+    Assert.falsy(Tey.Commands.freshFiles("/shop", []).contains?("package.kex"))
   end
 end

@@ -61,10 +61,11 @@ Dir.mktmpdir('kex-tey-pty-test-') do |dir|
   abort 'failed to compile the throwaway probe program' unless compiled
 
   output = +''
+  # `new` is a command that asks, so the launcher leaves its stdin to Tey.
   # PTY.spawn's block form waits on the child itself once the block
   # returns -- an explicit Process.wait here would race it and raise
   # Errno::ECHILD.
-  PTY.spawn({ 'TEY_EBIN' => ebin }, TEY_LAUNCHER) do |readable, writable, pid|
+  PTY.spawn({ 'TEY_EBIN' => ebin }, TEY_LAUNCHER, 'new') do |readable, writable, pid|
     writable.write("hello-from-pty\n")
     begin
       Timeout.timeout(20) do

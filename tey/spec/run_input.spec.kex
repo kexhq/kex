@@ -1,0 +1,50 @@
+# What `tey` prints for `command` in the package in `root`, with two lines
+# waiting on its standard input.
+foul printed(root: String, command: String) -> String do
+  let checkout = FS.Directory.current
+  let ran = System.run("sh", ["-c",
+    "cd \"$1\" && printf 'one\\ntwo\\n' | TEY_KEX=\"$2/build/kex\" TEY_EBIN=\"$2/tey/ebin\" TEY_CACHE=\"$1/cache\" \"$2/tey/bin/tey\" \"$3\" 2>&1",
+    "tey-input-spec", root, checkout, command], 60.second)
+  match ran do
+    Ok(result) => result.stdout
+    Error(why) => why
+  end
+end
+
+# The program Tey starts reads what waits on Tey's own input. Before OTP 29
+# Tey's VM read it first, while it booted (kexhq/kex#1702). It runs the
+# launcher, as `tey console`'s spec does.
+describe("standard input") do
+  let root = "/tmp/tey_input_spec_${DateTime.epochNanos()}"
+
+  before do
+    FS.Directory.deleteAll(root)
+    FS.Directory.create("${root}/src")
+    FS.File.write("${root}/package.kex", `
+      package "echo" do
+        kex(">= 0.4.0")
+        target("echo", entrypoint: "src/main.kex", default: true)
+        command("repeat", run: "cat")
+      end
+    `)
+    FS.File.write("${root}/src/main.kex", `
+      main do
+        let first  = IO.readLine.try.or("nothing")
+        let second = IO.readLine.try.or("nothing")
+        IO.printLine("read ${first.trim} and ${second.trim}")
+      end
+    `)
+  end
+
+  after { FS.Directory.deleteAll(root) }
+
+  it("reaches the program of tey run") do
+    let shown = printed(root, "run")
+    assert(shown.contains?("read one and two"), shown)
+  end
+
+  it("reaches a package's own command") do
+    let shown = printed(root, "repeat")
+    assert(shown.contains?("one\ntwo"), shown)
+  end
+end

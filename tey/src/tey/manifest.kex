@@ -128,10 +128,11 @@ record ManifestPackage do
   # What +tey run+ runs: the entrypoint of the target marked +default: true+,
   # or of the only target; empty when several targets name no default.
   entrypoint : String = "src/main.kex"
-  # The top-level folders that hold the package's modules, when they are not
-  # under +src/+. With +sources(["app", "config", "db"])+, +App.Models.User+
-  # is the file +app/models/user.kex+. Empty for the usual layout, where
-  # +src/+ holds everything.
+  # The top-level folders that hold modules beside +src/+. With
+  # +sources(["app", "config", "db"])+, +App.Models.User+ is the file
+  # +app/models/user.kex+, and +Billing.Invoice+ is still
+  # +src/billing/invoice.kex+. Empty for the usual layout, where +src/+ holds
+  # everything.
   sourceFolders : [String] = []
   manifestDependencies : [Dependency] = []
   targets : [Target] = []

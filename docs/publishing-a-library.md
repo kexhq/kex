@@ -173,10 +173,10 @@ parse and sort below their release, and a version range never resolves to one.
 In the consuming package:
 
 ```sh
-tey add greet --git https://github.com/kexhq/greet --tag "~> 0.1"
+tey add greet --git https://github.com/kexhq/greet
 ```
 
-which appends to its `package.kex`:
+which takes the newest stable release and appends to its `package.kex`:
 
 ```kex
 tey("greet", git: "https://github.com/kexhq/greet", tag: "~> 0.1")
@@ -198,6 +198,11 @@ The manifest keeps the QUESTION (`~> 0.1`) and the lockfile keeps the ANSWER
 (`v0.1.1`, at that exact commit, with a digest over its tree). A build is
 therefore exact while the constraint stays open: re-running `tey update` picks
 up `v0.1.2` when it exists, and nothing else moves until it does.
+
+`tey install` keeps the locked versions, also when you change `package.kex` or use
+another Kex or Erlang. It only resolves a package again when its locked version doesn't
+fit anymore. The approvals of plugins stay too, until a plugin asks for something else.
+So commit `tey.lock`, and plain `tey install` works in CI.
 
 Then in the source:
 

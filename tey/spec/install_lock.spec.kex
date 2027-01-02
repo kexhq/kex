@@ -1,0 +1,155 @@
+using Tey.Commands, only: [approvePluginsWith, dependencyRootsAt, refreshLock]
+using Tey.Lockfile, only: [LockState]
+using Tey.Resolver, only: [lockedFor]
+
+# Puts a package into the mocked cache.
+foul cache(package: Tey.Lockfile.Dependency, manifest: String) -> Void do
+  let path = Tey.Cache.packagePath(package)
+  Mock.FS.Directory(path)
+  Mock.FS.File("${path}/package.kex", manifest)
+end
+
+# `tey install` with a `tey.lock` that is there already, but was written for
+# another version of the package, Kex or Erlang.
+#
+# The repository is not real. A version that stays locked is only read from the
+# cache, so nothing asks Git for it.
+describe("tey install with an older tey.lock") do
+  let repository = "file:///nowhere/tools"
+  let locked = Tey.Lockfile.Dependency {
+    name: "tools", git: repository, resolved: "v0.1.0",
+    commit: "1111111111111111111111111111111111111111", sha256: "locked"
+  }
+  let previous = LockState {
+    kexRequirement: ">= 0.3.0", kexVersion: "0.4.0", otpRelease: 27, lockedDependencies: [locked]
+  }
+  let toolchain = Tey.Toolchain.ToolchainInfo { version: "0.5.0", reportedRuntimeOtpFloor: Just(1) }
+
+  let tools(requested: String) -> Tey.Manifest.Dependency = Tey.Manifest.Dependency {
+    manifestName: "tools",
+    manifestSource: Tey.Manifest.GitSource(repository, "tag", requested, "")
+  }
+
+  let workspace(dependencies: [Tey.Manifest.Dependency]) -> Tey.Workspace.Context = Tey.Workspace.Context {
+    workspaceRoot: "/app",
+    members: [Tey.Workspace.Member {
+      memberRoot: "/app",
+      memberManifest: Tey.Manifest.ManifestPackage {
+        name: "app", version: "0.2.0", packageKexRequirement: ">= 0.3.0", manifestDependencies: dependencies
+      }
+    }]
+  }
+
+  # The manifest of the plugin, which may run these programs.
+  let plugin(programs: String) -> String = $`
+    package "tools" do
+      version("0.1.0")
+      plugin namespace: "tools", tey: ">= 0.1" do
+        capabilities([Process.Run([${programs}])])
+      end
+    end
+  `
+
+  before do
+    Mock.ENV.set("TEY_CACHE", "/cache")
+    cache(locked, plugin(`"git"`))
+    Mock.IO.start()
+  end
+
+  after do
+    Mock.IO.stop()
+    Mock.FS.clear()
+    Mock.ENV.clear()
+  end
+
+  it("keeps versions and approvals") do
+    let approved  = LockState { ...previous, pluginApprovals: { "tools": "approved" } }
+    let refreshed = refreshLock(workspace([tools("~> 0.1")]), approved, toolchain).try
+    let kept      = refreshed.lockedDependencies.find { |entry| entry.name == "tools" }.try
+    Assert.equal((kept.resolved, kept.commit, kept.sha256), (locked.resolved, locked.commit, locked.sha256))
+    Assert.equal(refreshed.pluginApprovals["tools"], Just("approved"))
+    Assert.equal((refreshed.kexVersion, refreshed.otpRelease), ("0.5.0", 1))
+  end
+
+  it("looks for a newer version when something needs one") do
+    let other = Tey.Lockfile.Dependency {
+      ...locked, name: "other", git: "file:///nowhere/other", commit: "2222222222222222222222222222222222222222"
+    }
+    cache(other, $`
+      package "other" do
+        version("0.1.0")
+        tey("tools", git: "${repository}", tag: ">= 0.1.1")
+      end
+    `)
+    let both = [tools("~> 0.1"), Tey.Manifest.Dependency {
+      manifestName: "other", manifestSource: Tey.Manifest.GitSource(other.git, "tag", "~> 0.1", "")
+    }]
+    match refreshLock(workspace(both), LockState { ...previous, lockedDependencies: [locked, other] }, toolchain) do
+      Ok(_)          => assert(false, "kept a version that does not fit")
+      # Git was asked for the versions there are, and there is no repository.
+      Error(problem) => assert(!problem.contains?("cannot satisfy") && problem.contains?("nowhere/tools"), problem)
+    end
+  end
+
+  it("uses a locked version only if it is what the manifest asks for") do
+    let kept?(dependency: Tey.Manifest.Dependency, entry: Tey.Lockfile.Dependency) -> Bool
+      = lockedFor(dependency, [entry]).set?
+    let from(git: String, selector: String, requested: String, subdir: String) -> Tey.Manifest.Dependency
+      = Tey.Manifest.Dependency { manifestName: "tools", manifestSource: Tey.Manifest.GitSource(git, selector, requested, subdir) }
+    let onMain = Tey.Lockfile.Dependency { ...locked, resolved: "main" }
+
+    assert(kept?(tools("~> 0.1"), locked))
+    assert(!kept?(tools("~> 0.2"), locked))
+    assert(kept?(tools("v0.1.0"), locked))
+    assert(kept?(tools("v0.1.0"), Tey.Lockfile.Dependency { ...locked, resolved: "refs/tags/v0.1.0" }))
+    assert(!kept?(tools("v0.1.1"), locked))
+    assert(kept?(from(repository, "branch", "main", ""), onMain))
+    assert(!kept?(from(repository, "branch", "next", ""), onMain))
+    assert(!kept?(from("file:///nowhere/fork", "tag", "~> 0.1", ""), locked))
+    assert(!kept?(from(repository, "tag", "~> 0.1", "packages/tools"), locked))
+  end
+
+  it("asks only about a plugin that changed") do
+    let context  = workspace([tools("~> 0.1")])
+    Mock.IO.input("yes")
+    let approved = approvePluginsWith(context, previous, false).try
+    Assert.equal(approvePluginsWith(context, approved, false), Ok(approved))
+
+    cache(locked, plugin(`"git", "gh"`))
+    let changed = approvePluginsWith(context, approved, false)
+    assert(changed.error?, "took the changed plugin without asking")
+  end
+
+  it("does not ask about plugins of a group it leaves out") do
+    let context = workspace([Tey.Manifest.Dependency { ...tools("~> 0.1"), manifestGroups: ["dev"] }])
+    Assert.equal(approvePluginsWith(context, previous, false, "dev"), Ok(previous))
+
+    Mock.IO.input("yes")
+    let approved = approvePluginsWith(context, previous, false).try
+    Assert.equal(approvePluginsWith(context, approved, false, "dev"), Ok(approved))
+  end
+
+  it("misses a package only when it is not in the cache") do
+    Mock.FS.Directory("/app")
+    Mock.FS.File("/app/package.kex", $`
+      package "app" do
+        tey("tools", git: "${repository}", tag: "~> 0.1")
+      end
+    `)
+    let digest = "a".repeat(64)
+    let entry  = Tey.Lockfile.Dependency { ...locked, sha256: digest }
+    let write  = { |lock: LockState| Mock.FS.File("/app/tey.lock", Tey.Lockfile.encode(lock)) }
+
+    # Neither the package nor its dependency has a src/ folder.
+    write(LockState { ...previous, lockedDependencies: [entry] })
+    Mock.IO.clear()
+    Assert.equal(dependencyRootsAt("/app"), [])
+    Assert.equal(Mock.IO.output(), "")
+
+    write(LockState { ...previous, lockedDependencies: [Tey.Lockfile.Dependency {
+      ...entry, commit: "3333333333333333333333333333333333333333"
+    }] })
+    dependencyRootsAt("/app")
+    assert(Mock.IO.output().contains?("tools not in the cache"), Mock.IO.output())
+  end
+end

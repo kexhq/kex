@@ -9,6 +9,7 @@
 #include "traits.hxx"
 #include "type_test.hxx"
 #include "types.hxx"
+#include "unknown_type_names.hxx"
 #include <algorithm>
 #include <deque>
 #include <functional>
@@ -1920,17 +1921,10 @@ private:
     // while probing a prefix, `FileMode` of `FileMode.Write`), and the
     // written names already reported.
     bool m_reportUnknownTypes = true;
-    std::unordered_set<const ast::TypeName*> m_reportedUnknownTypes;
+    ReportedTypeNames m_reportedUnknownTypes;
     // Type splices already reported outside a generated declaration (KEXEC-0058).
     std::unordered_set<const ast::TypeExpr*> m_reportedTypeSplices;
     bool m_declarationsRegistered = false;
-    // Each with the imported types it named out of reach where it was written
-    // (unreachedImportedTypes), which the `using`s there decided.
-    struct PendingUnknownType {
-        const ast::TypeName* name = nullptr;
-        SourceLocation at;
-        std::vector<std::string> unreached;
-    };
     std::vector<PendingUnknownType> m_pendingUnknownTypes;
     std::unordered_map<std::string, std::string> m_typeDeclaringModules;
     // Types declared at the top level, outside any module. A top-level
