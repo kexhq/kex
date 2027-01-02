@@ -1,0 +1,22 @@
+# A function declared in `make [X]` has the type it declares. It was also kept with the type its
+# body alone gave it, so a block passed to it got no type for `word` (kexhq/kex#1588).
+make [X] do
+  foldOver :> A -> (A -> X -> A) -> A
+  let foldOver(acc, f) do
+    match this do
+      [] => acc
+      [x | rest] => rest.foldOver(f(acc, x), f)
+    end
+  end
+end
+
+let longest(words: [String]) -> Integer do
+  return words.foldOver(0) do |most, word|
+    word.count > most then word.count else most
+  end
+end
+
+main do
+  IO.printLine(longest(["fig", "apple", "kiwi"]))
+  IO.printLine(["a", "b"].foldOver("") { |all, one| "${one}${all}" })
+end

@@ -1,0 +1,8 @@
+# kex: check-only
+# A type's own function replaces the trait's default: `Enumerable`'s `contains?` takes any element,
+# and List's takes one of the list's.
+main do
+  IO.printLine([1, 2].contains?("a"))
+  IO.printLine(["x"].contains?(1))
+  IO.printLine([1, 2].contains?(2.0))
+end

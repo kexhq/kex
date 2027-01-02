@@ -903,16 +903,6 @@ private:
     std::unordered_set<std::string> m_guessedReceiverTypes;
     // Every name any `make` block defines, private functions included.
     std::unordered_set<std::string> m_makeFunctionNames;
-    // The receiver types each of those names answers on, recorded when the
-    // block is registered — before the function's own signature exists. Call
-    // sites inside the block reach siblings defined lower in it through this
-    // (kexhq/kex#292).
-    std::unordered_map<std::string, std::vector<TypePtr>> m_makeFunctionReceivers;
-    // How many arguments, the receiver included, each of those names takes:
-    // one [fewest, most] range per clause, since defaulted parameters may be
-    // left out. A call with any other count reaches none of them.
-    std::unordered_map<std::string, std::vector<std::pair<std::size_t, std::size_t>>>
-        m_makeFunctionArities;
 
     // Pre-register provisional signatures (param types from inline annotations,
     // TypeVar result) for all non-annotation-declared FunctionDefs before any
@@ -1488,6 +1478,8 @@ private:
         std::unordered_map<int, TypePtr>& genericSubst,
         const TypePtr& selectedResult) -> void;
     auto reportArityMismatch(CallSite& site) -> TypePtr;
+    // A trait's default as the trait declares it, for any type: each type has a copy or its own.
+    auto isTraitDefault(const Signature& signature, const std::string& name) const -> bool;
     auto reportMismatch(CallSite& site) -> TypePtr;
     auto typeOfChosen(CallSite& site) -> TypePtr;
     auto genericConflictAt(CallSite& site, const Signature& sig)
