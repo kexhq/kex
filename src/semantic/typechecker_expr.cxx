@@ -2878,51 +2878,7 @@ auto TypeChecker::inferExpr(const ast::Expr& expr) -> TypePtr {
                 // A constant is a value, whatever file has its name:
                 // `OPTIONS.count` loaded options.kex (kexhq/kex#1668).
                 if (importedPath && !startsAtConstant(*node.receiver)) {
-                    auto dependencyPath = *importedPath;
-                    // A receiver chain can continue past the module into a
-                    // constant or record field (`Kex.VERSION.number`). If
-                    // an interface identifies a module prefix, record that prefix
-                    // rather than asking source discovery to interpret VERSION as
-                    // another module segment and recompiling the prelude source.
-                    if (m_importedInterfaces) {
-                        auto candidate = dependencyPath;
-                        std::string interfaceModule;
-                        while (!candidate.empty()) {
-                            if (m_importedInterfaces->modules.count(candidate)) {
-                                interfaceModule = candidate;
-                                break;
-                            }
-                            // KexI source-module identities currently retain the
-                            // backend's leading `Kex.` (logical Kex.Interface is
-                            // stored as Kex.Kex.Interface). Accept that identity at
-                            // this boundary so an automatic prelude module is
-                            // still recognized as already compiled.
-                            const auto backendPrefixed = names::moduleAtom(candidate);
-                            if (m_importedInterfaces->modules.count(backendPrefixed)) {
-                                interfaceModule = backendPrefixed;
-                                break;
-                            }
-                            const auto dot = candidate.rfind('.');
-                            if (dot == std::string::npos) {
-                                break;
-                            }
-                            candidate.resize(dot);
-                        }
-                        if (!interfaceModule.empty()) {
-                            dependencyPath = std::move(interfaceModule);
-                        }
-                    }
-                    // A capitalized segment may be a constant rather than a
-                    // module: `"${App.Forms.Credentials.SHORTEST}"`, whose `show`
-                    // has the whole path as its receiver.
-                    const auto last = dependencyPath.substr(dependencyPath.rfind('.') + 1);
-                    if (std::none_of(last.begin(), last.end(), [](unsigned char c) {
-                            return std::islower(c);
-                        })) {
-                        recordWithOwner(m_referencedModules, dependencyPath);
-                    } else {
-                        m_referencedModules.insert(std::move(dependencyPath));
-                    }
+                    noteReferencedModule(*importedPath);
                 }
                 bool isImportedNamespace = importedPath && m_importedInterfaces &&
                                            m_importedInterfaces->modules.count(*importedPath) > 0;
@@ -4769,8 +4725,11 @@ auto TypeChecker::inferExpr(const ast::Expr& expr) -> TypePtr {
                 } else {
                     // A qualified one names its module as a call would: through
                     // an alias, an enclosing module, or a module a `using` opened.
-                    const auto key =
-                        kex::mangle::qualify(resolveModulePath(node.module, node.name), node.name);
+                    // And as a call would, it has the module's file loaded
+                    // (kexhq/kex#1708).
+                    const auto modulePath = resolveModulePath(node.module, node.name);
+                    noteReferencedModule(modulePath);
+                    const auto key = kex::mangle::qualify(modulePath, node.name);
                     if (auto user = m_userSignatures.find(key); user != m_userSignatures.end()) {
                         candidates = user->second;
                     }
@@ -4781,7 +4740,6 @@ auto TypeChecker::inferExpr(const ast::Expr& expr) -> TypePtr {
                     // `String`, and both backends failed when it ran. A `make`
                     // function of the type the module names counts
                     // (`~String.upperCase`): its receiver is the first argument.
-                    const auto modulePath = resolveModulePath(node.module, node.name);
                     const bool knownModule =
                         m_localModules.contains(modulePath) ||
                         m_moduleReexports.contains(modulePath) ||
@@ -8078,6 +8036,53 @@ auto TypeChecker::functionsNamed(const std::string& written) const -> std::vecto
         }
     }
     return result;
+}
+
+// A module a call or a capture names by its path, for source discovery to load
+// (`referencedModules`).
+auto TypeChecker::noteReferencedModule(std::string dependencyPath) -> void {
+    // A receiver chain can continue past the module into a
+    // constant or record field (`Kex.VERSION.number`). If
+    // an interface identifies a module prefix, record that prefix
+    // rather than asking source discovery to interpret VERSION as
+    // another module segment and recompiling the prelude source.
+    if (m_importedInterfaces) {
+        auto candidate = dependencyPath;
+        std::string interfaceModule;
+        while (!candidate.empty()) {
+            if (m_importedInterfaces->modules.count(candidate)) {
+                interfaceModule = candidate;
+                break;
+            }
+            // KexI source-module identities currently retain the
+            // backend's leading `Kex.` (logical Kex.Interface is
+            // stored as Kex.Kex.Interface). Accept that identity at
+            // this boundary so an automatic prelude module is
+            // still recognized as already compiled.
+            const auto backendPrefixed = names::moduleAtom(candidate);
+            if (m_importedInterfaces->modules.count(backendPrefixed)) {
+                interfaceModule = backendPrefixed;
+                break;
+            }
+            const auto dot = candidate.rfind('.');
+            if (dot == std::string::npos) {
+                break;
+            }
+            candidate.resize(dot);
+        }
+        if (!interfaceModule.empty()) {
+            dependencyPath = std::move(interfaceModule);
+        }
+    }
+    // A capitalized segment may be a constant rather than a
+    // module: `"${App.Forms.Credentials.SHORTEST}"`, whose `show`
+    // has the whole path as its receiver.
+    const auto last = dependencyPath.substr(dependencyPath.rfind('.') + 1);
+    if (std::none_of(last.begin(), last.end(), [](unsigned char c) { return std::islower(c); })) {
+        recordWithOwner(m_referencedModules, dependencyPath);
+    } else {
+        m_referencedModules.insert(std::move(dependencyPath));
+    }
 }
 
 // The module whose function a capture names, by the rules a call of the name
