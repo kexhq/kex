@@ -8,6 +8,7 @@
 #include "imported_interfaces.hxx"
 #include "traits.hxx"
 #include "type_test.hxx"
+#include "unknown_type_names.hxx"
 #include "value_test.hxx"
 #include "constructors.hxx"
 #include "types.hxx"
@@ -815,8 +816,6 @@ private:
     auto namesDeclaredType(const std::string& qualified, const std::string& last) const -> bool;
     auto declaredWithoutConstructors(const std::string& name) const -> bool;
     auto reportUnknownType(const ast::TypeName& name, const SourceLocation& at) -> void;
-    // Whether an unknown type written here is one to report: not reported before.
-    auto firstReportOfUnknownType(const ast::TypeName& name, const SourceLocation& at) -> bool;
     // Reports a bare type name that names only `unreached` (imported types
     // out of reach, unreachedImportedTypes); whether there were any.
     auto reportUnreachedType(
@@ -2144,19 +2143,10 @@ private:
     // while probing a prefix, `FileMode` of `FileMode.Write`), and the
     // written names already reported.
     bool m_reportUnknownTypes = true;
-    // By where and what was written, not by node: `Type.of(X)` resolves a
-    // temporary, whose address the next one has again.
-    std::set<std::tuple<std::string, int, int, std::string>> m_reportedUnknownTypes;
+    ReportedTypeNames m_reportedUnknownTypes;
     // Type splices already reported outside a generated declaration (KEXEC-0058).
     std::unordered_set<const ast::TypeExpr*> m_reportedTypeSplices;
     bool m_declarationsRegistered = false;
-    // Each with the imported types it named out of reach where it was written
-    // (unreachedImportedTypes), which the `using`s there decided.
-    struct PendingUnknownType {
-        ast::TypeName name; // a copy: the one written may be a temporary
-        SourceLocation at;
-        std::vector<std::string> unreached;
-    };
     std::vector<PendingUnknownType> m_pendingUnknownTypes;
     std::unordered_map<std::string, std::string> m_typeDeclaringModules;
     // Types declared at the top level, outside any module. A top-level
