@@ -1,0 +1,27 @@
+# kex: check-only
+# A value known only by its trait: what a call passes is checked against what
+# the trait requires, as for any other function.
+trait Labelled do
+  label :> String -> String
+  merge :> This -> This
+end
+
+record Dog do
+  name : String
+end
+
+make Dog, implement: Labelled do
+  let label(prefix: String) -> String = prefix + @name
+
+  let merge(other: Dog) -> Dog = New { name: @name + other.name }
+end
+
+let show(x: Labelled) -> String = x.label(3)
+
+let join(A is Labelled => x: A) -> A = x.merge("no")
+
+let fine(A is Labelled => x: A) -> String = x.merge(x).label("a ")
+
+main do
+  IO.printLine(fine(Dog { name: "rex" }))
+end

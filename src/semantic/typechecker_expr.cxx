@@ -233,7 +233,7 @@ auto TypeChecker::resolveBlockHints(
         std::vector<Signature> own;
         for (const auto& required : m_currentTrait->requiredFunctions) {
             if (required.name == name) {
-                own.push_back(traitRequirementInDefault(required));
+                own.push_back(requirementSignature(required, *m_currentTrait, m_currentMakeType));
             }
         }
         if (!own.empty()) {

@@ -37,8 +37,32 @@ auto TypeChecker::checkCallCore(
     if (auto type = typeFromReceiver(site)) {
         return *type;
     }
-    if (auto type = typeFromScope(site)) {
+    if (!site.answeredByRequirement) {
+        if (auto type = gatherCandidates(site)) {
+            return *type;
+        }
+    }
+    // Which of them take these arguments, and which of those is meant.
+    if (auto type = placeNamedArguments(site)) {
         return *type;
+    }
+    if (auto type = typeBeforeMatching(site)) {
+        return *type;
+    }
+    matchCandidates(site);
+    narrowMatches(site);
+    if (auto type = chooseMatch(site)) {
+        return *type;
+    }
+    if (!site.fullMatches.empty()) {
+        return typeOfChosen(site);
+    }
+    return site.arityMatches.empty() ? reportArityMismatch(site) : reportMismatch(site);
+}
+
+auto TypeChecker::gatherCandidates(CallSite& site) -> std::optional<TypePtr> {
+    if (auto type = typeFromScope(site)) {
+        return type;
     }
     // Every function of the name in reach, as one list (`site.sigs`).
     if (auto type = findUserFunctions(site)) {
@@ -57,22 +81,7 @@ auto TypeChecker::checkCallCore(
     if (!site.sigs) {
         return typeWithoutCandidates(site);
     }
-    // Which of them take these arguments, and which of those is meant.
-    if (auto type = placeNamedArguments(site)) {
-        return *type;
-    }
-    if (auto type = typeBeforeMatching(site)) {
-        return *type;
-    }
-    matchCandidates(site);
-    narrowMatches(site);
-    if (auto type = chooseMatch(site)) {
-        return *type;
-    }
-    if (!site.fullMatches.empty()) {
-        return typeOfChosen(site);
-    }
-    return site.arityMatches.empty() ? reportArityMismatch(site) : reportMismatch(site);
+    return std::nullopt;
 }
 
 auto TypeChecker::typeOfOpenReceiver(CallSite& site) -> std::optional<TypePtr> {
@@ -382,8 +391,11 @@ auto TypeChecker::typeFromReceiver(CallSite& site) -> std::optional<TypePtr> {
                 for (const auto& required : trait->requiredFunctions) {
                     if (required.name == site.name &&
                         site.argTypes.size() == requirementArity(required)) {
-                        viaTrait(receiverTrait);
-                        return substituteThis(required.result, receiver);
+                        answerByRequirement(
+                            site, {requirementSignature(required, *trait, receiver)});
+                        site.undecided.decision =
+                            DecidedCall{CallKind::TraitFunction, receiverTrait};
+                        return std::nullopt;
                     }
                 }
                 if (std::find(

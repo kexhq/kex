@@ -1,0 +1,13 @@
+spec/error_call_on_own_type.kex:17:22: [KEXET-0472]: Error, `half` expects 1 argument(s), got 2
+   |
+17 | let wrong(x) = x.half(4)
+   |                ^^^^^^^^^
+spec/error_call_on_own_type.kex:14:39: [KEXET-0491]: Error, `pair` expects argument 1 to be Integer, but got Dog
+
+pair : Integer -> Integer -> Integer
+   |
+ 9 | let pair(a: Integer, b: Integer) -> Integer = a + b
+   |             ------- expected because of this parameter
+  ...
+14 |   let again(other: This) -> Integer = other.pair(1)
+   |                                       ^^^^^ this has type Dog

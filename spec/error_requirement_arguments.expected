@@ -1,0 +1,12 @@
+spec/error_requirement_arguments.kex:19:43: [KEXET-0491]: Error, `label` expects argument 2 to be String, but got Integer
+
+label : Labelled -> String -> String
+   |
+19 | let show(x: Labelled) -> String = x.label(3)
+   |                                           ^ this has type Integer
+spec/error_requirement_arguments.kex:21:48: [KEXET-0491]: Error, `merge` expects argument 2 to be Labelled, but got String
+
+merge : Labelled -> Labelled -> Labelled
+   |
+21 | let join(A is Labelled => x: A) -> A = x.merge("no")
+   |                                                ^^^^ this has type String

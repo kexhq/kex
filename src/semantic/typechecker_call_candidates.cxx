@@ -808,16 +808,11 @@ auto TypeChecker::mergeCandidates(CallSite& site) -> std::optional<TypePtr> {
         std::vector<Signature> own;
         for (const auto& required : m_currentTrait->requiredFunctions) {
             if (required.name == site.name) {
-                own.push_back(traitRequirementInDefault(required));
+                own.push_back(requirementSignature(required, *m_currentTrait, m_currentMakeType));
             }
         }
         if (!own.empty()) {
-            site.merged = std::move(own);
-            site.sigs = &site.merged;
-            site.answeredByRequirement = true;
-            site.authoritative = true;
-            site.undecided.call = site.callExpr;
-            site.undecided.dotCall = site.dotCall;
+            answerByRequirement(site, std::move(own));
         }
     }
     // A field holding a function, called (`route.handler(request)`): that function is the call's
@@ -853,6 +848,15 @@ auto TypeChecker::mergeCandidates(CallSite& site) -> std::optional<TypePtr> {
         }
     }
     return std::nullopt;
+}
+
+auto TypeChecker::answerByRequirement(CallSite& site, std::vector<Signature> requirements) -> void {
+    site.merged = std::move(requirements);
+    site.sigs = &site.merged;
+    site.answeredByRequirement = true;
+    site.authoritative = true;
+    site.undecided.call = site.callExpr;
+    site.undecided.dotCall = site.dotCall;
 }
 
 auto TypeChecker::typeWithoutCandidates(CallSite& site) -> TypePtr {
