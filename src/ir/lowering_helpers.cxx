@@ -1,5 +1,6 @@
 // IR construction helpers functions of Lowering, out of line (see lowering.hxx).
 #include "lowering.hxx"
+#include "primitives.hxx"
 #include "passes/bool_conditions.hxx"
 
 namespace kex::ir {
@@ -365,7 +366,7 @@ auto Lowering::registryOf(
     auto mapFrom = [&](std::vector<ExprPtr> pairs) {
         auto lst = std::make_unique<Expr>();
         lst->node = MakeList{std::move(pairs), std::nullopt};
-        return callE("maps", "from_list", 1, one(std::move(lst)));
+        return callE(primitives::kMapModule, primitives::kFrom, 1, one(std::move(lst)));
     };
     // Each table this module has entries in, as {Table, #{Key => Entry}}.
     std::vector<ExprPtr> tables;

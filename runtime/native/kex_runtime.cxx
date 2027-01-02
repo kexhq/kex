@@ -2609,8 +2609,8 @@ extern "C" auto kex_join(Value strings) -> Value {
     return joined.value();
 }
 
-// intrinsic value.error/1
-extern "C" [[noreturn]] auto kex_value_error(Value message) -> Value {
+// intrinsic value.fail/1
+extern "C" [[noreturn]] auto kex_value_fail(Value message) -> Value {
     fail(textOf(kex_kex_show(message)));
 }
 
@@ -2997,9 +2997,9 @@ extern "C" auto kex_list_filledRest(Value first) -> Value {
     return partsOf(first)[1];
 }
 
-// intrinsic lists.reverse/2
+// intrinsic lists.reverseOnto/2
 // The elements of `list` from the last to the first, and then those of `tail`.
-extern "C" auto kex_lists_reverse(Value list, Value tail) -> Value {
+extern "C" auto kex_lists_reverseOnto(Value list, Value tail) -> Value {
     auto reversed = tail;
     for (auto rest = list; isKind(rest, Kind::Cell); rest = partsOf(rest)[1]) {
         reversed = kex_cons(partsOf(rest)[0], reversed);
@@ -3255,8 +3255,8 @@ extern "C" auto kex_tuple_items(Value value) -> Value {
     return items.before(known.nil);
 }
 
-// intrinsic value.tuple_to_list/1
-extern "C" auto kex_value_tuple_to_list(Value value) -> Value {
+// intrinsic value.elements/1
+extern "C" auto kex_value_elements(Value value) -> Value {
     return kex_tuple_items(value);
 }
 
@@ -3570,23 +3570,23 @@ extern "C" auto kex_map_merge(Value map, Value other) -> Value {
 
 // What the compiler reads and writes maps with itself, the key first.
 
-// intrinsic maps.from_list/1
-extern "C" auto kex_maps_from_list(Value entries) -> Value {
+// intrinsic maps.from/1
+extern "C" auto kex_maps_from(Value entries) -> Value {
     return kex_map_fromEntries(entries);
 }
 
-// intrinsic maps.is_key/2
-extern "C" auto kex_maps_is_key(Value key, Value map) -> Value {
+// intrinsic maps.has/2
+extern "C" auto kex_maps_has(Value key, Value map) -> Value {
     return kex_map_has_(map, key);
 }
 
 // intrinsic maps.get/2
-extern "C" auto kex_maps_get_2(Value key, Value map) -> Value {
+extern "C" auto kex_maps_get(Value key, Value map) -> Value {
     return entryOf(findKey(map, key)).value;
 }
 
-// intrinsic maps.get/3
-extern "C" auto kex_maps_get_3(Value key, Value map, Value otherwise) -> Value {
+// intrinsic maps.getOr/3
+extern "C" auto kex_maps_getOr(Value key, Value map, Value otherwise) -> Value {
     return kex_map_getWithDefault(map, key, otherwise);
 }
 
@@ -4729,7 +4729,7 @@ extern "C" [[noreturn]] auto kex_fun_patternMismatch(Value where, Value value) -
     parts[0] = where;
     parts[1] = stringOf(text("runtime error: pattern mismatch — got "));
     parts[2] = kex_io_inspect_plain(value);
-    kex_value_error(kex_join(message));
+    kex_value_fail(kex_join(message));
 }
 
 // ── JSON ────────────────────────────────────────────────────────────────────
@@ -8747,9 +8747,9 @@ static auto requestOf(Value slot, Value args) -> Value {
     return request;
 }
 
-// intrinsic value.get/1
+// intrinsic value.kept/1
 // What a slot asks for: whose call it is at.
-extern "C" auto kex_value_get(Value) -> Value {
+extern "C" auto kex_value_kept(Value) -> Value {
     return running->sender;
 }
 

@@ -8,6 +8,7 @@
 #include "../common/version.hxx"
 #include "../common/well_known.hxx"
 #include "../ir/clone.hxx"
+#include "../ir/primitives.hxx"
 #include "../ir/lower_internal.hxx"
 #include "../ir/lower.hxx"
 #include "../ir/module_passes.hxx"
@@ -193,6 +194,12 @@ auto atomText(const ExprPtr& e) -> const std::string* {
 // The name a runtime call has as an intrinsic: `kex_intrinsic_range:bounds`
 // is `range.bounds`, `kex_prelude:showValue` is `prelude.showValue`.
 auto intrinsicName(const std::string& module, const std::string& name) -> std::string {
+    if (module == ir::primitives::kMapModule) {
+        return "maps." + name;
+    }
+    if (module == ir::primitives::kListModule) {
+        return "lists." + name;
+    }
     std::string_view shown = module;
     for (const std::string_view prefix : {"kex_intrinsic_", "kex_", "Kex."}) {
         if (shown.starts_with(prefix)) {
@@ -746,7 +753,7 @@ private:
             ir::lit(
                 ir::LitKind::String,
                 "the " + m_target + " backend does not support " + what + " yet"));
-        return intrinsic("value.error", std::move(message), {});
+        return intrinsic("value.fail", std::move(message), {});
     }
 
     // The toolchain's own version: what compiles the program knows it.
@@ -831,7 +838,7 @@ private:
             std::vector<ExprPtr> message;
             message.push_back(
                 ir::lit(ir::LitKind::String, site + "runtime error: undefined function: " + name));
-            return intrinsic("value.error", std::move(message), {});
+            return intrinsic("value.fail", std::move(message), {});
         }
         return intrinsic(shown, std::move(args), site);
     }
@@ -898,7 +905,7 @@ private:
         if (!call || (call->module.empty() && m_locals.contains({call->name, call->args.size()}))) {
             return;
         }
-        if (call->module == names::kErlangBifModule) {
+        if (call->module == ir::primitives::kModule) {
             e = operation(std::move(*call));
             return;
         }
@@ -1096,34 +1103,32 @@ private:
         }
     }
 
-    // What an Erlang function lowering chose means, for those that are not yet
-    // operations of the IR.
+    // A primitive, as the intrinsic the runtimes have for it.
     auto operation(Call call) -> ExprPtr {
-        const auto arity = call.args.size();
-        if (call.name == "integer_to_binary" && arity == 1) {
+        if (call.name == ir::primitives::kIntegerText) {
             return intrinsic("integer.text", std::move(call.args), call.faultSite);
         }
-        static const std::map<std::pair<std::string, std::size_t>, std::string> kBits = {
-            {{names::kErlangBitAnd, 2}, "bits.and"},
-            {{names::kErlangBitOr, 2}, "bits.or"},
-            {{names::kErlangBitXor, 2}, "bits.xor"},
-            {{names::kErlangBitNot, 1}, "bits.not"},
-            {{names::kErlangShiftLeft, 2}, "bits.shiftLeft"},
-            {{names::kErlangShiftRight, 2}, "bits.shiftRight"}};
-        if (const auto bits = kBits.find({call.name, arity}); bits != kBits.end()) {
+        static const std::map<std::string, std::string> kBits = {
+            {ir::primitives::kBitAnd, "bits.and"},
+            {ir::primitives::kBitOr, "bits.or"},
+            {ir::primitives::kBitXor, "bits.xor"},
+            {ir::primitives::kBitNot, "bits.not"},
+            {ir::primitives::kShiftLeft, "bits.shiftLeft"},
+            {ir::primitives::kShiftRight, "bits.shiftRight"}};
+        if (const auto bits = kBits.find(call.name); bits != kBits.end()) {
             return intrinsic(bits->second, std::move(call.args), call.faultSite);
         }
-        if (call.name == "self" && arity == 0) {
+        if (call.name == ir::primitives::kSelf) {
             return intrinsic("process.self", {}, {});
         }
         // The message of a failure, put together of its parts.
-        if (call.name == "iolist_to_binary" && arity == 1) {
+        if (call.name == ir::primitives::kJoined) {
             if (auto* parts = std::get_if<ir::MakeList>(&call.args[0]->node);
                 parts && !parts->rest) {
                 return expr(ir::Intrinsic{ir::Op::Join, std::move(parts->elements), {}});
             }
         }
-        if (call.name == "make_fun" && arity == 3) {
+        if (call.name == ir::primitives::kFunctionNamed) {
             const auto* module = atomText(call.args[0]);
             const auto* name = atomText(call.args[1]);
             const auto* count = std::get_if<ir::Lit>(&call.args[2]->node);

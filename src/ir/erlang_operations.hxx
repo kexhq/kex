@@ -19,11 +19,22 @@ auto erlangOperation(std::string_view name, std::size_t arity) -> std::optional<
 // `erlang:name(args)` as that op: raw, where it is arithmetic.
 auto erlangIntrinsic(Op op, std::vector<ExprPtr> args) -> Intrinsic;
 
-// Whether the IR has its own way to say `erlang:name(args)`: an op, or a read of
-// a field (FieldGet) for `element` at a position written out.
-auto isNeutral(std::string_view name, const std::vector<ExprPtr>& args) -> bool;
+// The Erlang function a call of a module or of the runtime is: for a primitive
+// (primitives.hxx) the one the BEAM has for it, else the one it names.
+struct ErlangFunction {
+    std::string module;
+    std::string name;
+};
+auto erlangFunction(const Call& call) -> ErlangFunction;
 
-// `erlang:name(args)`, said that way where there is one, else as the call.
-auto erlangCall(const std::string& name, std::vector<ExprPtr> args) -> ExprPtr;
+// Whether the IR has its own way to say `module:name(args)`: an op, a read of a
+// field (FieldGet) for `erlang:element` at a position written out, or a
+// primitive.
+auto isNeutral(const std::string& module, const std::string& name, const std::vector<ExprPtr>& args)
+    -> bool;
+
+// `module:name(args)`, said that way where there is one, else as the call.
+auto erlangCall(const std::string& module, const std::string& name, std::vector<ExprPtr> args)
+    -> ExprPtr;
 
 } // namespace kex::ir

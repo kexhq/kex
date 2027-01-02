@@ -1,4 +1,5 @@
 #include "hoist_arith_checks.hxx"
+#include "../erlang_operations.hxx"
 
 #include "../clone.hxx"
 #include "../walk.hxx"
@@ -110,13 +111,13 @@ auto operatorName(const std::string& name) -> bool {
 }
 
 auto computingCall(const Call& call) -> bool {
-    if (call.module == "erlang") {
-        return operatorName(call.name) || call.name.starts_with("is_") ||
-               kErlangComputing.contains(call.name);
+    const auto [home, name] = erlangFunction(call);
+    if (home == names::kErlangBifModule) {
+        return operatorName(name) || name.starts_with("is_") || kErlangComputing.contains(name);
     }
-    const auto module = kRuntimeComputing.find(call.module);
+    const auto module = kRuntimeComputing.find(home);
     return module != kRuntimeComputing.end() &&
-           (module->second.empty() || module->second.contains(call.name));
+           (module->second.empty() || module->second.contains(name));
 }
 
 // Whether `e` only computes, given the local functions known to: every call

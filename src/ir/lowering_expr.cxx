@@ -1,5 +1,6 @@
 // Expression lowering functions of Lowering, out of line (see lowering.hxx).
 #include "lowering.hxx"
+#include "primitives.hxx"
 #include "clone.hxx"
 #include "../common/stack_guard.hxx"
 #include "../common/well_known.hxx"
@@ -462,7 +463,7 @@ auto Lowering::lowerNode(const ast::ExprPtr& e) -> ExprPtr {
                         if (il->value == "0") {
                             const auto loc = faultPrefix();
                             return callE(
-                                "erlang", "error", 1,
+                                primitives::kModule, primitives::kFail, 1,
                                 one(lit(LitKind::String, loc + "runtime error: division by zero")));
                         }
                     }
@@ -999,7 +1000,8 @@ auto Lowering::lowerNode(const ast::ExprPtr& e) -> ExprPtr {
                     std::vector<ExprPtr> args;
                     args.push_back(std::move(left));
                     args.push_back(std::move(result));
-                    result = callE("lists", "append", 2, std::move(args));
+                    result =
+                        callE(primitives::kListModule, primitives::kAppend, 2, std::move(args));
                 }
                 return wrapLets(binds, std::move(result));
             } else if constexpr (std::is_same_v<T, ast::IfExpr>) {
@@ -1043,8 +1045,10 @@ auto Lowering::lowerNode(const ast::ExprPtr& e) -> ExprPtr {
                     lst->node = MakeList{std::move(pairs), std::nullopt};
                     pairs.clear();
                     segments.push_back(
-                        exact ? callE("maps", "from_list", 1, one(std::move(lst)))
-                              : callE("kex_intrinsic_map", "fromEntries", 1, one(std::move(lst))));
+                        exact
+                            ? callE(
+                                  primitives::kMapModule, primitives::kFrom, 1, one(std::move(lst)))
+                            : callE("kex_intrinsic_map", "fromEntries", 1, one(std::move(lst))));
                 };
                 for (const auto& ent : n.entries) {
                     if (ent.spread) {
@@ -1132,7 +1136,8 @@ auto Lowering::lowerNode(const ast::ExprPtr& e) -> ExprPtr {
                             auto left = std::move(segments.back());
                             segments.pop_back();
                             result = callE(
-                                "lists", "append", 2, two(std::move(left), std::move(result)));
+                                primitives::kListModule, primitives::kAppend, 2,
+                                two(std::move(left), std::move(result)));
                         }
                         lam.body = std::move(result);
                     }
@@ -1204,7 +1209,8 @@ auto Lowering::lowerNode(const ast::ExprPtr& e) -> ExprPtr {
                 fn->node = std::move(lam);
                 std::vector<Binding> binds;
                 auto fnv = atomize_ir(std::move(fn), binds);
-                return wrapLets(binds, callE("erlang", "spawn", 1, one(std::move(fnv))));
+                return wrapLets(
+                    binds, callE(primitives::kModule, primitives::kSpawn, 1, one(std::move(fnv))));
             } else if constexpr (std::is_same_v<T, ast::ReceiveExpr>) {
                 return lowerReceive(n);
             } else if constexpr (std::is_same_v<T, ast::FunctionCall>) {
@@ -1443,7 +1449,9 @@ auto Lowering::lowerNode(const ast::ExprPtr& e) -> ExprPtr {
                 return wrapLets(
                     binds,
                     makeLet(
-                        extended, callE("maps", "put", 3, std::move(putArgs)), std::move(body)));
+                        extended,
+                        callE(primitives::kMapModule, primitives::kPut, 3, std::move(putArgs)),
+                        std::move(body)));
             } else if constexpr (std::is_same_v<T, ast::AssignExpr>) {
                 // Hoisted ahead of its statement (hoistNestedAssignments); one
                 // that was not is in a position that may run any number of times.

@@ -12,6 +12,7 @@
 #include "../src/ir/passes/specialize.hxx"
 #include "../src/ir/erlang_import.hxx"
 #include "../src/ir/erlang_operations.hxx"
+#include "../src/ir/primitives.hxx"
 #include "../src/ir/verify.hxx"
 #include "../src/ir/walk.hxx"
 #include "../src/ir/serialize.hxx"
@@ -2847,18 +2848,24 @@ int main() {
             };
             assertEqual(
                 problem(Call{"erlang", "div", 2, args("7", "2")}),
-                std::string("calls erlang:div, which is an operation"));
+                std::string("calls erlang:div, which has a name of its own"));
             assertEqual(
                 problem(Intrinsic{Op::Neg, args("7", "2")}),
                 std::string("has an operation on 2 operand(s) instead of 1"));
             assertEqual(problem(Intrinsic{Op::Add, args("7", "2")}), std::string());
-            assertEqual(problem(Call{"erlang", "band", 2, args("7", "2")}), std::string());
+            assertEqual(
+                problem(Call{"erlang", "band", 2, args("7", "2")}),
+                std::string("calls erlang:band, which has a name of its own"));
+            assertEqual(
+                problem(Call{primitives::kModule, primitives::kBitAnd, 2, args("7", "2")}),
+                std::string());
+            assertEqual(problem(Call{"erlang", "max", 2, args("7", "2")}), std::string());
             assertEqual(
                 problem(Call{"erlang", "is_function", 2, args("7", "2")}),
-                std::string("calls erlang:is_function, which is an operation"));
+                std::string("calls erlang:is_function, which has a name of its own"));
             assertEqual(
                 problem(Call{"erlang", "element", 2, args("7", "2")}),
-                std::string("calls erlang:element, which is an operation"));
+                std::string("calls erlang:element, which has a name of its own"));
             // Not at a position written out: Erlang's own to decide.
             assertEqual(problem(Call{"erlang", "element", 2, args("0", "2")}), std::string());
         });
@@ -3078,7 +3085,7 @@ end
                 for (const auto* number : numbers) {
                     args.push_back(lit(LitKind::Int, number));
                 }
-                return erlangCall(name, std::move(args));
+                return erlangCall("erlang", name, std::move(args));
             };
             const auto op = [](const ExprPtr& e) {
                 const auto* in = std::get_if<Intrinsic>(&e->node);
@@ -3095,6 +3102,32 @@ end
             assertTrue(
                 std::holds_alternative<Call>(said("element", {"0", "1"})->node),
                 "no field is at 0");
+        });
+
+        it("says Erlang's functions as primitives, and those as Erlang's again", []() {
+            using namespace kex::ir;
+            const auto roundTrip = [](const std::string& module, const std::string& name,
+                                      std::size_t arity) {
+                std::vector<ExprPtr> args;
+                for (std::size_t i = 0; i < arity; ++i) {
+                    args.push_back(lit(LitKind::Int, "1"));
+                }
+                const auto said = erlangCall(module, name, std::move(args));
+                const auto& call = std::get<Call>(said->node);
+                const auto [erlangModule, erlangName] = erlangFunction(call);
+                return call.module + " " + call.name + " " + erlangModule + ":" + erlangName;
+            };
+            assertEqual(roundTrip("maps", "get", 2), std::string("Kex.Primitive.Map get maps:get"));
+            assertEqual(
+                roundTrip("maps", "get", 3), std::string("Kex.Primitive.Map getOr maps:get"));
+            assertEqual(
+                roundTrip("lists", "reverse", 2),
+                std::string("Kex.Primitive.List reverseOnto lists:reverse"));
+            assertEqual(
+                roundTrip("erlang", "error", 1), std::string("Kex.Primitive fail erlang:error"));
+            // What has no neutral name keeps Erlang's.
+            assertEqual(
+                roundTrip("lists", "reverse", 1), std::string("lists reverse lists:reverse"));
         });
 
         it("imports a runtime function's guards that cannot raise", []() {

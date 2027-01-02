@@ -1,5 +1,6 @@
 // Call lowering functions of Lowering, out of line (see lowering.hxx).
 #include "lowering.hxx"
+#include "primitives.hxx"
 #include "../common/name_case.hxx"
 #include "../common/named_arguments.hxx"
 #include <algorithm>
@@ -584,7 +585,8 @@ auto Lowering::makeTraitDictionaryFor(const std::string& trait, const std::strin
             reference.push_back(lit(LitKind::Atom, function));
             reference.push_back(litInt(required.arity));
             slots.push_back(atomize_ir(
-                callE("erlang", "make_fun", 3, std::move(reference)), dictionaryBindings));
+                callE(primitives::kModule, primitives::kFunctionNamed, 3, std::move(reference)),
+                dictionaryBindings));
             continue;
         }
         Lambda lambda;
