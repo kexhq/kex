@@ -228,7 +228,7 @@ end
 
 main(args) do
   if let Just(name) = args.first
-    let path = name.endsWith?(".ppm") then name else name + ".ppm"
+    let path = Path.withExtension(name, "ppm")
 
     # A PPM file is the size and the largest value, then the pixels.
     match File.write(path, "P3\n640 480\n255\n" + rows(640, 480, ~pixel).join) do
